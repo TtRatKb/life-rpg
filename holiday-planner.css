@@ -37,3 +37,10 @@
 .break-pick-item small{font-size:.72rem;color:#91788b}
 .break-pick-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
 @media(max-width:700px){.break-pick-toolbar{grid-template-columns:1fr}.break-import-panel{padding:12px}}
+
+/* Renewal: a read-only Task Companion project becomes one focused Life Chapter. */
+.life-chapter-source{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;padding:14px 16px;margin:12px 0 18px;border:1px solid #dcc5d5;border-radius:16px;background:#fff9fc}
+.life-chapter-source>div{display:grid;gap:3px}.life-chapter-source small{color:#9a6f8b;font-weight:750;letter-spacing:.06em}.life-chapter-source strong{font-size:1.05rem}.life-chapter-source span{font-size:.76rem;color:var(--text-muted,#826c7c)}
+.life-chapter-import form{display:grid;gap:12px}.life-chapter-import form>label{display:grid;gap:5px;font-size:.82rem}.life-chapter-import select{width:100%;padding:10px;border:1px solid #dbc6d3;border-radius:10px;background:white;color:#402a44}.life-chapter-import.is-error{border-color:#d89aaa}
+.life-chapter-group{grid-column:1/-1}.life-chapter-task.is-waiting{opacity:.72}.life-chapter-task.is-waiting .break-goal-tick{color:#9d8b98}.life-chapter-task .secondary-button{text-decoration:none}
+@media(max-width:550px){.life-chapter-source>label,.life-chapter-source .secondary-button{width:100%;text-align:center}.life-chapter-task .break-goal-actions{justify-content:stretch}.life-chapter-task .break-goal-actions a{width:100%;text-align:center}}
