@@ -6,7 +6,7 @@
   const escape = text => app.escapeHtml?.(String(text ?? "")) ?? String(text ?? "").replace(/[&<>"']/g, x => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[x]));
   const localDay = (date = new Date()) => `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,"0")}-${String(date.getDate()).padStart(2,"0")}`;
   const amount = n => Number(n || 0).toLocaleString(undefined, {maximumFractionDigits:2});
-  const money = n => `€${(Number(n || 0) / 100).toFixed(2)}`;
+  const money = n => app.formatCoinValue?.(n) || `€${(Number(n || 0) / 100).toFixed(2)}`;
   const clamp = (n, lo, hi) => Math.min(hi,Math.max(lo,n));
   let selected = "shop", skillId = "", pack = null, scheduled = false;
   const markupCache = new Map();
@@ -97,7 +97,7 @@
       const item = window.LifeRPGShop?.getCurrentWish?.();
       if (!item) return {title:"Choose a Current Wish",remain:0,unit:"Coins",ready:false,note:"Pin a reward in the Shop to see how close you are.",open:"shop"};
       const remain=Math.max(0,Number(item.coinCost||0)-Number(state.coins||0));
-      return {title:item.name,remain,unit:"Coins",ready:remain===0,note:remain===0?"Your saved target is within reach. Check the actual price at checkout.":`${money(state.coins)} saved · ${money(item.coinCost)} target (confirm current price before redeeming)`,open:"shop",metric:"coins"};
+      return {title:item.name,remain,unit:"Coins",ready:remain===0,note:remain===0?"Your saved target is within reach. Check the actual price at checkout.":`${Number(state.coins)<0?`${money(-Number(state.coins))} to restore wallet`:`${money(state.coins)} saved`} · ${money(item.coinCost)} target (confirm current price before redeeming)`,open:"shop",metric:"coins"};
     }
     if (target === "character") {
       const info=level(state.characterXP);

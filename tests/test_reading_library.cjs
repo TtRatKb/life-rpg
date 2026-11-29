@@ -165,9 +165,10 @@ for (const id of ["bookKind", "libraryKindFilters", "bookCurrentChapter", "bookT
   assert.match(html, new RegExp(`id="${id}"`));
 }
 for (const name of ["library.js", "daily.js", "shop.js"]) {
-  const version = name === "library.js" ? "0.31.4-manga-lookup1" : "0.31.4-reading1";
-  assert.ok(html.includes(`${name}?v=${version}`));
-  assert.ok(worker.includes(`${name}?v=${version}`));
+  // The actual loader revision may change when another feature updates a shared module.
+  const version = [...html.matchAll(/<script src="([^"?]+)\?v=([^"]+)"/g)].find(match => match[1] === name)?.[2];
+  assert.ok(version, `${name} must have a versioned script tag`);
+  assert.ok(worker.includes(`./${name}?v=${version}`), `${name} loader and offline cache must match`);
 }
 const pwaVersion = fs.readFileSync(path.join(root, "pwa.js"), "utf8").match(/const VERSION = "([^"]+)"/)?.[1];
 assert.ok(pwaVersion, "PWA version is declared");
