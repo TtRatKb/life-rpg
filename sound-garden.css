@@ -68,3 +68,16 @@
 .sg-music-recovery-dz34 p{margin:0;color:#846878;line-height:1.45;font-size:.78rem}
 .sg-music-recovery-dz34 button{margin-top:.25rem}
 .sg-music-recovery-dz34 button:disabled{opacity:.5;cursor:not-allowed}
+
+/* Renewal: compact disclosure, without replacing the active puzzle. */
+.sg-mini-player{flex-direction:column;align-items:stretch;width:min(410px,calc(100vw - 2rem));max-height:calc(100dvh - 2rem);overflow:auto}
+.sg-mini-row,.sg-mini-actions{display:flex;gap:.4rem;align-items:center}
+.sg-mini-row #sgMiniOpen{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sg-mini-panel{display:grid;gap:.45rem}
+.sg-mini-panel[hidden],.sg-mini-ratings[hidden],.sg-mini-player button[hidden],.sg-mini-player small[hidden]{display:none}
+.sg-mini-ratings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.35rem}
+.sg-mini-player .sg-mini-panel button{white-space:normal;text-align:center;font-weight:600}
+.sg-mini-player button:disabled{opacity:.55;cursor:default}
+.sg-mini-actions button{flex:1}
+#sgMiniStatus{overflow-wrap:anywhere}
+@media(max-width:600px){.sg-mini-player{left:auto;right:.55rem;width:min(365px,calc(100vw - 1.1rem));max-height:65dvh}}
