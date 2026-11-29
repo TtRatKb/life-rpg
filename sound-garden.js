@@ -6,7 +6,7 @@
   'use strict';
   const app = window.LifeRPGApp;
   if (!app?.getState || !app?.saveState || !app?.awardActivity) return;
-  const VERSION = '0.31.4-sgplayer2';
+  const VERSION = '0.31.4-sg-discovery-dock1';
   const Spotify = window.LifeRPGSpotifyBridge;
   const ALIASES = {'hanabie':['HANABIE.','花冷え。','花冷え','HANABIE']};
   const PLAYLIST = 'https://open.spotify.com/playlist/6aD4oA94t1SpI10OpTrsVl';
@@ -28,7 +28,7 @@
   const keyFor = (artist,title) => `${norm(artist)}::${baseSong(title)}`;
   const sourceLink = track => /^https:\/\/(?:music\.apple\.com|itunes\.apple\.com)\//.test(track?.storeUrl || '') ? track.storeUrl : '';
   const spotifySearch = track => `https://open.spotify.com/search/${encodeURIComponent(`${track.artist} ${track.title}`)}`;
-  let busy = false, status = '', preview = null, dialog = null, embeddedId = '', artistSampleId = '';
+  let busy = false, status = '', preview = null, dialog = null, embeddedId = '', artistSampleId = '', miniExpanded = false;
   // DZ43: voluntary, playback-driven Spotify recovery. This is deliberately
   // session-only state, not copied into the cloud save or a second reward log.
   let spotifyRecoveryArmed = false;
@@ -713,6 +713,21 @@ async function spotifyArtistOptions(a) {
     if(!t)return;
     $('sgMiniTitle').textContent=`♫ ${t.artist} — ${t.title}`;
     $('sgMiniPause').textContent=live.lastPlayback?.paused?'▶ Fortsetzen':'⏯ Pause / Weiter';
+    const panel=$('sgMiniDiscovery'), current=data().current;
+    const sameCurrent=Boolean(current && validSpotifyId(current.spotifyTrackId) && current.spotifyTrackId===t.id);
+    panel.hidden=!miniExpanded;
+    $('sgMiniToggle').setAttribute('aria-expanded',String(miniExpanded));
+    $('sgMiniToggle').textContent=miniExpanded?'⌄':'⌃';
+    $('sgMiniNow').textContent=`${t.title} · ${t.artist}`;
+    $('sgMiniChoices').hidden=!sameCurrent;
+    $('sgMiniPlaylist').hidden=!sameCurrent;
+    $('sgMiniPlaylist').disabled=Boolean(sameCurrent && data().savedToPlaylist[current.spotifyTrackId]);
+    $('sgMiniPlaylist').textContent=sameCurrent && data().savedToPlaylist[current.spotifyTrackId]
+      ? '✓ In Playlist' : '♡ Zur Playlist';
+    $('sgMiniNext').textContent=sameCurrent?'Anderen Song ↻':'Nächsten Song entdecken →';
+    $('sgMiniHint').textContent=sameCurrent
+      ? 'Bewerte dieselbe Entdeckung wie im Sound Garden. Playback allein gibt keine Belohnung.'
+      : 'Die letzte Entdeckung ist eingeordnet. Wenn du möchtest, kannst du direkt weitersuchen.';
   }
   function mount() {
     if ($('sgDialog')) {dialog=$('sgDialog');return;}
@@ -733,9 +748,23 @@ async function spotifyArtistOptions(a) {
       </section><section class="sg-panel"><div class="sg-section-heading"><h3>Recent discoveries</h3><span id="sgHistoryCount"></span></div><div id="sgHistory" class="sg-history"></div></section>
       <p class="sg-credit">Neue Songvorschläge und Wiedergabe: direkt aus Spotify. Historische Apple-Vorschläge und Bewertungen bleiben erhalten. Rewards gibt es für bewusste neue Song-Einordnungen, niemals für Spotify-Streams oder Wiedergabezahlen.</p></div></div></dialog>`);
     dialog=$('sgDialog');
-    document.body.insertAdjacentHTML('beforeend',`<aside id="sgMiniPlayer" class="sg-mini-player" hidden><button type="button" id="sgMiniOpen" aria-label="Sound Garden öffnen"><span id="sgMiniTitle">♫ Sound Garden</span></button><button type="button" id="sgMiniPause">⏯ Pause / Weiter</button></aside>`);
-    $('sgMiniOpen').addEventListener('click',open);
+    document.body.insertAdjacentHTML('beforeend',`<aside id="sgMiniPlayer" class="sg-mini-player" hidden aria-label="Sound Garden Discovery Player"><div class="sg-mini-bar"><button type="button" id="sgMiniToggle" aria-controls="sgMiniDiscovery" aria-expanded="false" aria-label="Discovery Player aufklappen">⌃</button><button type="button" id="sgMiniOpen" aria-label="Discovery Player aufklappen"><span id="sgMiniTitle">♫ Sound Garden</span></button><button type="button" id="sgMiniPause">⏯ Pause / Weiter</button></div><section id="sgMiniDiscovery" class="sg-mini-discovery" hidden><div class="sg-mini-heading"><div><small>DISCOVERY PLAYER</small><strong id="sgMiniNow"></strong></div><button type="button" data-sg-mini="open">Sound Garden ↗</button></div><div id="sgMiniChoices" class="sg-mini-choices"><button type="button" data-sg-mini="rate" data-value="liked">♡ Like</button><button type="button" data-sg-mini="rate" data-value="maybe">☆ Maybe</button><button type="button" data-sg-mini="rate" data-value="disliked">✕ Dislike</button><button type="button" data-sg-mini="rate" data-value="known">✓ Already know</button></div><div class="sg-mini-actions"><button type="button" id="sgMiniPlaylist" data-sg-mini="playlist">♡ Zur Playlist</button><button type="button" id="sgMiniNext" data-sg-mini="next">Nächsten Song entdecken →</button></div><p id="sgMiniHint"></p></section></aside>`);
+    $('sgMiniToggle').addEventListener('click',()=>{miniExpanded=!miniExpanded;updateMiniPlayer();});
+    $('sgMiniOpen').addEventListener('click',()=>{miniExpanded=!miniExpanded;updateMiniPlayer();});
     $('sgMiniPause').addEventListener('click',()=>Spotify?.toggle().catch(e=>tell(e.message)));
+    $('sgMiniPlayer').addEventListener('click',e=>{
+      const button=e.target.closest('button[data-sg-mini]');if(!button)return;
+      const action=button.dataset.sgMini;
+      if(action==='open')open();
+      else if(action==='rate')rate(button.dataset.value);
+      else if(action==='playlist')addCurrentToPlaylist();
+      else if(action==='next'){
+        const current=data().current;
+        const activeId=Spotify?.state()?.activeTrack?.id;
+        if(current && current.spotifyTrackId===activeId)rate('skip');
+        else next(true);
+      }
+    });
     $('sgCallbackUrl').textContent=Spotify?.redirect()||'https://ttratkb.github.io/life-rpg/';
     $('sgClientId').value=Spotify?.clientId()||'';
     $('sgSaveClient').addEventListener('click',()=>{try{Spotify.configure($('sgClientId').value);tell('Client ID lokal gespeichert. Jetzt Spotify verbinden.');}catch(e){tell(e.message);}});
@@ -832,6 +861,8 @@ async function spotifyArtistOptions(a) {
   }
   function open() {mount();render();if(typeof dialog.showModal==='function' && !dialog.open)dialog.showModal();else dialog.setAttribute('open','');}
   window.LifeRPGSoundGarden={version:VERSION,open,summary,next,rate,addArtist,addArtists,importKnown,verifyArtist,chooseArtist,getData:data,guideTarget:guideTargetCount,setGuideTarget,buildArtistGuide:spotifyCoreTracksForKey,getArtistGuide:artistGuideForKey,setCurrentFromGuide,markGuideTrackHeard};
+  // Mount once so the player remains available across every view, including Nonogram.
+  mount();render();
   // Late init: DailyLife renders before this script by design.
   window.LifeRPGDailyLife?.render?.();
   window.addEventListener('life-rpg:state-saved',()=>{if(dialog?.open)render();});

@@ -23,11 +23,11 @@
 .sg-embed{margin:-.75rem 0 .9rem;padding:0 1.2rem .5rem;background:#fff;border:1px solid #ecd8df;border-radius:0 0 16px 16px}
 .sg-embed[hidden]{display:none}
 .sg-embed iframe{display:block;width:100%;min-height:152px}
-.sg-mini-player{position:fixed;bottom:1rem;right:1rem;z-index:22000;max-width:min(410px,calc(100vw - 2rem));display:flex;align-items:center;gap:.5rem;padding:.5rem;border-radius:15px;background:#fffaf7;border:1px solid #dec0d3;box-shadow:0 9px 34px #2c133655;color:#513451}
+.sg-mini-player{position:fixed;bottom:1rem;right:1rem;z-index:22000;width:min(430px,calc(100vw - 2rem));padding:.5rem;border-radius:15px;background:#fffaf7;border:1px solid #dec0d3;box-shadow:0 9px 34px #2c133655;color:#513451}
 .sg-mini-player[hidden]{display:none}
 .sg-mini-player button{border:1px solid #e5cadb;background:#f9ebf3;color:#653e5c;border-radius:9px;padding:.52rem .7rem;cursor:pointer}
-.sg-mini-player button:first-child{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;font-weight:700}
-@media(max-width:600px){.sg-mini-player{bottom:.55rem;right:.55rem;left:.55rem;max-width:none}.sg-direct-artist>*{width:100%}}
+.sg-mini-bar{display:flex;align-items:center;gap:.5rem}.sg-mini-bar #sgMiniToggle{flex:0 0 auto;width:2.2rem;padding:.52rem .25rem}.sg-mini-bar #sgMiniOpen{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;font-weight:700}.sg-mini-bar #sgMiniOpen span{display:block;overflow:hidden;text-overflow:ellipsis}.sg-mini-discovery{max-height:min(55dvh,390px);overflow:auto;border-top:1px solid #ead5e0;margin-top:.5rem;padding:.7rem .25rem .2rem}.sg-mini-discovery[hidden]{display:none}.sg-mini-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:.6rem}.sg-mini-heading small,.sg-mini-heading strong{display:block}.sg-mini-heading small{font-size:.62rem;letter-spacing:.08em;color:#95627f;font-weight:800}.sg-mini-heading strong{margin-top:.15rem;font-size:.9rem;color:#513451}.sg-mini-heading button{font-size:.72rem;padding:.4rem .5rem;white-space:nowrap}.sg-mini-choices{display:grid;grid-template-columns:1fr 1fr;gap:.4rem;margin-top:.65rem}.sg-mini-choices[hidden]{display:none}.sg-mini-actions{display:flex;gap:.4rem;margin-top:.45rem}.sg-mini-actions button{flex:1}.sg-mini-discovery p{margin:.55rem .15rem .1rem;color:#866e80;font-size:.72rem;line-height:1.4}
+@media(max-width:600px){.sg-mini-player{bottom:.55rem;right:.55rem;left:.55rem;width:auto}.sg-mini-bar #sgMiniPause{font-size:0}.sg-mini-bar #sgMiniPause::after{content:'⏯';font-size:.9rem}.sg-mini-actions{flex-direction:column}.sg-direct-artist>*{width:100%}}
 
 /* DZ: Spotify-artist identity with ID-verified release/song evidence */
 .sg-identity-overview{display:flex;gap:.85rem;align-items:flex-start;padding:.85rem .85rem .35rem}

@@ -457,6 +457,57 @@ class SeriesLibraryTests(unittest.TestCase):
           'LifeRPGSoundGarden.getData().artists[0].spotifyArtistId'),
           '0123456789abcdefghijAB')
 
+    def test_soundgarden_global_discovery_dock_rates_and_saves_without_touching_puzzle(self):
+        """The expanded dock reuses the canonical rating/playlist ledgers across views."""
+        self.page.evaluate("""() => {
+          const artistId='0123456789abcdefghijAB',trackId='ZYXWVUTSRQPONMLKJIHGFE';
+          window.syntheticPlaylistAdds=[];
+          window.LifeRPGSpotifyBridge={
+            state:()=>({connected:true,busy:false,ready:true,
+              activeTrack:{id:trackId,title:'Dock Song',artist:'Synthetic Artist'},
+              lastPlayback:{paused:false}}),
+            clientId:()=>'',redirect:()=>location.origin+'/',toggle:async()=>{},
+            embedUrl:t=>'https://open.spotify.com/embed/track/'+t.spotifyTrackId,
+            addToPlaylist:async(url,track)=>syntheticPlaylistAdds.push({url,id:track.spotifyTrackId}),
+            ready:Promise.resolve()
+          };
+          LifeRPGApp.getState().nonogram={syntheticPuzzle:{cells:[1,0,1],elapsed:37}};
+          LifeRPGApp.getState().soundGarden={version:4,
+            artists:[{name:'Synthetic Artist',key:'synthetic artist',spotifyArtistId:artistId}],
+            current:{key:'synthetic artist::dock song',title:'Dock Song',artist:'Synthetic Artist',
+              artistKey:'synthetic artist',spotifyArtistId:artistId,spotifyTrackId:trackId},
+            history:[],tracks:{},days:{},recentArtists:[],savedToPlaylist:{},rewardedSongs:{}}
+        }""")
+        self.page.add_script_tag(url='/sound-garden.js')
+        dock=self.page.locator('#sgMiniPlayer')
+        self.assertFalse(dock.evaluate('(el)=>el.hidden'))
+        self.page.locator('#sgMiniToggle').click()
+        self.assertFalse(self.page.locator('#sgMiniDiscovery').evaluate('(el)=>el.hidden'))
+        self.assertIn('Dock Song',self.page.locator('#sgMiniDiscovery').inner_text())
+        self.page.locator('#sgMiniPlaylist').click()
+        self.page.wait_for_function('syntheticPlaylistAdds.length===1')
+        self.page.locator('[data-sg-mini="rate"][data-value="liked"]').click()
+        result=self.page.evaluate("""() => ({
+          current:LifeRPGSoundGarden.getData().current??null,
+          history:LifeRPGSoundGarden.getData().history.map(x=>x.status),
+          saved:Object.keys(LifeRPGSoundGarden.getData().savedToPlaylist),
+          rewards:Object.keys(LifeRPGSoundGarden.getData().rewardedSongs),
+          puzzle:LifeRPGApp.getState().nonogram.syntheticPuzzle,
+          choicesHidden:document.getElementById('sgMiniChoices').hidden
+        })""")
+        self.assertIsNone(result['current'])
+        self.assertEqual(result['history'],['liked'])
+        self.assertEqual(result['saved'],['ZYXWVUTSRQPONMLKJIHGFE'])
+        self.assertIn('spotify:ZYXWVUTSRQPONMLKJIHGFE',result['rewards'])
+        self.assertEqual(result['puzzle'],{'cells':[1,0,1],'elapsed':37})
+        self.assertTrue(result['choicesHidden'])
+        self.page.set_viewport_size({'width':390,'height':844})
+        box=dock.bounding_box()
+        self.assertIsNotNone(box)
+        self.assertGreaterEqual(box['x'],0)
+        self.assertLessEqual(box['x']+box['width'],390)
+        self.assertLessEqual(box['y']+box['height'],844)
+
 
     def test_soundgarden_never_queries_apple_for_new_discovery_without_spotify(self):
         """Disconnected discovery keeps legacy state and never creates Apple suggestions."""
