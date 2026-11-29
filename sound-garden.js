@@ -29,6 +29,8 @@
   const sourceLink = track => /^https:\/\/(?:music\.apple\.com|itunes\.apple\.com)\//.test(track?.storeUrl || '') ? track.storeUrl : '';
   const spotifySearch = track => `https://open.spotify.com/search/${encodeURIComponent(`${track.artist} ${track.title}`)}`;
   let busy = false, status = '', preview = null, dialog = null, embeddedId = '', artistSampleId = '';
+  let miniExpanded = false, miniLastReviewed = null;
+  const pendingPlaylistIds = new Set();
   // DZ43: voluntary, playback-driven Spotify recovery. This is deliberately
   // session-only state, not copied into the cloud save or a second reward log.
   let spotifyRecoveryArmed = false;
@@ -564,6 +566,7 @@ async function spotifyArtistOptions(a) {
         if (options.length) {
           const track=options[Math.floor(Math.random()*options.length)];
           m.current={...track,assignedAt:Date.now()};
+          miniLastReviewed=null;
           m.recentArtists=[...m.recentArtists,a.key].slice(-4);
           save('next-song');status='';render();return;
         }
@@ -608,6 +611,7 @@ async function spotifyArtistOptions(a) {
     m.history=m.history.slice(0,450);
     m.current=null;
     if (!save('rate-song')) return tell('Bewertung nur im Arbeitsspeicher – exportiere bitte deinen Spielstand.');
+    miniLastReviewed=['liked','maybe','disliked'].includes(value)?{...song}:null;
     if (value==='known') status='Schon bekannt ✓ Der Titel kommt nicht erneut in deine Entdeckungsauswahl.';
     else if(value==='skip') status='Übersprungen · keine Belohnung; ein neuer Song wartet.';
     else status=reward?`Entdeckung gespeichert · +${reward.xp} XP · +${reward.coins} Coins. ${first?'Daily abgeschlossen!':''}`:'Bewertung gespeichert.';
@@ -662,16 +666,19 @@ async function spotifyArtistOptions(a) {
   }
   function openLink(href) { if (/^https:\/\/(?:open\.spotify\.com|music\.apple\.com|itunes\.apple\.com)\//.test(href)) window.open(href,'_blank','noopener,noreferrer'); }
 
-  async function addCurrentToPlaylist() {
-    const m=data(),song=m.current;
+  async function addCurrentToPlaylist(song=data().current) {
+    const m=data();
     if(!song?.spotifyTrackId || !spotifyActive())return tell('Bitte zuerst einen Spotify-Song laden und Spotify verbinden.');
     if(m.savedToPlaylist[song.spotifyTrackId])return tell('Dieser Song wurde bereits über Sound Garden in die Playlist übernommen.');
+    if(pendingPlaylistIds.has(song.spotifyTrackId))return;
+    pendingPlaylistIds.add(song.spotifyTrackId);
     const button=$('sgPlaylistAdd');if(button)button.disabled=true;
+    updateMiniPlayer();
     try {
       await Spotify.addToPlaylist(m.playlistUrl,song);
       m.savedToPlaylist[song.spotifyTrackId]=Date.now();
       save('spotify-playlist-add');tell('✓ Song direkt zu deiner Spotify-Playlist hinzugefügt.');
-    } catch(e){tell(`Playlist: ${e.message}`);} finally {if(button)button.disabled=false;}
+    } catch(e){tell(`Playlist: ${e.message}`);} finally {pendingPlaylistIds.delete(song.spotifyTrackId);render();}
   }
   async function playCurrent() {
     const t=data().current;
@@ -705,14 +712,35 @@ async function spotifyArtistOptions(a) {
     frame.width='100%';frame.height='152';frame.style.border='0';frame.style.borderRadius='12px';
     el.appendChild(frame);
   }
+  // The dock uses the same current proposal, rating history and playlist
+  // receipts as the full Sound Garden. No navigation or extra rewards.
   function updateMiniPlayer() {
     const mini=$('sgMiniPlayer');if(!mini)return;
-    const live=Spotify?.state();
-    const t=live?.activeTrack;
-    mini.hidden=!live?.connected || !t;
-    if(!t)return;
-    $('sgMiniTitle').textContent=`♫ ${t.artist} — ${t.title}`;
-    $('sgMiniPause').textContent=live.lastPlayback?.paused?'▶ Fortsetzen':'⏯ Pause / Weiter';
+    const live=Spotify?.state(), m=data(), current=m.current;
+    const reviewed=miniLastReviewed && m.tracks[miniLastReviewed.key] ? miniLastReviewed : null;
+    const song=current || reviewed, active=live?.activeTrack;
+    // A native modal is in the top layer: its controls must be descendants.
+    const nonogram=$('nonogramDialog');
+    const parent=nonogram?.open ? nonogram : document.body;
+    if(mini.parentElement!==parent)parent.appendChild(mini);
+    mini.hidden=Boolean(dialog?.open)||(!live?.connected&&!active&&!current);
+    $('sgMiniTitle').textContent=song?('♫ '+song.artist+' — '+song.title):'♫ Sound Garden';
+    $('sgMiniOpen').setAttribute('aria-expanded',String(miniExpanded));
+    $('sgMiniPanel').hidden=!miniExpanded;
+    $('sgMiniPause').hidden=!active;
+    $('sgMiniPause').textContent=live?.lastPlayback?.paused?'▶ Fortsetzen':'⏯ Pause / Weiter';
+    $('sgMiniPlay').hidden=!current;
+    $('sgMiniPlay').disabled=busy||!live?.connected||!validSpotifyId(current?.spotifyTrackId);
+    $('sgMiniRatings').hidden=!current;
+    for(const b of $('sgMiniRatings').querySelectorAll('button'))b.disabled=busy;
+    $('sgMiniPlaylist').hidden=!song;
+    const saved=Boolean(song?.spotifyTrackId&&m.savedToPlaylist[song.spotifyTrackId]);
+    $('sgMiniPlaylist').disabled=!live?.connected||!validSpotifyId(song?.spotifyTrackId)||saved||pendingPlaylistIds.has(song?.spotifyTrackId);
+    $('sgMiniPlaylist').textContent=saved?'✓ In Playlist':'♡ Zur Playlist';
+    $('sgMiniNext').disabled=busy||Boolean(current)||Boolean(m.pendingIdentity);
+    $('sgMiniNext').textContent=busy?'Suche läuft …':'✦ Song entdecken';
+    $('sgMiniStatus').textContent=m.pendingIdentity?'Artist-Auswahl im Sound Garden erforderlich.':status || (reviewed&&!current?'Bewertung gespeichert. Du kannst den Song noch zur Playlist hinzufügen.':'');
+    $('sgMiniStatus').hidden=!$('sgMiniStatus').textContent;
   }
   function mount() {
     if ($('sgDialog')) {dialog=$('sgDialog');return;}
@@ -733,9 +761,27 @@ async function spotifyArtistOptions(a) {
       </section><section class="sg-panel"><div class="sg-section-heading"><h3>Recent discoveries</h3><span id="sgHistoryCount"></span></div><div id="sgHistory" class="sg-history"></div></section>
       <p class="sg-credit">Neue Songvorschläge und Wiedergabe: direkt aus Spotify. Historische Apple-Vorschläge und Bewertungen bleiben erhalten. Rewards gibt es für bewusste neue Song-Einordnungen, niemals für Spotify-Streams oder Wiedergabezahlen.</p></div></div></dialog>`);
     dialog=$('sgDialog');
-    document.body.insertAdjacentHTML('beforeend',`<aside id="sgMiniPlayer" class="sg-mini-player" hidden><button type="button" id="sgMiniOpen" aria-label="Sound Garden öffnen"><span id="sgMiniTitle">♫ Sound Garden</span></button><button type="button" id="sgMiniPause">⏯ Pause / Weiter</button></aside>`);
-    $('sgMiniOpen').addEventListener('click',open);
+    document.body.insertAdjacentHTML('beforeend',`<aside id="sgMiniPlayer" class="sg-mini-player" hidden aria-label="Sound Garden Discovery Player">
+      <div class="sg-mini-row"><button type="button" id="sgMiniOpen" aria-expanded="false" aria-controls="sgMiniPanel"><span id="sgMiniTitle">♫ Sound Garden</span> ▾</button><button type="button" id="sgMiniPause">⏯ Pause / Weiter</button></div>
+      <div id="sgMiniPanel" class="sg-mini-panel" hidden>
+        <button type="button" id="sgMiniPlay">▶ Hier abspielen</button>
+        <div id="sgMiniRatings" class="sg-mini-ratings">
+          <button type="button" data-mini-rate="liked">♡ Gefällt mir</button><button type="button" data-mini-rate="maybe">☆ Vielleicht</button>
+          <button type="button" data-mini-rate="disliked">✕ Nicht meins</button><button type="button" data-mini-rate="known">✓ Bekannt</button><button type="button" data-mini-rate="skip">↻ Überspringen</button>
+        </div>
+        <div class="sg-mini-actions"><button type="button" id="sgMiniPlaylist">♡ Zur Playlist</button><button type="button" id="sgMiniNext">✦ Song entdecken</button></div>
+        <small id="sgMiniStatus" role="status"></small><button type="button" id="sgMiniSettings">Sound Garden · Einstellungen</button>
+      </div></aside>`);
+    $('sgMiniOpen').addEventListener('click',()=>{miniExpanded=!miniExpanded;updateMiniPlayer();});
     $('sgMiniPause').addEventListener('click',()=>Spotify?.toggle().catch(e=>tell(e.message)));
+    $('sgMiniPlay').addEventListener('click',playCurrent);
+    $('sgMiniNext').addEventListener('click',()=>{if(!busy&&!data().current)next(false);});
+    $('sgMiniPlaylist').addEventListener('click',()=>addCurrentToPlaylist(data().current||miniLastReviewed));
+    $('sgMiniRatings').addEventListener('click',e=>{const b=e.target.closest('button[data-mini-rate]');if(b&&!busy)rate(b.dataset.miniRate);});
+    $('sgMiniSettings').addEventListener('click',open);
+    dialog.addEventListener('close',updateMiniPlayer);
+    const nonogram=$('nonogramDialog');
+    if(nonogram&&typeof MutationObserver!=='undefined')new MutationObserver(updateMiniPlayer).observe(nonogram,{attributes:true,attributeFilter:['open']});
     $('sgCallbackUrl').textContent=Spotify?.redirect()||'https://ttratkb.github.io/life-rpg/';
     $('sgClientId').value=Spotify?.clientId()||'';
     $('sgSaveClient').addEventListener('click',()=>{try{Spotify.configure($('sgClientId').value);tell('Client ID lokal gespeichert. Jetzt Spotify verbinden.');}catch(e){tell(e.message);}});
@@ -821,7 +867,7 @@ async function spotifyArtistOptions(a) {
     $('sgIdentity').innerHTML=pending?`<div class="sg-identity"><strong>Welcher Artist ist gemeint?</strong><p>Wähle den richtigen Artist anhand seiner Veröffentlichungen und Songs. Es werden nur Titel mit genau dieser Spotify-Artist-ID gezeigt. Deine Auswahl wird im Life-RPG-Spielstand gespeichert.</p>${pending.options.map(o=>{const spotify=o.source==='spotify',samples=Array.isArray(o.sampleTracks)?o.sampleTracks:[],showSample=spotify&&artistSampleId===String(o.id)&&validSpotifyId(samples[0]?.id);const info=[o.genre, ...(o.albums||[]).length?[`Veröffentlichungen: ${o.albums.join(' · ')}`]:o.album?[`Album: ${o.album}`]:[]].filter(Boolean);return `<div class="sg-identity-choice"><div class="sg-identity-overview">${o.image&&artistImage(o.image)?`<img class="sg-identity-art" src="${esc(o.image)}" alt="Artist-/Coverbild: ${esc(o.name)}" loading="lazy">`:''}<div class="sg-identity-copy"><b>${esc(o.name)}</b><small>Spotify-Artist-ID: ${esc(o.id)}</small>${info.length?`<span>${esc(info.join(' · '))}</span>`:''}<strong class="sg-identity-songlabel">${samples.length?'Beispielsongs dieses Artists:':'Songbeispiele'}</strong><span>${samples.length?esc(samples.map(x=>x.title).join(' · ')):(o.examples?.length?esc(o.examples.join(' · ')):spotify?(o.sampleStatus==='unavailable'?'Spotify konnte die Beispiele gerade nicht laden. Über den Artist-Link kannst du den Eintrag prüfen.':'Keine Songs dieses Artist-Eintrags im verfügbaren Katalog gefunden. Bitte den Artist-Link prüfen.'):'Für diesen Katalogeintrag sind keine Beispielsongs verfügbar.')}</span></div></div><div class="sg-identity-actions"><button type="button" class="primary-button" data-sg="pick-artist" data-key="${esc(pending.artistKey)}" data-id="${esc(o.id)}">✓ Diesen Artist auswählen</button>${spotify&&validSpotifyId(samples[0]?.id)?`<button type="button" class="secondary-button" data-sg="sample-artist" data-id="${esc(o.id)}">${showSample?'Hörprobe schließen':'♫ Song hier probehören'}</button>`:''}${o.url?`<a href="${esc(o.url)}" target="_blank" rel="noopener noreferrer" aria-label="Spotify-Artist ${esc(o.name)} öffnen">Artist auf Spotify ansehen ↗</a>`:''}</div>${showSample?`<iframe title="Spotify-Hörprobe: ${esc(samples[0].title)} von ${esc(o.name)}" src="https://open.spotify.com/embed/track/${samples[0].id}" loading="lazy" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin" width="100%" height="152"></iframe>`:''}</div>`;}).join('')}</div>`:'';
     const hasSpotifyEmbed=validSpotifyId(t?.spotifyTrackId);
     const playable=Boolean(spotifyActive() && hasSpotifyEmbed);
-    const current=t?`<div class="sg-song"><small>${complete?'EXTRA DISCOVERY':'TODAY’S DISCOVERY'} · ${esc(t.album||'Song')}</small><h3>${esc(t.title)}</h3><p>${esc(t.artist)}</p>${playable?`<div class="sg-song-links"><button type="button" class="primary-button" data-sg="play" id="sgPlayInside">▶ Hier im Life RPG abspielen</button><button type="button" class="secondary-button" data-sg="addplaylist" id="sgPlaylistAdd" ${m.savedToPlaylist[t.spotifyTrackId]?'disabled':''}>${m.savedToPlaylist[t.spotifyTrackId]?'✓ In Playlist übernommen':'♡ Zur Playlist hinzufügen'}</button><button type="button" class="sg-text-button" data-sg="spotify">Bei Spotify ansehen ↗</button></div><p class="sg-hint">Offizieller Spotify-Player unten. Du kannst die Wiedergabe hier oder über das kleine Sound-Garden-Dock steuern. Falls der Browser den Premium-Player blockiert, nutze den eingebetteten Player.</p>`:`<div class="sg-song-links"><button type="button" class="primary-button" data-sg="spotify">${hasSpotifyEmbed?'♫ Auf Spotify ansehen ↗':'♫ In Spotify suchen ↗'}</button><button type="button" class="secondary-button" data-sg="playlist">Meine Playlist ↗</button>${sourceLink(t)?'<button type="button" class="sg-text-button" data-sg="apple">Katalogeintrag ↗</button>':''}</div><p class="sg-hint">${hasSpotifyEmbed?'Der offizielle Spotify-Player ist direkt unter dem Song eingebettet. Ohne aktive Premium-Verbindung spielt er eventuell nur eine Hörprobe. Du musst den Song nicht erst extern suchen.':spotifyActive()?'Dieser ältere Vorschlag hat noch keine Spotify-Track-ID. Bitte einen neuen Spotify-Song vorschlagen.':'Dieser ältere Vorschlag hat keine Spotify-Track-ID. Du kannst ihn behalten oder einen neuen Song direkt von Spotify vorschlagen lassen.'}</p>`}${!hasSpotifyEmbed?'<button type="button" class="secondary-button" data-sg="spotify-new">♫ Neuen Song direkt aus Spotify vorschlagen ↻</button>':''}<div class="sg-choices"><button type="button" data-sg="rate" data-value="liked">♡ Gefällt mir</button><button type="button" data-sg="rate" data-value="maybe">☆ Vielleicht</button><button type="button" data-sg="rate" data-value="disliked">✕ Nicht meins</button><button type="button" data-sg="rate" data-value="known">✓ Kenne ich schon</button></div><button type="button" class="sg-text-button" data-sg="rate" data-value="skip">Anderen Song zeigen ↻</button></div>`:'';
+    const current=t?`<div class="sg-song"><small>${complete?'EXTRA DISCOVERY':'TODAY’S DISCOVERY'} · ${esc(t.album||'Song')}</small><h3>${esc(t.title)}</h3><p>${esc(t.artist)}</p>${playable?`<div class="sg-song-links"><button type="button" class="primary-button" data-sg="play" id="sgPlayInside">▶ Hier im Life RPG abspielen</button><button type="button" class="secondary-button" data-sg="addplaylist" id="sgPlaylistAdd" ${m.savedToPlaylist[t.spotifyTrackId]||pendingPlaylistIds.has(t.spotifyTrackId)?'disabled':''}>${m.savedToPlaylist[t.spotifyTrackId]?'✓ In Playlist übernommen':'♡ Zur Playlist hinzufügen'}</button><button type="button" class="sg-text-button" data-sg="spotify">Bei Spotify ansehen ↗</button></div><p class="sg-hint">Offizieller Spotify-Player unten. Du kannst die Wiedergabe hier oder über das kleine Sound-Garden-Dock steuern. Falls der Browser den Premium-Player blockiert, nutze den eingebetteten Player.</p>`:`<div class="sg-song-links"><button type="button" class="primary-button" data-sg="spotify">${hasSpotifyEmbed?'♫ Auf Spotify ansehen ↗':'♫ In Spotify suchen ↗'}</button><button type="button" class="secondary-button" data-sg="playlist">Meine Playlist ↗</button>${sourceLink(t)?'<button type="button" class="sg-text-button" data-sg="apple">Katalogeintrag ↗</button>':''}</div><p class="sg-hint">${hasSpotifyEmbed?'Der offizielle Spotify-Player ist direkt unter dem Song eingebettet. Ohne aktive Premium-Verbindung spielt er eventuell nur eine Hörprobe. Du musst den Song nicht erst extern suchen.':spotifyActive()?'Dieser ältere Vorschlag hat noch keine Spotify-Track-ID. Bitte einen neuen Spotify-Song vorschlagen.':'Dieser ältere Vorschlag hat keine Spotify-Track-ID. Du kannst ihn behalten oder einen neuen Song direkt von Spotify vorschlagen lassen.'}</p>`}${!hasSpotifyEmbed?'<button type="button" class="secondary-button" data-sg="spotify-new">♫ Neuen Song direkt aus Spotify vorschlagen ↻</button>':''}<div class="sg-choices"><button type="button" data-sg="rate" data-value="liked">♡ Gefällt mir</button><button type="button" data-sg="rate" data-value="maybe">☆ Vielleicht</button><button type="button" data-sg="rate" data-value="disliked">✕ Nicht meins</button><button type="button" data-sg="rate" data-value="known">✓ Kenne ich schon</button></div><button type="button" class="sg-text-button" data-sg="rate" data-value="skip">Anderen Song zeigen ↻</button></div>`:'';
     const activeListening=window.LifeRPGTime?.getActive?.();
     const listeningNow=spotifyRecoveryArmed || (activeListening?.categoryId==='recovery' && /^Intentional unwind · music listening/.test(activeListening?.label||''));
     const musicRecovery=`<div class="sg-music-recovery-dz34"><strong>☾ Musik als Recovery</strong><p>${spotifyActive()?'Mit dem offiziellen Spotify-Player Musik hier starten: Nur Wiedergabezeit zählt, Pause stoppt die Uhr. Spotify Premium erforderlich.':'Ohne Spotify Premium kann Life RPG externe Wiedergabe nicht erkennen. Du kannst Musik dennoch optional manuell zeitlich erfassen.'}</p><button type="button" class="secondary-button" data-sg="${listeningNow?'finish-listening':'listen-recovery'}" ${activeListening&&!listeningNow?'disabled title="Anderer Timer läuft"':''}>${listeningNow?'■ Musik-Auszeit abschließen':spotifyActive()?'▶ Spotify-Hörzeit erfassen':'♫ Manuelle Auszeit (optional)'}</button>${spotifyRecoveryArmed?`<small>${spotifyPlaybackRunning()?'♫ Spotify spielt – Zeit läuft':'Ⅱ Warten auf Spotify-Wiedergabe / pausiert'}</small>`:''}</div>`;
@@ -830,12 +876,12 @@ async function spotifyArtistOptions(a) {
     $('sgHistoryCount').textContent=`${m.history.length} bewertet`;
     $('sgHistory').innerHTML=m.history.length?m.history.slice(0,14).map(h=>`<div><span><b>${esc(h.title)}</b><small>${esc(h.artist)}</small></span><em>${esc({liked:'♡ Gefällt mir',maybe:'☆ Vielleicht',disliked:'✕ Nicht meins',known:'✓ Bekannt',skip:'Übersprungen'}[h.status]||h.status)}</em></div>`).join(''):'<p class="sg-empty">Hier erscheinen deine bewerteten Entdeckungen.</p>';
   }
-  function open() {mount();render();if(typeof dialog.showModal==='function' && !dialog.open)dialog.showModal();else dialog.setAttribute('open','');}
+  function open() {mount();render();if(typeof dialog.showModal==='function' && !dialog.open)dialog.showModal();else dialog.setAttribute('open','');updateMiniPlayer();}
   window.LifeRPGSoundGarden={version:VERSION,open,summary,next,rate,addArtist,addArtists,importKnown,verifyArtist,chooseArtist,getData:data,guideTarget:guideTargetCount,setGuideTarget,buildArtistGuide:spotifyCoreTracksForKey,getArtistGuide:artistGuideForKey,setCurrentFromGuide,markGuideTrackHeard};
   // Late init: DailyLife renders before this script by design.
   window.LifeRPGDailyLife?.render?.();
-  window.addEventListener('life-rpg:state-saved',()=>{if(dialog?.open)render();});
-  window.addEventListener('life-rpg:spotify-change',()=>{reconcileSpotifyRecovery();if(dialog)render();});
+  window.addEventListener('life-rpg:state-saved',()=>{if(dialog?.open)render();else if(dialog)updateMiniPlayer();});
+  window.addEventListener('life-rpg:spotify-change',()=>{reconcileSpotifyRecovery();if(!dialog&&spotifyActive())mount();if(dialog)render();});
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)reconcileSpotifyRecovery();});
-  Spotify?.ready?.then(()=>{if(dialog)render();});
+  Spotify?.ready?.then(()=>{if(!dialog&&spotifyActive())mount();if(dialog)render();});
 })();
