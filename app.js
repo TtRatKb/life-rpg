@@ -448,7 +448,7 @@
     state.stats = { ...defaults.stats, ...(state.stats || {}) };
     state.realms = { ...defaults.realms, ...(state.realms || {}) };
     state.characterXP = Math.max(0, Number(state.characterXP || 0));
-    state.coins = Math.max(0, Number(state.coins || 0));
+    state.coins = signedCoinBalance(state.coins);
     state.storyEnergy = floor2(Math.max(0, Number(state.storyEnergy || 0)));
   }
 
@@ -901,7 +901,7 @@
     if (index < 0) return false;
     const event = state.rewardLedger.events[index];
     state.characterXP = Math.max(0, Number(state.characterXP || 0) - Math.max(0, Number(event.xp || 0)));
-    state.coins = Math.max(0, Number(state.coins || 0) - Math.max(0, Number(event.coins || 0)));
+    state.coins = signedCoinBalance(state.coins) - Math.max(0, Number(event.coins || 0));
     state.storyEnergy = floor2(Math.max(0, Number(state.storyEnergy || 0) - Math.max(0, Number(event.storyEnergy || 0))));
     if (event.realm && REALM_META[event.realm]) {
       state.realms[event.realm] = Math.max(0, Number(state.realms[event.realm] || 0) - Math.max(0, Number(event.realmXP || 0)));
@@ -916,7 +916,7 @@
 
   function refreshRewardResourceNumbers() {
     try {
-      const coins = Math.max(0, Number(state.coins || 0));
+      const coins = signedCoinBalance(state.coins);
       const storyEnergy = floor2(Math.max(0, Number(state.storyEnergy || 0)));
       const coinsValue = document.getElementById("coinsValue");
       const coinsMoneyValue = document.getElementById("coinsMoneyValue");
@@ -1591,7 +1591,7 @@
     if (Number(state.coinEconomyVersion || 0) >= COIN_ECONOMY_SCHEMA) return false;
 
     const scaleCoins = value => Math.max(0, Math.round(Number(value || 0) * LEGACY_COIN_SCALE));
-    state.coins = scaleCoins(state.coins);
+    state.coins = Math.round(signedCoinBalance(state.coins) * LEGACY_COIN_SCALE);
 
     (state.rewardLedger?.events || []).forEach(event => {
       if (event && Object.prototype.hasOwnProperty.call(event, "coins")) event.coins = scaleCoins(event.coins);
@@ -3533,8 +3533,14 @@
     return number % 1 === 0 ? String(number) : number.toFixed(2).replace(/0$/, "");
   }
 
+  // A wallet is signed; individual earned reward amounts remain non-negative.
+  function signedCoinBalance(value) {
+    const n = Number(value);
+    return Number.isFinite(n) ? n : 0;
+  }
+
   function formatCoinValue(coins) {
-    return new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(Math.max(0, Number(coins || 0)) / 100);
+    return new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(signedCoinBalance(coins) / 100);
   }
 
   function escapeHtml(value) {
