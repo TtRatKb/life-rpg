@@ -578,7 +578,7 @@
     if (existing) return existing;
     const safeCoins = Math.max(0, Math.round(Number(coins || 0)));
     const safeStory = floor2(Math.max(0, Number(story || 0)));
-    root.coins = Math.max(0, Number(root.coins || 0)) + safeCoins;
+    root.coins = (Number.isFinite(Number(root.coins)) ? Number(root.coins) : 0) + safeCoins;
     root.storyEnergy = floor2(Math.max(0, Number(root.storyEnergy || 0)) + safeStory);
     const event = {
       id: `reward-talent-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
