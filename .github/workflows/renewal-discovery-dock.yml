@@ -1,0 +1,24 @@
+name: Renewal discovery dock regressions
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  targeted-regressions:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Syntax
+        run: |
+          for file in sound-garden.js sound-garden-spotify.js pwa.js service-worker.js; do node --check "$file"; done
+      - name: Targeted synthetic regression
+        run: node tests/test_renewal_discovery_dock.cjs
+      - name: Existing nearby regressions
+        run: |
+          node tests/test_cozy_cleanup_nono_journal.cjs
+          node tests/test_reading_library.cjs
+          node tests/test_kirishima_visual_map.cjs
