@@ -147,6 +147,27 @@ class SaveSafetyTests(unittest.TestCase):
           return {state, revision:7, savedAtClient:'2026-10-13T12:00:00Z'};
         }""")
 
+    def test_signed_coin_wallet_survives_reload_and_reward_undo(self):
+        self.assertTrue(self.page.evaluate("""() => {
+          LifeRPGApp.getState().coins = -4499;
+          return LifeRPGApp.saveState({suppressCloud:true});
+        }"""))
+        self.page.reload()
+        self.page.wait_for_function("window.LifeRPGApp")
+        self.assertEqual(-4499, self.page.evaluate("LifeRPGApp.getState().coins"))
+        self.assertEqual("-4499", self.page.locator("#coinsValue").text_content())
+        self.assertIn("-44", self.page.evaluate("LifeRPGApp.formatCoinValue(-4499)"))
+        result = self.page.evaluate("""() => {
+          const award = LifeRPGApp.awardActivity({source:'synthetic-wallet-test', sourceId:'wallet-test-1',
+            label:'Synthetic wallet test', realm:'Hobbies', capability:'creativity',
+            xp:0, realmXP:0, statXP:0, coins:500, storyEnergyBase:0, skipAddOnRewards:true});
+          const after = LifeRPGApp.getState().coins;
+          LifeRPGApp.revokeActivityReward(award.eventId);
+          return {after, undone:LifeRPGApp.getState().coins};
+        }""")
+        self.assertEqual(-3999, result["after"])
+        self.assertEqual(-4499, result["undone"])
+
     def test_quota_failure_recovers_latest_change_on_reload(self):
         raw = self.page.evaluate(f"localStorage.getItem('{MAIN}')")
         self.assertFalse(self.page.evaluate("""() => {
