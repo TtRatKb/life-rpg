@@ -1146,10 +1146,10 @@
       if (!goal) return unavailablePickMarkup(pick, slot, "This holiday goal has been removed. Swap it for something else.");
       const done = Boolean(goal.doneAt);
       return `<article class="daily-pick-v14 daily-holiday-card-v314dz23 ${slot.className} ${done ? "done" : ""}">
-        <div class="daily-pick-top-v14"><span class="daily-pick-icon-v14">🍁</span><div><small>${slot.kicker} · AUTUMN BREAK</small><strong>${slot.title}</strong></div>${done ? '<span class="daily-pick-done-v14">✓ Done</span>' : ''}</div>
+        <div class="daily-pick-top-v14"><span class="daily-pick-icon-v14">🌸</span><div><small>${slot.kicker} · LIFE CHAPTER</small><strong>${slot.title}</strong></div>${done ? '<span class="daily-pick-done-v14">✓ Done</span>' : ''}</div>
         <div class="daily-pick-quest-v14"><div class="daily-adventure-meta-v15"><span class="daily-realm-pill-v14">${goal.group === 'school' ? '📚 Work' : goal.group === 'space' || goal.group === 'digital' ? '🏡 Home' : '🌸 Joy'}</span><span class="daily-adventure-source-v15">~${Number(goal.minutes || 15)} min</span></div>
-        <h3>${esc(goal.title)}</h3><div class="daily-goal-v14"><span>✦</span><div><small>HOLIDAY FINISH LINE</small><strong>${esc(goal.title)}</strong></div></div><p class="daily-pick-reason-v14">${esc(pick.reason || 'A step toward a gentler start after the break.')}</p></div>
-        <div class="daily-pick-actions-v14"><button type="button" class="primary-button" data-daily-holiday="${escAttr(goal.id)}">${done ? 'Open holiday board' : goal.linkedTodoistId ? 'Open Todoist tasks' : 'Open & log on holiday board'}</button><button type="button" class="secondary-button" data-daily-swap="${escAttr(pick.slot)}">↻ Swap</button></div>
+        <h3>${esc(goal.title)}</h3><div class="daily-goal-v14"><span>✦</span><div><small>NEXT POSSIBLE STEP</small><strong>${esc(goal.title)}</strong></div></div><p class="daily-pick-reason-v14">${esc(pick.reason || 'One concrete step toward a genuinely free break.')}</p></div>
+        <div class="daily-pick-actions-v14"><button type="button" class="primary-button" data-daily-holiday="${escAttr(goal.id)}">Open Life Chapter</button><button type="button" class="secondary-button" data-daily-swap="${escAttr(pick.slot)}">↻ Swap</button></div>
       </article>`;
     }
 
@@ -2356,7 +2356,7 @@
     if (candidate.sourceType === "todoist") return {slot,sourceType:"todoist",sourceId:candidate.item.id,reason:"Eine konkrete fällige Todoist-Aufgabe – ohne den Freizeit-Slot zu verdrängen.",rerolls:Number(previous?.rerolls||0),pickedAt:Date.now()};
     if (candidate.sourceType === "holiday") return {
       slot, sourceType: "holiday", sourceId: candidate.item.id,
-      reason: "A concrete goal from your active holiday board — without replacing time for recovery and hobbies.",
+      reason: "A concrete, currently available step from your Life Chapter — without replacing time for recovery and hobbies.",
       rerolls: Number(previous?.rerolls || 0), pickedAt: Date.now()
     };
     if (candidate.sourceType === "kotoba") {

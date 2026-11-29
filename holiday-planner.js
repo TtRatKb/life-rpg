@@ -5,6 +5,9 @@
   if (!app?.getState || !app?.saveState) return;
   const GROUPS = { school:'📚 Schule', space:'🏡 Raum & Ordnung', digital:'💻 Digital', life:'🗂️ Organisation', joy:'🌸 Freizeit', recovery:'☕ Erholung' };
   const PRIORITY = { must:'Muss', want:'Möchte ich', bonus:'Optional' };
+  const TASK_COMPANION_SCHEMA = 8;
+  const TASK_COMPANION_MAX_FILE = 5 * 1024 * 1024;
+  const TASK_COMPANION_URL = 'https://ttratkb.github.io/task-companion/';
   const esc = v => app.escapeHtml(String(v ?? ''));
   const today = () => {const d = new Date(); return [d.getFullYear(), String(d.getMonth()+1).padStart(2,'0'), String(d.getDate()).padStart(2,'0')].join('-');};
   const uid = () => `break-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,9)}`;
@@ -61,7 +64,8 @@
     return true;
   }
   function active() {const m=model(), all=Array.isArray(m.breaks)?m.breaks:[]; return all.find(x=>x.id===m.activeId)||all[all.length-1]||null;}
-  function goalById(id) {return active()?.goals?.find(g=>g.id===id) || null;}
+  function chapterTasks(b=active()) {return Array.isArray(b?.lifeChapter?.tasks)?b.lifeChapter.tasks:[];}
+  function goalById(id) {return active()?.goals?.find(g=>g.id===id) || chapterTasks().find(g=>g.id===id) || null;}
   function createBreak(raw) {
     const name=String(raw.title||'').trim().slice(0,100);
     const start=String(raw.start||''), end=String(raw.end||'');
@@ -116,10 +120,21 @@
   }
   function undo(id) {const g=goalById(id);if(!g || g.linkedTodoistId)return false;g.doneAt='';persist('break-goal-reopen');return true;}
   function remove(id) {const b=active();if(!b)return; b.goals=b.goals.filter(x=>x.id!==id);persist('break-goal-remove');}
-  function applicable() {return inPeriod() ? (active()?.goals || []).filter(g=>!g.doneAt) : [];}
+  function taskAvailableToday(g,date=today()) {
+    if(g.doneAt)return false;
+    const planned=String(g.scheduledDate||'');
+    const event=String(g.eventDate||'');
+    return (!planned||planned<=date)&&(!event||event<=date);
+  }
+  function applicable() {
+    if(!inPeriod())return [];
+    const local=(active()?.goals||[]).filter(g=>!g.doneAt);
+    const external=chapterTasks().filter(g=>taskAvailableToday(g));
+    return [...external,...local];
+  }
   function eligibleForDaily() {return applicable().filter(g=>g.priority!=='bonus' && (!g.linkedTodoistId || window.LifeRPGTodoist?.hasTask?.(g.linkedTodoistId))).slice(0,100);}
   function scoreForDaily(g,slot,checkIn) {
-    if(!inPeriod()||g.doneAt)return -1000;
+    if(!inPeriod()||g.doneAt||(g.source==='task-companion'&&!taskAvailableToday(g)))return -1000;
     const low=['fumes','low'].includes(checkIn.energy)||checkIn.gentle||checkIn.time==='little';
     const sick=checkIn.health?.dayCleared || checkIn.dayCleared;
     if(sick && ['school','digital','space'].includes(g.group))return -1000;
@@ -158,6 +173,56 @@
   function card(g) {return `<article class="break-goal ${g.doneAt?'is-done':''}" data-break-id="${esc(g.id)}">
       <div class="break-goal-main"><span class="break-goal-tick">${g.doneAt?'✓':'○'}</span><div><strong>${esc(g.title)}</strong><small>${esc(GROUPS[g.group])} · ${esc(PRIORITY[g.priority])} · ~${g.minutes} Min.${g.linkedTodoistId?' · Todoist ↗':''}</small></div></div>
       ${bookSelector(g)}<div class="break-goal-actions">${g.doneAt ? (g.linkedBookId?'<span class="break-done-label">In der Library abgeschlossen ✓</span>':!g.linkedTodoistId?`<button type="button" class="text-button" data-break-undo="${esc(g.id)}">Rückgängig</button>`:'<span class="break-done-label">In Todoist erledigt</span>') : `<button type="button" class="secondary-button" data-break-do="${esc(g.id)}">${g.linkedBookId?'📚 In Library lesen':g.linkedTodoistId?'In Todoist erledigen':'Abhaken'}</button>`}<button type="button" class="text-button" data-break-remove="${esc(g.id)}" aria-label="Ziel entfernen">×</button></div></article>`;}
+  function taskCompanionDate(g){
+    const date=g.eventDate||g.scheduledDate||g.deadlineDate||'';
+    if(!date)return 'ohne Datum';
+    const kind=g.eventDate?'Termin':g.scheduledDate?'Geplant':'Deadline';
+    return `${kind} ${dateLabel(date)}`;
+  }
+  function taskCompanionCard(g){
+    const future=!g.doneAt&&!taskAvailableToday(g);
+    return `<article class="break-goal life-chapter-task ${g.doneAt?'is-done':''} ${future?'is-waiting':''}">
+      <div class="break-goal-main"><span class="break-goal-tick">${g.doneAt?'✓':future?'◷':'○'}</span><div><strong>${esc(g.title)}</strong><small>Task Companion · ${esc(taskCompanionDate(g))}${g.minutes?` · ~${g.minutes} Min.`:''}${future?' · wartet bis dahin':''}</small></div></div>
+      <div class="break-goal-actions"><a class="secondary-button" href="${TASK_COMPANION_URL}" target="_blank" rel="noopener">In Task Companion öffnen ↗</a></div></article>`;
+  }
+  function finiteMinutes(value){const n=Number(value);return Number.isInteger(n)&&n>=0&&n<=1440?n:null;}
+  function cleanDate(value){return typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)?value:'';}
+  function parseTaskCompanionBackup(text){
+    let raw;try{raw=JSON.parse(String(text||''));}catch{throw Error('Die Datei ist kein gültiger Task-Companion-Export.');}
+    if(!raw||typeof raw!=='object'||Array.isArray(raw)||Number(raw.schemaVersion)!==TASK_COMPANION_SCHEMA||!Array.isArray(raw.projects)||!Array.isArray(raw.tasks))throw Error('Unbekanntes oder unvollständiges Task-Companion-Format. Erwartet wird Schema 8.');
+    const projects=raw.projects.map(p=>({id:String(p?.id||'').slice(0,160),name:String(p?.name||'').trim().slice(0,160)})).filter(p=>p.id&&p.name);
+    if(!projects.length)throw Error('Der Task-Companion-Export enthält keine auswählbaren Projekte.');
+    const ids=new Set(projects.map(p=>p.id));
+    const tasks=raw.tasks.slice(0,5000).map(t=>{
+      const id=String(t?.id||'').slice(0,180),projectId=t?.projectId==null?'':String(t.projectId).slice(0,160),title=String(t?.title||'').trim().slice(0,240);
+      if(!id||!title||!ids.has(projectId))return null;
+      return {id,projectId,title,priority:[1,2,3,4].includes(Number(t.priority))?Number(t.priority):1,scheduledDate:cleanDate(t.scheduledDate),deadlineDate:cleanDate(t.deadlineDate),eventDate:cleanDate(t.eventDate),completedAt:typeof t.completedAt==='string'&&Number.isFinite(Date.parse(t.completedAt))?t.completedAt:'',updatedAt:typeof t.updatedAt==='string'&&Number.isFinite(Date.parse(t.updatedAt))?t.updatedAt:'',estimatedMinutes:finiteMinutes(t.estimatedMinutes)};
+    }).filter(Boolean);
+    return {projects,tasks};
+  }
+  function projectSnapshot(data,projectId){
+    const project=data?.projects?.find(p=>p.id===projectId);if(!project)throw Error('Bitte ein gültiges Task-Companion-Projekt auswählen.');
+    const tasks=data.tasks.filter(t=>t.projectId===project.id).map(t=>({id:`tc:${project.id}:${t.id}`,source:'task-companion',sourceId:t.id,projectId:project.id,title:t.title,group:'school',priority:t.priority>=3?'must':'want',minutes:t.estimatedMinutes||20,effort:(t.estimatedMinutes||20)>75?'high':(t.estimatedMinutes||20)<=20?'low':'medium',scheduledDate:t.scheduledDate,deadlineDate:t.deadlineDate,eventDate:t.eventDate,doneAt:t.completedAt,sourceUpdatedAt:t.updatedAt}));
+    return {schemaVersion:1,source:'task-companion',projectId:project.id,projectName:project.name,importedAt:new Date().toISOString(),tasks};
+  }
+  let taskCompanionImport=null,taskCompanionError='';
+  function connectTaskCompanionProject(projectId){
+    const b=active();if(!b||!taskCompanionImport)return false;
+    b.lifeChapter=projectSnapshot(taskCompanionImport,projectId);taskCompanionImport=null;taskCompanionError='';persist('life-chapter-task-companion-project');return true;
+  }
+  async function readTaskCompanionFile(file){
+    if(!file)return false;
+    if(file.size>TASK_COMPANION_MAX_FILE){taskCompanionError='Die Datei ist größer als 5 MB.';render();return false;}
+    try{taskCompanionImport=parseTaskCompanionBackup(await file.text());taskCompanionError='';render();return true;}
+    catch(error){taskCompanionImport=null;taskCompanionError=String(error?.message||error);render();return false;}
+  }
+  function taskCompanionPanel(){
+    const b=active(),chapter=b?.lifeChapter;
+    if(taskCompanionImport)return `<section class="break-import-panel life-chapter-import"><h3>Task-Companion-Projekt auswählen</h3><p class="break-select-hint">Nur das ausgewählte Projekt wird als datensparsamer Snapshot übernommen. Aufgaben bleiben in Task Companion zuständig; Life RPG vergibt hier keine Rewards.</p><form id="taskCompanionProjectForm"><label>Projekt<select name="projectId" required>${taskCompanionImport.projects.map(p=>`<option value="${esc(p.id)}">${esc(p.name)} · ${taskCompanionImport.tasks.filter(t=>t.projectId===p.id).length} Aufgaben</option>`).join('')}</select></label><div class="break-pick-actions"><button class="primary-button" type="submit">Als Life Chapter verbinden</button><button class="secondary-button" type="button" data-task-companion-cancel>Abbrechen</button></div></form></section>`;
+    if(taskCompanionError)return `<section class="break-import-panel life-chapter-import is-error"><h3>Import nicht möglich</h3><p>${esc(taskCompanionError)}</p><button class="secondary-button" type="button" data-task-companion-cancel>Schließen</button></section>`;
+    if(chapter)return `<section class="life-chapter-source"><div><small>TASK COMPANION · READ-ONLY SNAPSHOT</small><strong>${esc(chapter.projectName)}</strong><span>Zuletzt eingelesen: ${esc(new Date(chapter.importedAt).toLocaleString('de-DE'))}</span></div><label class="secondary-button">Export aktualisieren<input data-task-companion-file type="file" accept="application/json,.json" hidden></label></section>`;
+    return '';
+  }
   let filter='all',pickerOpen=false,pickerMode='backlog',pickerSearch='',selectedTasks=new Set();
   const pickerCandidates=()=>window.LifeRPGTodoist?.vacationCandidates?.({start:active()?.start,end:active()?.end,mode:pickerMode})||[];
   function selectionMarkup(){
@@ -194,16 +259,19 @@
     initSeed();
     const mount=document.getElementById('breakPlannerMount');if(!mount)return;
     const b=active();if(!b){mount.innerHTML='<p>Noch keine Auszeit angelegt.</p>';return;}
-    const goals=b.goals||[], done=goals.filter(isDone).length;
+    const goals=b.goals||[], tasks=chapterTasks(b), all=[...tasks,...goals], done=all.filter(isDone).length;
     const byGroup=Object.entries(GROUPS).map(([key,name])=>{
       const items=goals.filter(g=>g.group===key && (filter==='all'||(filter==='open'?!g.doneAt:g.priority===filter)));
       return items.length?`<section class="break-group"><h3>${esc(name)} <small>${items.filter(isDone).length}/${items.length}</small></h3>${items.map(card).join('')}</section>`:'';
     }).join('');
-    mount.innerHTML=`<div class="break-hero"><span class="eyebrow">SEASONAL ADVENTURE · ${esc(dateLabel(b.start))}–${esc(dateLabel(b.end))}</span><h1>🍁 ${esc(b.title)}</h1><p>Ein Ferienplan, der wichtige Aufgaben *und* freie Zeit schützt. Die Liste ist eine Wunschliste, keine tägliche Pflicht.</p><div class="break-progress"><span style="width:${goals.length?done/goals.length*100:0}%"></span></div><small>${done} von ${goals.length} Ferienzielen · ohne doppeltes Reward-Logging</small></div>
+    const chapter=b.lifeChapter;
+    const visibleTasks=tasks.filter(g=>filter==='all'||(filter==='open'?!g.doneAt:g.priority===filter));
+    const taskSection=visibleTasks.length?`<section class="break-group life-chapter-group"><h3>🎯 Vor den Ferien <small>${tasks.filter(isDone).length}/${tasks.length}</small></h3>${visibleTasks.map(taskCompanionCard).join('')}</section>`:'';
+    mount.innerHTML=`<div class="break-hero"><span class="eyebrow">LIFE CHAPTER · ${esc(dateLabel(b.start))}–${esc(dateLabel(b.end))}</span><h1>🌸 ${esc(chapter?.projectName||b.title)}</h1><p>${chapter?'Dein bewusst ausgewähltes Task-Companion-Projekt. Life RPG zeigt den Weg; erledigt und bearbeitet wird weiterhin in Task Companion.':'Verbinde ein Task-Companion-Projekt oder nutze den Ferienplan lokal. Verpasste Schritte sperren keine Erholung.'}</p><div class="break-progress"><span style="width:${all.length?done/all.length*100:0}%"></span></div><small>${done} von ${all.length} Schritten · ohne doppeltes Reward-Logging</small></div>
     <div class="break-new"><label>Auszeit <select data-break-switch>${(model().breaks||[]).map(item=>`<option value="${esc(item.id)}" ${item.id===b.id?'selected':''}>${esc(item.title)}</option>`).join('')}</select></label><details><summary>+ Neue Auszeit planen</summary><form id="breakNewForm"><input name="title" required maxlength="100" placeholder="z. B. Weihnachtsferien 2026"><label>Beginn <input name="start" type="date" required></label><label>Ende <input name="end" type="date" required></label><button type="submit" class="primary-button">Auszeit anlegen</button></form></details></div>
-    <div class="break-toolbar"><label>Ansicht <select data-break-filter><option value="all" ${filter==='all'?'selected':''}>Alle Ziele</option><option value="open" ${filter==='open'?'selected':''}>Noch offen</option><option value="must" ${filter==='must'?'selected':''}>Muss</option><option value="want" ${filter==='want'?'selected':''}>Wünsche</option><option value="bonus" ${filter==='bonus'?'selected':''}>Optional</option></select></label><button type="button" class="secondary-button" data-break-pick-open>+ Todoist-Rückstand auswählen</button><button type="button" class="secondary-button" data-break-todoist>Meine Aufgaben öffnen →</button></div>${pickerOpen?`<section class="break-import-panel"><h3>Todoist-Aufgaben bewusst auswählen</h3>${selectionMarkup()}</section>`:''}
+    <div class="break-toolbar"><label>Ansicht <select data-break-filter><option value="all" ${filter==='all'?'selected':''}>Alle Ziele</option><option value="open" ${filter==='open'?'selected':''}>Noch offen</option><option value="must" ${filter==='must'?'selected':''}>Muss</option><option value="want" ${filter==='want'?'selected':''}>Wünsche</option><option value="bonus" ${filter==='bonus'?'selected':''}>Optional</option></select></label><label class="secondary-button">${chapter?'Task-Companion-Export neu einlesen':'Task-Companion-Projekt auswählen'}<input data-task-companion-file type="file" accept="application/json,.json" hidden></label>${chapter?`<a class="secondary-button" href="${TASK_COMPANION_URL}" target="_blank" rel="noopener">Task Companion öffnen ↗</a>`:''}</div>${taskCompanionPanel()}${pickerOpen?`<section class="break-import-panel"><h3>Todoist-Aufgaben bewusst auswählen</h3>${selectionMarkup()}</section>`:''}
     <form class="break-add" id="breakAddForm"><input name="title" required maxlength="140" placeholder="Neuer Ferienwunsch oder kleiner nächster Schritt…"><select name="group">${Object.entries(GROUPS).map(([k,v])=>`<option value="${k}">${esc(v)}</option>`).join('')}</select><select name="priority"><option value="want">Möchte ich</option><option value="must">Muss</option><option value="bonus">Optional</option></select><select name="effort"><option value="low">Leicht</option><option value="medium" selected>Mittel</option><option value="high">Anstrengend</option></select><label>Min. <input type="number" min="5" max="240" step="5" name="minutes" value="20"></label><button type="submit" class="primary-button">Hinzufügen</button></form>
-    <div class="break-groups">${byGroup||'<p>Keine passenden Ziele.</p>'}</div>
+    <div class="break-groups">${taskSection}${byGroup||(!taskSection?'<p>Keine passenden Ziele.</p>':'')}</div>
     <p class="break-footnote">Wichtig: Schulcockpit-Abschlüsse, Buch-/Game-Logs und Todoist-Aufgaben werden nicht durch ein zweites Ferien-Reward dupliziert. Im Daily Plan können offene Ferienziele als echte Vorschläge erscheinen. Bereits geloggte Aktivitäten bleiben in ihren ursprünglichen Systemen.</p>`;
   }
   async function clickComplete(g) {
@@ -221,17 +289,19 @@
       if(e.target.closest('[data-break-pick-open]')){pickerOpen=!pickerOpen;selectedTasks.clear();render();return;}
       if(e.target.closest('[data-break-cancel]')){pickerOpen=false;selectedTasks.clear();render();return;}
       if(e.target.closest('[data-break-import]')){importSelected();return;}
+      if(e.target.closest('[data-task-companion-cancel]')){taskCompanionImport=null;taskCompanionError='';render();return;}
       const target=e.target.closest('[data-break-do]');if(target){target.disabled=true;try{await clickComplete(goalById(target.dataset.breakDo));}catch(err){app.showToast(err.message||'Todoist war nicht erreichbar.');target.disabled=false;}return;}
       if(e.target.closest('[data-break-undo]')){undo(e.target.closest('[data-break-undo]').dataset.breakUndo);return;}
       if(e.target.closest('[data-break-remove]')){const id=e.target.closest('[data-break-remove]').dataset.breakRemove;remove(id);return;}
     });
     document.addEventListener('submit',e=>{
+      if(e.target?.id==='taskCompanionProjectForm'){e.preventDefault();connectTaskCompanionProject(new FormData(e.target).get('projectId'));return;}
       if(e.target?.id==='breakNewForm'){e.preventDefault();if(!createBreak(Object.fromEntries(new FormData(e.target))))app.showToast?.('Bitte Titel sowie gültiges Start- und Enddatum eingeben.');return;}
       if(e.target?.id!=='breakAddForm')return;
       e.preventDefault();const form=new FormData(e.target);if(add(Object.fromEntries(form))){e.target.reset();}
     });
     document.addEventListener('input',e=>{if(e.target.matches('[data-break-pick-search]')){pickerSearch=e.target.value;const start=e.target.selectionStart;render();const n=document.querySelector('[data-break-pick-search]');if(n){n.focus();n.setSelectionRange(start,start);}}});
-    document.addEventListener('change',e=>{if(e.target.matches('[data-break-pick-mode]')){pickerMode=e.target.value;selectedTasks.clear();render();return;}if(e.target.matches('[data-break-pick-check]')){const id=e.target.dataset.breakPickCheck;if(e.target.checked)selectedTasks.add(id);else selectedTasks.delete(id);render();return;}if(e.target.matches('[data-break-book-link]')){linkBook(e.target.dataset.breakBookLink,e.target.value);return;}if(e.target.matches('[data-break-filter]')){filter=e.target.value;render();} if(e.target.matches('[data-break-switch]')){model().activeId=e.target.value;selectedTasks.clear();pickerOpen=false;persist('break-switch');}});
+    document.addEventListener('change',e=>{if(e.target.matches('[data-task-companion-file]')){const file=e.target.files?.[0];e.target.value='';readTaskCompanionFile(file);return;}if(e.target.matches('[data-break-pick-mode]')){pickerMode=e.target.value;selectedTasks.clear();render();return;}if(e.target.matches('[data-break-pick-check]')){const id=e.target.dataset.breakPickCheck;if(e.target.checked)selectedTasks.add(id);else selectedTasks.delete(id);render();return;}if(e.target.matches('[data-break-book-link]')){linkBook(e.target.dataset.breakBookLink,e.target.value);return;}if(e.target.matches('[data-break-filter]')){filter=e.target.value;render();} if(e.target.matches('[data-break-switch]')){model().activeId=e.target.value;selectedTasks.clear();pickerOpen=false;persist('break-switch');}});
     window.addEventListener('life-rpg:render',render);
     window.addEventListener('life-rpg:view-changed',ev=>{if(ev.detail?.view==='breaks')render();});
     window.addEventListener('life-rpg:state-saved',render);
@@ -241,5 +311,5 @@
   setup();
   initSeed(); // intentionally no startup save: cloud state may still be loading
   render();
-  window.LifeRPGHoliday={active,inPeriod,goalById,eligibleForDaily,scoreForDaily,markDone,undo,add,createBreak,linkTodoist,refreshLinkedCompletions,refreshBookCompletions,linkBook,render,importSelected,pickerCandidates,open:()=>app.showView('breaks'),_test:{model,normalize,SEED}};
+  window.LifeRPGHoliday={active,inPeriod,goalById,eligibleForDaily,scoreForDaily,markDone,undo,add,createBreak,linkTodoist,refreshLinkedCompletions,refreshBookCompletions,linkBook,render,importSelected,pickerCandidates,open:()=>app.showView('breaks'),_test:{model,normalize,SEED,parseTaskCompanionBackup,projectSnapshot,taskAvailableToday}};
 })();
