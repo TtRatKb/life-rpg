@@ -230,6 +230,12 @@
     if (!player) return;
     await player.togglePlay(); notify();
   }
+  async function pauseIfPlayingTrack(expectedId) {
+    if(!player||!deviceId||!expectedId)return false;
+    const actual=await player.getCurrentState();
+    if(actual?.paused||actual?.track_window?.current_track?.id!==expectedId)return false;
+    await player.pause();return true;
+  }
   function embedUrl(t) { return /^[a-zA-Z0-9]{22}$/.test(t?.spotifyTrackId || '')
     ? `https://open.spotify.com/embed/track/${t.spotifyTrackId}?utm_source=life_rpg` : ''; }
   async function addToPlaylist(playlistUrl, track) {
@@ -243,7 +249,7 @@
   const ready=finishCallback().then(async()=>{
     if(state().connected)try{await playerScript();}catch{}
   });
-  const bridge = {version:'0.31.4-sgplayer2', state,clientId,configure,grant,disconnect,token,api,officialId,findArtists,artistById,
-    play,toggle,embedUrl,addToPlaylist,ensurePlayer, redirect, ready};
+  const bridge = {version:'0.31.4-renewal-sg1', state,clientId,configure,grant,disconnect,token,api,officialId,findArtists,artistById,
+    play,toggle,pauseIfPlayingTrack,embedUrl,addToPlaylist,ensurePlayer, redirect, ready};
   window.LifeRPGSpotifyBridge = bridge;
 })();
