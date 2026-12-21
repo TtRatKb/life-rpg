@@ -1665,8 +1665,9 @@
     };
 
     const possession = byId("bookOwnership")?.value || "unknown";
-    next.ownership = possession === "kindle" || status === "owned" ? "owned" : Object.hasOwn(OWNERSHIP, possession) ? possession : "unknown";
-    next.ownedSource = next.ownership === "owned" ? possession === "kindle" ? "kindle" : existing?.ownedSource || next.source : "";
+    next.ownership = possession === "kindle" || status === "owned" && possession === "unknown" ? "owned" : Object.hasOwn(OWNERSHIP, possession) ? possession : "unknown";
+    if (next.status === "owned" && next.ownership === "unowned") next.status = "want";
+    next.ownedSource = next.ownership === "owned" ? possession === "kindle" ? "kindle" : next.source : "";
     const items = model().items;
     if (existing) {
       const index = items.findIndex(book => book.id === existing.id);
@@ -1902,7 +1903,8 @@
         els.bulkText.value = content;
         bulkDecisions.clear();
         byId("bookBulkFillMissing").checked = true;
-        els.bulkSource.value = "kindle";
+        const formats = new Set(parseBulkText(content).map(entry => entry.source).filter(Boolean));
+        if (formats.size === 1) els.bulkSource.value = [...formats][0];
         renderBulkPreview();
         message.textContent = "File loaded. Review any possible duplicates before importing.";
       } catch { message.textContent = "Could not read the file. Use a UTF-8 TSV or text file under 2 MB."; }
