@@ -62,3 +62,9 @@
 .book-catalog-search-grid { display:grid; grid-template-columns: minmax(0,1.3fr) minmax(0,1fr); gap:.5rem; }
 .book-catalog-search-grid input { width:100%; min-width:0; }
 @media(max-width:480px) { .book-catalog-search-grid { grid-template-columns:1fr; } }
+
+.library-dnf-group { grid-column: 1 / -1; margin: 1rem 0 .25rem; }
+.book-bulk-review { display: grid; gap: .55rem; }
+.book-duplicate-review { display: grid; gap: .35rem; padding: .65rem; border: 1px solid var(--border, #bbaaa1); border-radius: .65rem; }
+.book-duplicate-review select { width: 100%; }
+.library-ownership-label { font-size: .73rem; }

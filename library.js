@@ -17,6 +17,9 @@
   const SHADOW_KEY = "life-rpg-book-library-shadow-v1";
   const MAX_LOGS = 1200;
 
+  const OWNERSHIP = { unknown: "Ownership unknown", owned: "Owned", unowned: "Not owned" };
+  const bulkDecisions = new Map();
+
   const STATUSES = {
     reading: { label: "Reading", icon: "📖" },
     want: { label: "Want to Read", icon: "✦" },
@@ -248,6 +251,7 @@
 
     els.search?.addEventListener("input", renderBoard);
     els.status?.addEventListener("change", renderBoard);
+    byId("libraryOwnershipFilter")?.addEventListener("change", renderBoard);
     els.sort?.addEventListener("change", () => { selectedSort = els.sort.value || "smart"; safeStorageSet("life-rpg-library-sort-v291", selectedSort); renderBoard(); });
     els.viewToggle?.addEventListener("click", event => {
       const button = event.target.closest?.("[data-library-view]");
@@ -427,6 +431,8 @@
       if (!STATUSES[book.status]) { book.status = "want"; changed = true; }
       if (!ROLES[book.role]) { book.role = "fun"; changed = true; }
       if (!SOURCES[book.source]) { book.source = "physical"; changed = true; }
+      if (!Object.hasOwn(OWNERSHIP, book.ownership)) { book.ownership = book.status === "owned" ? "owned" : "unknown"; changed = true; }
+      if (book.ownership === "owned" && !book.ownedSource && !["ku","borrowed","online"].includes(book.source)) { book.ownedSource = book.source; changed = true; }
       if (!KINDS[book.kind]) { book.kind = "book"; changed = true; }
       if (typeof book.externalUrl !== "string") { book.externalUrl = ""; changed = true; }
       if (typeof book.fandom !== "string") { book.fandom = ""; changed = true; }
@@ -520,7 +526,7 @@
   function renderSummary() {
     const items = model().items;
     if (els.readingSummary) els.readingSummary.textContent = items.filter(book => book.status === "reading").length;
-    if (els.wantSummary) els.wantSummary.textContent = items.filter(book => book.status === "want").length;
+    if (els.wantSummary) els.wantSummary.textContent = items.filter(book => ["want","owned"].includes(book.status)).length;
     if (els.finishedSummary) els.finishedSummary.textContent = items.filter(book => book.status === "finished").length;
   }
 
@@ -530,7 +536,9 @@
     const status = els.status?.value || "reading";
     let items = [...model().items];
 
-    if (status !== "all") items = items.filter(book => book.status === status);
+    if (status !== "all") items = items.filter(book => book.status === status || status === "want" && book.status === "owned");
+    const ownershipFilter = byId("libraryOwnershipFilter")?.value;
+    if (ownershipFilter && ownershipFilter !== "all") items = items.filter(book => ownershipFilter === "kindle" ? book.ownership === "owned" && book.ownedSource === "kindle" : book.ownership === ownershipFilter);
     if (selectedRole !== "all") items = items.filter(book => book.role === selectedRole);
     if (selectedKind !== "all") items = items.filter(book => (book.kind || "book") === selectedKind);
     if (query) {
@@ -542,7 +550,8 @@
     els.board.classList.toggle("collection-list-mode-v291", viewMode === "list");
     els.board.classList.toggle("collection-grid-mode-v291", viewMode === "grid");
     els.board.classList.toggle("library-shelf-mode", viewMode === "shelf");
-    els.board.innerHTML = viewMode === "shelf" ? shelfMarkup(items, status) : viewMode === "grid" ? items.map(galleryMarkup).join("") : items.map(bookCardMarkup).join("");
+    const markup = viewMode === "shelf" ? shelfMarkup : books => books.map(viewMode === "grid" ? galleryMarkup : bookCardMarkup).join("");
+    els.board.innerHTML = status === "dnf" ? groupedDnfMarkup(items, markup) : markup(items, status);
     if (detailBookId && byId("libraryBookDetail")?.open) renderBookDetail();
     document.querySelectorAll("[data-library-status]").forEach(button => button.setAttribute("aria-pressed", String(button.dataset.libraryStatus === status)));
     els.empty.classList.toggle("hidden", items.length > 0);
@@ -553,6 +562,37 @@
         ? "Try another status, role, or search. The books are still here."
         : "Add a book, fanfiction, manga or manhwa in a few taps. Details can wait.";
     }
+  }
+
+  function ownershipLabel(book) {
+    return book.ownership === "owned" && book.ownedSource ? "Owned · " + (SOURCES[book.ownedSource]?.label || "Other") : OWNERSHIP[book.ownership] || OWNERSHIP.unknown;
+  }
+
+  function sameSeries(a, b) {
+    return Boolean(a.series && b.series && seriesKey(a.series) === seriesKey(b.series) &&
+      a.author && b.author && catalogNorm(a.author) === catalogNorm(b.author));
+  }
+
+  function dnfSeries(book, items) {
+    let count = 0;
+    for (const other of items) {
+      if (!sameSeries(book, other) || other.status === "finished") continue;
+      if (other.status !== "dnf" || other.continueSeries) {
+        other.status = "dnf"; other.continueSeries = false; other.updatedAt = Date.now(); count++;
+      }
+    }
+    return count;
+  }
+
+  function groupedDnfMarkup(items, markup) {
+    const groups = new Map(), standalone = [];
+    for (const book of items) {
+      if (!book.series || !book.author) { standalone.push(book); continue; }
+      const key = seriesKey(book.series) + "|" + catalogNorm(book.author);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(book);
+    }
+    return [...groups.values()].map(books => `<h3 class="library-dnf-group">${esc(books[0].series)} · ${books.length} DNF</h3>${markup(books, "dnf")}`).join("") + (standalone.length ? markup(standalone, "dnf") : "");
   }
 
   function bookColorIndex(book) {
@@ -571,6 +611,7 @@
       </span>
       <span class="library-gallery-title">${title}</span>
       <small>${esc(book.author || "Author not added")}</small>
+      ${book.ownership && book.ownership !== "unknown" ? `<small class="library-ownership-label">${esc(ownershipLabel(book))}</small>` : ""}
       ${book.status === "reading" && progress !== null && book.totalPages ? `<span class="library-gallery-progress" aria-label="${progress}% read"><span style="width:${progress}%"></span></span>` : ""}
     </button>`;
   }
@@ -579,13 +620,13 @@
     if (!items.length) return "";
     const keys = status === "all" ? ["reading","want","owned","paused","finished","dnf"] : [status];
     return keys.map(key => {
-      const books = items.filter(book => book.status === key);
+      const books = items.filter(book => book.status === key || status === "want" && book.status === "owned");
       if (!books.length) return "";
       const spines = books.map(book => {
         const color = bookColorIndex(book);
         const width = Math.max(34, Math.min(65, 36 + Math.floor((Number(book.totalPages) || (color + 2) * 55) / 28)));
         const height = 118 + (color % 5) * 7;
-        return `<div class="library-shelf-slot"><button class="library-shelf-spine book-color-${color}" type="button" style="--spine-w:${width}px;--spine-h:${height}px" data-library-detail="${escAttr(book.id)}" title="${escAttr(book.title + (book.author ? " — " + book.author : ""))}" aria-label="Open ${escAttr(book.title)}"><span class="shelf-spine-title">${esc(book.title)}</span><span class="shelf-spine-decoration" aria-hidden="true">✦</span></button></div>`;
+        return `<div class="library-shelf-slot"><button class="library-shelf-spine book-color-${color}" type="button" style="--spine-w:${width}px;--spine-h:${height}px" data-library-detail="${escAttr(book.id)}" title="${escAttr(book.title + (book.author ? " — " + book.author : "") + " · " + ownershipLabel(book))}" aria-label="Open ${escAttr(book.title)}"><span class="shelf-spine-title">${esc(book.title)}</span><span class="shelf-spine-decoration" aria-hidden="true">✦</span></button></div>`;
       }).join("");
       return `<section class="library-shelf-section" aria-label="${escAttr(STATUSES[key]?.label || key)}"><header><h3>${STATUSES[key]?.icon || ""} ${esc(STATUSES[key]?.label || key)}</h3><span>${books.length} ${books.length === 1 ? "book" : "books"}</span></header><div class="library-shelf-wood">${spines}</div></section>`;
     }).join("");
@@ -662,6 +703,7 @@
               <span>${kind.icon} ${kind.label}</span>
               <span>${role.icon} ${role.label}</span>
               <span>${source.icon} ${source.label}</span>
+              <span>${esc(ownershipLabel(book))}</span>
             </div>
             <button class="library-edit-button-v16" data-book-edit="${escAttr(book.id)}" type="button" aria-label="Edit ${escAttr(book.title)}">•••</button>
           </div>
@@ -1534,6 +1576,7 @@
     if (els.author) els.author.value = book?.author || "";
     if (els.kind) els.kind.value = KINDS[book?.kind] ? book.kind : "book";
     if (els.source) els.source.value = book?.source || "physical";
+    if (byId("bookOwnership")) byId("bookOwnership").value = book?.ownership === "owned" && book.ownedSource === "kindle" ? "kindle" : book?.ownership || "unknown";
     if (els.externalUrl) els.externalUrl.value = book?.externalUrl || "";
     if (els.fandom) els.fandom.value = book?.fandom || "";
     if (els.publicationStatus) els.publicationStatus.value = book?.publicationStatus || "unknown";
@@ -1621,6 +1664,9 @@
       finishedAt: status === "finished" ? (existing?.finishedAt || now) : status !== "finished" ? null : existing?.finishedAt
     };
 
+    const possession = byId("bookOwnership")?.value || "unknown";
+    next.ownership = possession === "kindle" || status === "owned" ? "owned" : Object.hasOwn(OWNERSHIP, possession) ? possession : "unknown";
+    next.ownedSource = next.ownership === "owned" ? possession === "kindle" ? "kindle" : existing?.ownedSource || next.source : "";
     const items = model().items;
     if (existing) {
       const index = items.findIndex(book => book.id === existing.id);
@@ -1628,6 +1674,8 @@
     } else {
       items.unshift(next);
     }
+
+    if (status === "dnf" && byId("bookDnfSeries")?.checked) dnfSeries(next, items);
 
     const stewardshipReward = existing ? null : window.LifeRPGStewardship?.rewardCreation?.({
       type: "book",
@@ -1642,7 +1690,7 @@
     const upkeepText = window.LifeRPGStewardship?.statusText?.(stewardshipReward) || "";
     showToast(existing ? "Reading entry updated" : "Added to Library", [title, upkeepText].filter(Boolean).join(" · "));
     if (addAnother) {
-      const defaults = { status, role, source: next.source, kind };
+      const defaults = { status, role, source: next.source, kind, possession };
       resetBookDialogForAnother(defaults);
     } else {
       closeBookDialog();
@@ -1667,6 +1715,7 @@
     setRadio("bookStatus", defaults.status || "want");
     setRadio("bookRole", defaults.role || "fun");
     if (els.source) els.source.value = defaults.source || "physical";
+    if (byId("bookOwnership")) byId("bookOwnership").value = defaults.possession || "unknown";
     if (els.kind) els.kind.value = defaults.kind || "book";
     if (els.epubStatus) els.epubStatus.textContent = "Only metadata is read on this device; story text is never stored.";
     if (els.advanced) els.advanced.open = false;
@@ -1704,6 +1753,12 @@
   }
 
   function renderQuickPreview() {
+    const dnfOption = byId("bookDnfSeriesOption");
+    if (dnfOption) {
+      const visible = radioValue("bookStatus") === "dnf" && Boolean(els.series?.value?.trim() && els.author?.value?.trim());
+      dnfOption.classList.toggle("hidden", !visible);
+      if (!visible) byId("bookDnfSeries").checked = false;
+    }
     if (!els.preview) return;
     const title = String(els.title?.value || "Untitled book").trim() || "Untitled book";
     const status = STATUSES[radioValue("bookStatus") || "want"] || STATUSES.want;
@@ -1836,6 +1891,30 @@
     });
     byId("bookCatalogSeries")?.addEventListener("input", renderBulkPreview);
     byId("bookCatalogAuthor")?.addEventListener("keydown",event=>{if(event.key==="Enter"){event.preventDefault();runBulkSearch(false);}});
+    byId("bookBulkFile")?.addEventListener("change", async event => {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      const message = byId("bookPasteStatus");
+      try {
+        if (file.size > 2_000_000) throw Error("File too large");
+        const content = await file.text();
+        if (!els.bulkDialog?.open) return;
+        els.bulkText.value = content;
+        bulkDecisions.clear();
+        byId("bookBulkFillMissing").checked = true;
+        els.bulkSource.value = "kindle";
+        renderBulkPreview();
+        message.textContent = "File loaded. Review any possible duplicates before importing.";
+      } catch { message.textContent = "Could not read the file. Use a UTF-8 TSV or text file under 2 MB."; }
+      event.target.value = "";
+    });
+    byId("bookBulkOwnership")?.addEventListener("change", renderBulkPreview);
+    byId("bookBulkReview")?.addEventListener("change", event => {
+      const choice = event.target.closest("[data-review-key]");
+      if (!choice) return;
+      bulkDecisions.set(choice.dataset.reviewKey, choice.value);
+      renderBulkPreview();
+    });
     byId("bookBulkFillMissing")?.addEventListener("change",()=>{renderBulkRows();renderBulkPreview();});
     byId("bookCatalogCopyPrompt")?.addEventListener("click",async()=>{
       const query=String(byId("bookCatalogQuery")?.value||"").trim(),author=String(byId("bookCatalogAuthor")?.value||"").trim();
@@ -2140,7 +2219,7 @@
     if (els.bulkRole) els.bulkRole.value = "fun";
     if (els.bulkSource) els.bulkSource.value = "physical";
     cancelBulkSearch();
-    bulkRows = []; bulkSeriesMatches = []; renderSeriesMatches();
+    bulkRows = []; bulkSeriesMatches = []; bulkDecisions.clear(); renderSeriesMatches();
     setBulkMode("catalog");
     setBulkMessage("");
     renderBulkRows();
@@ -2155,7 +2234,7 @@
   }
 
   function parseBulkText(value) {
-    const lines=String(value||"").split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
+    const lines=String(value||"").replace(/^\uFEFF/,"").split(/\r?\n/).filter(line=>line.trim());
     return lines.flatMap(line=>{
       let p;
       if(line.includes("\t")) p=line.split("\t").map(x=>x.trim());
@@ -2170,11 +2249,56 @@
       if(!p[0]||/^:?-{2,}:?$/.test(p[0])||(/^(?:title|titel)$/i.test(p[0])&&/^(?:author|autor(?:in)?)$/i.test(p[1]||""))) return [];
       const meta=extractBookSeries(p[0],"",p[3]||"");
       const pages=safePositive(String(p[2]||"").replace(/\s*(?:pages|seiten)$/i,""));
-      return [{title:meta.title,author:p[1]||"",totalPages:pages&&Number.isInteger(pages)?pages:null,series:meta.name,seriesNumber:String(p[4]||meta.number||"").slice(0,12),isbn:normalizeIsbn(p[5])}];
+      return [{title:meta.title,author:p[1]||"",totalPages:pages&&Number.isInteger(pages)?pages:null,series:meta.name,seriesNumber:String(p[4]||meta.number||"").slice(0,12),isbn:normalizeIsbn(p[5]),ownership:Object.hasOwn(OWNERSHIP,String(p[6]||"").toLowerCase())?String(p[6]).toLowerCase():"",source:Object.hasOwn(SOURCES,String(p[7]||"").toLowerCase())?String(p[7]).toLowerCase():"",pageCountApprox:Boolean(pages),coverUrl:normalizeIsbn(p[5])?"https://covers.openlibrary.org/b/isbn/"+normalizeIsbn(p[5])+"-M.jpg":""}];
     });
   }
 
   function parseBulkLines() { return parseBulkText(els.bulkText?.value); }
+
+  function importOwnership(book, entry, defaultOwnership = "unknown", defaultSource = "physical") {
+    const incoming = entry.ownership || defaultOwnership;
+    const source = entry.source || defaultSource;
+    let changed = false;
+    if (incoming === "owned" && (book.ownership !== "owned" || source === "kindle" && book.ownedSource !== "kindle")) {
+      book.ownership = "owned"; book.ownedSource = source; changed = true;
+    } else if (incoming === "unowned" && (!book.ownership || book.ownership === "unknown") && book.status !== "owned") {
+      book.ownership = "unowned"; changed = true;
+    }
+    if (changed) book.updatedAt = Date.now();
+    return changed;
+  }
+
+  function duplicateCandidates(entry, items) {
+    const books = items.filter(book => (book.kind || "book") === "book");
+    const exact = books.filter(book => sameCatalogWork(book, entry) || Boolean(book.author && entry.author && duplicateKey(book.title, book.author) === duplicateKey(entry.title, entry.author)));
+    if (exact.length) return { exact: exact.length === 1 ? exact[0] : null, candidates: exact.length > 1 ? exact : [] };
+    const t = titleIdentity(entry.title);
+    const candidates = books.filter(book => {
+      const b = titleIdentity(book.title);
+      if (!t || !b || Math.abs(t.length-b.length) > 4) return false;
+      const authorOK = !entry.author || !book.author || authorMatches(entry.author, book.author) || authorMatches(book.author, entry.author);
+      return authorOK && (t === b || t.length >= 8 && b.length >= 8 && editDistance(t,b) <= Math.min(3, Math.max(1, Math.floor(Math.max(t.length,b.length)/10))));
+    });
+    return {exact:null,candidates};
+  }
+
+  function reviewKey(entry) { return JSON.stringify([entry.title, entry.author, entry.isbn || ""]); }
+  function reviewEntries(entries, items) {
+    return entries.map(entry => ({ entry, ...duplicateCandidates(entry, items), key: reviewKey(entry) }));
+  }
+  function renderBulkReview(reviews) {
+    const host = byId("bookBulkReview");
+    const pending = reviews.filter(row => row.candidates.length);
+    const known = reviews.filter(row => row.exact).length;
+    const unresolved = pending.filter(row => !["new","skip",...row.candidates.map(book=>book.id)].includes(bulkDecisions.get(row.key))).length;
+    if (host) host.innerHTML = (known ? `<p>${known} existing match(es) · reading records preserved.</p>` : "") +
+      (pending.length ? "<h3>Review possible duplicates</h3>" : "") + pending.map(row => {
+        const decision = bulkDecisions.get(row.key) || "";
+        const option = (value,label) => `<option value="${escAttr(value)}" ${value===decision?"selected":""}>${esc(label)}</option>`;
+        return `<label class="book-duplicate-review"><strong>${esc(row.entry.title)} — ${esc(row.entry.author)}</strong><select data-review-key="${escAttr(row.key)}">${option("","Choose what to do")}${row.candidates.map(book=>option(book.id,"Same book: "+book.title+" — "+(book.author||"unknown author")+" · "+(STATUSES[book.status]?.label||book.status))).join("")}${option("new","Different book — add a new entry")}${option("skip","Skip this import row")}</select></label>`;
+      }).join("");
+    return unresolved;
+  }
 
   function fillMissingBookDetails(book, entry) {
     let changed=false;
@@ -2195,16 +2319,18 @@
     const status = STATUSES[els.bulkStatus?.value] || STATUSES.want;
     const role = ROLES[els.bulkRole?.value] || ROLES.fun;
     const source = SOURCES[els.bulkSource?.value] || SOURCES.physical;
+    const reviews = reviewEntries(entries, model().items);
+    const unresolved = renderBulkReview(reviews);
     if (bulkMode === "catalog") {
       els.bulkPreview.innerHTML = `<strong>${entries.length} selected</strong><span>${status.icon} ${status.label} · ${role.icon} ${role.label} · ${source.icon} ${source.label}</span>`;
       byId("bookBulkSubmit").textContent = "Import selected books";
-      byId("bookBulkSubmit").disabled = !entries.length || Boolean(bulkController);
+      byId("bookBulkSubmit").disabled = !entries.length || Boolean(bulkController) || Boolean(unresolved);
       return;
     }
     byId("bookBulkSubmit").textContent = "Add all books";
-    byId("bookBulkSubmit").disabled = !entries.length;
+    byId("bookBulkSubmit").disabled = !entries.length || Boolean(unresolved);
     els.bulkPreview.innerHTML = entries.length
-      ? `<strong>${entries.length} book${entries.length === 1 ? "" : "s"} ready</strong><span>${status.icon} ${status.label} · ${role.icon} ${role.label} · ${source.icon} ${source.label}</span><small>Title · Author · Pages · Series · Volume · ISBN (optional fields stay empty).</small>`
+      ? `<strong>${entries.length} book${entries.length === 1 ? "" : "s"} ready</strong><span>${status.icon} ${status.label} · ${role.icon} ${role.label} · ${source.icon} ${source.label}</span><small>Title · Author · Pages · Series · Volume · ISBN · Ownership · Format (optional fields stay empty).</small>`
       : `<strong>Paste one title per line.</strong><span>You can categorize the whole batch once instead of filling out a database row by row.</span>`;
   }
 
@@ -2217,6 +2343,9 @@
     const role = ROLES[els.bulkRole?.value] ? els.bulkRole.value : "fun";
     const source = SOURCES[els.bulkSource?.value] ? els.bulkSource.value : "physical";
 
+    const reviews = reviewEntries(entries, library.items);
+    if (renderBulkReview(reviews)) return;
+    const defaultOwnership = status === "owned" ? "owned" : byId("bookBulkOwnership")?.value || "unknown";
     const now = Date.now();
     let added = 0;
     let skipped = 0;
@@ -2224,17 +2353,26 @@
     const addedBooks = [];
 
     entries.forEach((entry, index) => {
-      const key = duplicateKey(entry.title, entry.author);
-      const existing=library.items.find(book=>(book.kind||"book")==="book"&&(sameCatalogWork(book,entry)||duplicateKey(book.title,book.author)===key));
-      if(existing) {if(maySelectExisting()&&fillMissingBookDetails(existing,entry)) enriched++;else skipped++;return;}
+      const review = reviews[index], decision = bulkDecisions.get(review.key);
+      if (review.candidates.length && decision === "skip") { skipped++; return; }
+      const existing = review.exact || (review.candidates.length && decision !== "new" ? library.items.find(book => book.id === decision) : null) ||
+        duplicateCandidates(entry, library.items).exact;
+      if (existing) {
+        const details = maySelectExisting() && fillMissingBookDetails(existing,entry);
+        const possession = importOwnership(existing,entry,defaultOwnership,source);
+        if (details || possession) enriched++; else skipped++;
+        return;
+      }
       const book = {
-        id: makeId("book"), kind: "book", title: entry.title, author: entry.author, status, role, source,
+        id: makeId("book"), kind: "book", title: entry.title, author: entry.author, status, role, source: entry.source || source,
+        ownership: "unknown",
         totalPages: safePositive(entry.totalPages), currentPage: status === "finished" ? safePositive(entry.totalPages) || 0 : 0, series: entry.series || "", seriesNumber: entry.seriesNumber || "", seriesTotal: null, continueSeries: false,
         preferredGoal: "auto", notes: "", coverUrl: safeCoverUrl(entry.coverUrl), isbn: entry.isbn || "", publishYear: safePositive(entry.publishYear), publisher: entry.publisher || "", language: entry.language || "",
         catalogProvider: entry.provider || "", catalogKey: entry.key || "", catalogUpdatedAt: entry.provider ? now : null, catalogPageCountApprox: Boolean(entry.pageCountApprox),
         createdAt: now + index, updatedAt: now + index,
         startedAt: status === "reading" ? now : null, finishedAt: status === "finished" ? now : null, lastReadAt: null
       };
+      importOwnership(book,entry,defaultOwnership,source);
       library.items.push(book);
       addedBooks.push(book);
       added += 1;
@@ -2665,7 +2803,8 @@
   function seriesProgressText(book) {
     const series = String(book?.series || "").trim();
     if (!series) return "";
-    const siblings = model().items.filter(item => String(item.series || "").trim().toLowerCase() === series.toLowerCase());
+    const siblings = model().items.filter(item => sameSeries(book,item) || item.id === book.id);
+    if (siblings.length > 1 && siblings.some(item => item.status === "dnf") && siblings.every(item => ["dnf","finished"].includes(item.status))) return "Series discontinued · " + siblings.filter(item=>item.status==="dnf").length + " DNF";
     const finished = siblings.filter(item => item.status === "finished").length;
     const configuredTotal = Math.max(...siblings.map(item => Number(item.seriesTotal || 0)), Number(book.seriesTotal || 0), 0);
     if (configuredTotal > 0) return `Series progress · ${finished}/${configuredTotal} finished`;
