@@ -24,7 +24,7 @@ class BookJournalBrowserTests(unittest.TestCase):
         html = re.sub(r"<script\b[^>]*>.*?</script>", "", html, flags=re.S)
         html = re.sub(r"<link\b[^>]*>", "", html)
         cls.html = html.replace("</body>",
-            '<link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/book-journal.css">'
+            '<link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/book-journal.css"><link rel="stylesheet" href="/book-catalog.css">'
             '<style>.view:not(.active),.hidden{display:none!important}.life-rpg-hydrating body{visibility:visible!important}</style>'
             '<script src="/data/quests.js"></script><script src="/pako.min.js"></script>'
             '<script src="/app.js"></script><script src="/library.js"></script><script src="/book-journal.js"></script>'
@@ -54,7 +54,8 @@ class BookJournalBrowserTests(unittest.TestCase):
           ],logs:[{id:"old-log",bookId:"m",at:now,volumes:2}]};
           LifeRPGApp.saveState();LifeRPGApp.showView("library");LifeRPGApp.renderAll();
         }""")
-        self.page.locator('[data-open-book-journal="m"]').click()
+        self.page.locator('[data-library-detail="m"]').click()
+        self.page.locator('#libraryBookDetail [data-open-book-journal="m"]').click()
         self.page.wait_for_selector("#bookJournalDialog[open]")
 
     def tearDown(self):
