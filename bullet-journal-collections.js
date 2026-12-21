@@ -94,7 +94,8 @@
     return '<section class="bj-media-shelf bj-media-shelf-'+group.key+'" aria-label="'+group.title+' bookshelf">'+
       '<header class="bj-media-shelf-head"><div class="bj-media-heading"><span aria-hidden="true">'+group.icon+'</span>'+
         '<div><small>'+esc(group.short)+'</small><h3>'+esc(group.title)+'</h3></div></div>'+
-        '<button type="button" data-bj-collection-open="'+group.view+'">Open library ↗</button></header>'+
+        '<div><button type="button" data-bj-collection-open="'+group.view+'">Open library ↗</button>'+
+        (group.key==="books"?'<button type="button" data-open-book-journal="">Book Journal ↗</button>':"")+'</div></header>'+
       (visible.length?
         '<div class="bj-media-bookcase"><div class="bj-media-books" role="list">'+
         visible.map((item,i)=>objectMarkup(group,item,i)).join("")+

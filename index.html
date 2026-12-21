@@ -46,6 +46,7 @@
   <link rel="stylesheet" href="bullet-journal-book.css?v=0.31.4-journal-ink1" />
   <link rel="stylesheet" href="bullet-journal-monthly.css?v=0.31.4-monthly-preview1" />
   <link rel="stylesheet" href="bullet-journal-collections.css?v=0.31.4-collection-shelves2" />
+  <link rel="stylesheet" href="book-journal.css?v=1" />
   <link rel="stylesheet" href="bullet-journal-habit-tracker.css?v=0.31.4-journalux2b" />
   <link rel="stylesheet" href="bullet-journal-daily-tracker.css?v=0.31.4-atelier-preview1" />
   <link rel="stylesheet" href="bullet-journal-atelier.css?v=0.31.4-atelier-direct-handles1" />
@@ -510,6 +511,7 @@
             <div>
               <p class="eyebrow">YOUR SHELVES</p>
               <h2>What is actually in rotation?</h2>
+              <button type="button" class="secondary-button" data-open-book-journal="">✦ Book Journal</button>
               <p class="panel-subcopy">“Reading” books can enter Today's Picks. Want-to-read books stay safely on the shelf until you deliberately start them.</p>
             </div>
             <div class="library-controls-v16">
@@ -3543,7 +3545,8 @@ League of Legends — PC" required></textarea></label>
   <script src="habits.js?v=0.31.4-realhabits1"></script>
   <script src="adventures.js?v=0.31.4ag"></script>
   <script src="adventure-workspace.js?v=0.31.4c"></script>
-  <script src="library.js?v=0.31.4-manga-lookup1"></script>
+  <script src="library.js?v=0.31.4-book-journal1"></script>
+  <script src="book-journal.js?v=1"></script>
   <script src="games.js?v=0.31.4dz43"></script>
   <script src="series-library.js?v=0.31.4-series10"></script>
   <script src="time.js?v=0.31.4-task-time2"></script>
@@ -3573,7 +3576,7 @@ League of Legends — PC" required></textarea></label>
   <script src="bullet-journal-book.js?v=0.31.4-journal-v12-artpage1"></script>
   <script src="journal-art-editable.js?v=0.31.4-artpaper1"></script>
   <script src="bullet-journal-monthly.js?v=0.31.4-monthly-preview1"></script>
-  <script src="bullet-journal-collections.js?v=0.31.4-collection-shelves2"></script>
+  <script src="bullet-journal-collections.js?v=0.31.4-book-journal1"></script>
   <script src="bullet-journal-atelier.js?v=0.31.4-atelier-direct-handles1"></script>
   <script src="relationship-memory.js?v=0.31.4cy"></script>
   <script src="bakugo-visual-map.js?v=0.31.4-bakugo-hero-seven1"></script>
@@ -3584,13 +3587,13 @@ League of Legends — PC" required></textarea></label>
   <script src="seasons.js?v=0.31.4ba"></script>
   <script src="shop.js?v=0.31.4-reading1"></script>
   <script src="achievements.js?v=0.31.0"></script>
-  <script src="activity-log.js?v=0.31.4-task-time2"></script>
+  <script src="activity-log.js?v=0.31.4-book-journal1"></script>
   <script src="kotoba-integration.js?v=0.31.4dz47"></script>
   <script src="kotoba-quick-training.js?v=0.31.4dz37"></script>
 
   <!-- Progression modules are loaded statically and in dependency order.
        This avoids the dynamic-loader races that caused intermittent dead UI. -->
-  <script src="skills.js?v=0.31.4-exchange1"></script>
+  <script src="skills.js?v=0.31.4-book-journal1"></script>
   <script src="skillpoint-exchange.js?v=0.31.4-exchange1"></script>
   <script src="talent-v2.js?v=0.31.4bz"></script>
   <script src="talent-tree-v2-graph.js?v=0.31.4-collections1"></script>
@@ -3615,10 +3618,10 @@ League of Legends — PC" required></textarea></label>
   <script src="sound-garden.js?v=0.31.4-sg-discovery-dock1"></script>
   <script src="sound-garden-library.js?v=0.31.4-sgplayer2"></script>
   <script src="mobile-cloud-gate-dz45.js?v=0.31.4dz45"></script>
-  <script type="module" src="cloud-save.js?v=0.31.4dz50c-save-safety1"></script>
+  <script type="module" src="cloud-save.js?v=0.31.4-book-journal1"></script>
   <script src="health-import-core.js?v=0.31.4-healthbatch1"></script>
   <script type="module" src="health-bridge-dz44.js?v=0.31.4-health-echo1"></script>
-  <script src="pwa.js?v=0.31.4-sg-discovery-dock1"></script>
+  <script src="pwa.js?v=0.31.4-book-journal1"></script>
   <script src="life-hub-v314dk.js?v=0.31.4-renewal-chapter1"></script>
   <script src="creative-hub-v314dl.js?v=0.31.4dz50c"></script>
   <script src="knowledge-workshop.js?v=0.31.4do"></script>

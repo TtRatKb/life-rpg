@@ -576,6 +576,7 @@
     if (event.source === "daily-checkin") return `${number(m.streak) ? `${number(m.streak)} day streak · ` : ""}Daily plan updated`;
     if (event.source === "stewardship") return `${humanize(m.type || "library upkeep")} · system stewardship`;
     if (event.source === "game-goal") return "Tracked Game Goal completed";
+    if (event.source === "book-journal") return "One-time journal milestone · separate from reading rewards";
     if (event.source === "gift-find") return `${m.giftSourceLabel || "Gift reward"} · added to the Gift Shelf · no Coins spent`;
     if (event.source === "sound-garden-artist") return "New Artist added to the Discovery Pool · one-time Artist reward";
     if (event.source === "sound-garden-reflection") return "New song deliberately classified · Spotify playback itself is not rewarded";
@@ -769,6 +770,7 @@
       "steam-playtime": ["🎮", "Steam Playtime"],
       "game-finish": ["🎮", "Game milestone"],
       "book-finish": ["📚", "Book milestone"],
+      "book-journal": ["✍️", "Book Journal"],
       "adventure-finish": ["✧", "Adventure milestone"],
       "adventure-output": ["📝", "Project Memory"],
       achievement: ["🏆", "Achievement"],
