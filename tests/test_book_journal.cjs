@@ -59,7 +59,7 @@ assert.ok(t.cover({coverUrl:"https://example.test/a.jpg"}).includes("https://exa
 const normal=t.normalized({...r,decorations:[{id:"d",key:"clip"}]},b.id,b);
 assert.equal(normal.decorations[0].id,"d");assert.equal(normal.bookId,b.id);
 const html=read("index.html"),sw=read("service-worker.js");
-for(const asset of ["book-journal.js?v=1","book-journal.css?v=1","skills.js?v=0.31.4-book-journal1","library.js?v=0.31.4-book-journal1","cloud-save.js?v=0.31.4-book-journal1","activity-log.js?v=0.31.4-book-journal1"]) {assert.ok(html.includes(asset),asset);assert.ok(sw.includes(asset),asset);}
+for(const asset of ["book-journal.js?v=1","book-journal.css?v=1","skills.js?v=0.31.4-book-journal1","library.js?v=0.31.4-book-search1","cloud-save.js?v=0.31.4-book-journal1","activity-log.js?v=0.31.4-book-journal1"]) {assert.ok(html.includes(asset),asset);assert.ok(sw.includes(asset),asset);}
 assert.ok(html.indexOf("book-journal.js?v=1")<html.indexOf("skills.js?v="));
 assert.ok(read("skills.js").includes("bookJournalRewardIds.has(reward.id)"));
 assert.ok(read("bullet-journal-collections.js").includes("data-open-book-journal"));
