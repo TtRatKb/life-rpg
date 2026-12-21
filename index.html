@@ -47,7 +47,7 @@
   <link rel="stylesheet" href="bullet-journal-monthly.css?v=0.31.4-monthly-preview1" />
   <link rel="stylesheet" href="bullet-journal-collections.css?v=0.31.4-collection-shelves2" />
   <link rel="stylesheet" href="book-journal.css?v=1" />
-  <link rel="stylesheet" href="book-catalog.css?v=2" />
+  <link rel="stylesheet" href="book-catalog.css?v=3" />
   <link rel="stylesheet" href="bullet-journal-habit-tracker.css?v=0.31.4-journalux2b" />
   <link rel="stylesheet" href="bullet-journal-daily-tracker.css?v=0.31.4-atelier-preview1" />
   <link rel="stylesheet" href="bullet-journal-atelier.css?v=0.31.4-atelier-direct-handles1" />
@@ -526,6 +526,7 @@
                 <option value="dnf">DNF</option>
                 <option value="all">All reading</option>
               </select>
+              <select id="libraryOwnershipFilter" aria-label="Filter by ownership"><option value="all">All ownership</option><option value="kindle">Owned on Kindle</option><option value="owned">Owned</option><option value="unowned">Not owned</option><option value="unknown">Unknown</option></select>
               <select id="librarySort" aria-label="Sort Library">
                 <option value="smart">Smart shelf</option>
                 <option value="updated">Recently updated</option>
@@ -2148,6 +2149,8 @@
         <small class="muted">Free online stories never become shopping wishes. Physical/Kindle books and manga can still enter the Reward Shop when you mark them Want to Read.</small>
       </label>
 
+      <label>Ownership<select id="bookOwnership"><option value="unknown">Not specified</option><option value="kindle">Owned on Kindle</option><option value="owned">Owned (selected format)</option><option value="unowned">Not owned yet</option></select></label>
+      <label id="bookDnfSeriesOption" class="library-check-v16 hidden"><input id="bookDnfSeries" type="checkbox"/><span><strong>Discontinue this entire series</strong><small>Mark all tracked unfinished volumes by this author DNF; finished books and progress stay intact.</small></span></label>
       <div id="bookQuickPreview" class="library-quick-preview-v16"></div>
       <div id="bookRewardHint" class="collection-reward-hint-v291">New book · up to <strong>+0.4 🔥 · +2 XP</strong> from Life RPG upkeep today.</div>
 
@@ -2223,7 +2226,8 @@
         <small class="muted">Search: Open Library &amp; Google Books; linked series: Wikidata and Google Books (when available). Catalogs can omit books or editions. Review confirmed and candidate volumes separately.</small>
       </section>
       <section id="bookPastePane" class="hidden">
-      <p class="muted">Paste one book per line. Full format: <b>Title | Author | Pages | Series | Volume | ISBN</b>. Tabs, Markdown tables and the old Title — Author format also work. Unknown fields can stay empty.</p>
+      <p class="muted">Paste one book per line. Full format: <b>Title | Author | Pages | Series | Volume | ISBN | Ownership (owned/unowned) | Format (kindle)</b>. Tabs, Markdown tables and the old Title — Author format also work. Unknown fields can stay empty.</p>
+      <label>Import TSV / text file<input id="bookBulkFile" type="file" accept=".tsv,.txt,text/tab-separated-values,text/plain"/></label>
       <label>Books<textarea id="bookBulkText" rows="10" placeholder="A Court of Thorns and Roses | Sarah J. Maas | 416 | A Court of Thorns and Roses | 1
 Project Hail Mary | Andy Weir | 496
 ..."></textarea></label>
@@ -2236,6 +2240,8 @@ Project Hail Mary | Andy Weir | 496
         <label>Purpose<select id="bookBulkRole"><option value="fun">🌸 For Fun</option><option value="knowledge">📚 Knowledge</option><option value="growth">✨ Personal Growth</option><option value="japanese">あ Japanese</option><option value="work">📎 Work</option></select></label>
         <label>Source<select id="bookBulkSource"><option value="physical">📕 Physical</option><option value="kindle">▣ Kindle</option><option value="ku">∞ Kindle Unlimited</option><option value="borrowed">↗ Borrowed</option><option value="audio">🎧 Audiobook</option><option value="other">✦ Other</option></select></label>
       </div>
+      <label>Default ownership<select id="bookBulkOwnership"><option value="unknown">Not specified</option><option value="owned">Owned</option><option value="unowned">Not owned</option></select></label>
+      <div id="bookBulkReview" class="book-bulk-review" aria-live="polite"></div>
       <div id="bookBulkPreview" class="library-bulk-preview-v16"></div>
       <menu><button class="secondary-button" id="bookBulkCancel" type="button">Cancel</button><button class="primary-button" id="bookBulkSubmit" type="submit">Import selected books</button></menu>
     </form>
@@ -3580,7 +3586,7 @@ League of Legends — PC" required></textarea></label>
   <script src="habits.js?v=0.31.4-realhabits1"></script>
   <script src="adventures.js?v=0.31.4ag"></script>
   <script src="adventure-workspace.js?v=0.31.4c"></script>
-  <script src="library.js?v=0.31.4-bookshelves1"></script>
+  <script src="library.js?v=0.31.4-kindle1"></script>
   <script src="book-journal.js?v=1"></script>
   <script src="games.js?v=0.31.4dz43"></script>
   <script src="series-library.js?v=0.31.4-series10"></script>
@@ -3620,7 +3626,7 @@ League of Legends — PC" required></textarea></label>
   <script src="relationship-engine.js?v=0.31.4ba"></script>
   <script src="gifts.js?v=0.31.4ba"></script>
   <script src="seasons.js?v=0.31.4ba"></script>
-  <script src="shop.js?v=0.31.4-reading1"></script>
+  <script src="shop.js?v=0.31.4-kindle1"></script>
   <script src="achievements.js?v=0.31.0"></script>
   <script src="activity-log.js?v=0.31.4-book-journal1"></script>
   <script src="kotoba-integration.js?v=0.31.4dz47"></script>
@@ -3656,7 +3662,7 @@ League of Legends — PC" required></textarea></label>
   <script type="module" src="cloud-save.js?v=0.31.4-book-journal1"></script>
   <script src="health-import-core.js?v=0.31.4-healthbatch1"></script>
   <script type="module" src="health-bridge-dz44.js?v=0.31.4-health-echo1"></script>
-  <script src="pwa.js?v=0.31.4-bookshelves1"></script>
+  <script src="pwa.js?v=0.31.4-kindle1"></script>
   <script src="life-hub-v314dk.js?v=0.31.4-renewal-chapter1"></script>
   <script src="creative-hub-v314dl.js?v=0.31.4dz50c"></script>
   <script src="knowledge-workshop.js?v=0.31.4do"></script>

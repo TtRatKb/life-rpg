@@ -184,7 +184,7 @@
   }
 
   function bookNeedsShop(book = {}) {
-    if (book.status !== "want") return false;
+    if (book.status !== "want" || book.ownership === "owned") return false;
     if (book.kind === "fanfiction") return false;
     if (book.kind && book.kind !== "book" && !["physical", "kindle"].includes(String(book.source || "").toLowerCase())) return false;
     return !["ku", "borrowed", "online"].includes(String(book.source || "").toLowerCase());
@@ -304,7 +304,10 @@
       return true;
     }
     if (item.linkedType === "book") {
-      entity.status = purchased ? "owned" : "want";
+      const legacy = !entity.ownership || entity.ownership === "unknown" || entity.status === "owned";
+      entity.ownership = purchased ? "owned" : "unowned";
+      entity.ownedSource = purchased ? entity.source || "physical" : "";
+      if (legacy && ["owned","want"].includes(entity.status)) entity.status = purchased ? "owned" : "want";
       return true;
     }
     return false;

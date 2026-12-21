@@ -35,7 +35,7 @@ const document = { getElementById() { return null; }, addEventListener() {} };
 const storage = { getItem: () => null, setItem() {}, removeItem() {} };
 const injected = librarySource.replace(/\n\}\)\(\);\s*$/, `
   window.__readingTest = { logBook, bookProgress, progressUnitFor, safeExternalUrl, bookCardMarkup, epubMetadata,
-    captureAo3Bookmarklet, makeAo3BookmarkletUrl, parseAo3ImportHash, ao3WorkId, mapMangaResult, mapGoogleBook, mapLookupDoc, mergeCatalogResults, mapSeriesMembers, exactPageMatch, normalizeIsbn, safeCoverUrl, sameCatalogWork, authorMatches, relevance:relevantMatch, extractBookSeries, parseBulkText, fillMissingBookDetails, shelfMarkup, galleryMarkup };
+    captureAo3Bookmarklet, makeAo3BookmarkletUrl, parseAo3ImportHash, ao3WorkId, mapMangaResult, mapGoogleBook, mapLookupDoc, mergeCatalogResults, mapSeriesMembers, exactPageMatch, normalizeIsbn, safeCoverUrl, sameCatalogWork, authorMatches, relevance:relevantMatch, extractBookSeries, parseBulkText, fillMissingBookDetails, shelfMarkup, galleryMarkup, duplicateCandidates, importOwnership, dnfSeries, groupedDnfMarkup };
 })();`);
 assert.notEqual(injected, librarySource, "test-only exports inserted");
 class FakeXmlParser {
@@ -81,7 +81,7 @@ assert.equal(members[0].title,"First");
 assert.equal(members[0].totalPages,null,"conflicting metadata stays unknown");
 assert.equal(members[1].seriesNumber,"2");
 assert.match(html,/id="bookCatalogEnrich"/);
-assert.ok(worker.includes("book-catalog.css?v=2"));
+assert.ok(worker.includes("book-catalog.css?v=3"));
 
 assert.ok(api.authorMatches("Kathryn Moon","Catherine Moon"));
 assert.ok(!api.authorMatches("Kathryn Jones","Catherine Moon"));
@@ -96,6 +96,34 @@ assert.equal(pasted.length,1);
 assert.equal(pasted[0].totalPages,315);
 assert.equal(pasted[0].series,"Moon Cycle");
 assert.equal(pasted[0].seriesNumber,"1");
+const importRow=api.parseBulkText("Title\tAuthor\tPages\tSeries\tVolume\tISBN\tOwnership\tFormat\nA Novel\tAn Author\t300\tCycle\t1\t\towned\tkindle")[0];
+assert.equal(importRow.ownership,"owned");
+assert.equal(importRow.source,"kindle");
+assert.equal(importRow.pageCountApprox,true);
+const recorded={id:"unchanged", title:"A Novel", author:"An Author", status:"finished", source:"physical", currentPage:300, ownership:"unknown", bookJournal:{text:"keep"}};
+assert.equal(api.importOwnership(recorded,importRow),true);
+assert.equal(recorded.ownership,"owned");
+assert.equal(recorded.ownedSource,"kindle");
+assert.equal(recorded.status,"finished");
+assert.equal(recorded.source,"physical");
+assert.equal(recorded.bookJournal.text,"keep");
+assert.equal(api.importOwnership(recorded,{ownership:"unowned",source:"kindle"}),false);
+assert.equal(api.duplicateCandidates(importRow,[recorded]).exact.id,"unchanged");
+const near={id:"near",title:"A Novele",author:"An Author",status:"reading"};
+const nearResult=api.duplicateCandidates({...importRow,title:"The Long Novel"},[{...near,title:"The Long Novele"}]);
+assert.equal(nearResult.exact,null);
+assert.equal(nearResult.candidates[0].id,"near");
+assert.equal(api.duplicateCandidates(importRow,[recorded,{...recorded,id:"other"}]).candidates.length,2);
+const seriesA={id:"a",series:"Cycle",author:"An Author",status:"dnf",continueSeries:true};
+const seriesB={id:"b",series:"Cycle",author:"An Author",status:"want",currentPage:15};
+const seriesC={id:"c",series:"Cycle",author:"An Author",status:"finished",currentPage:300};
+const otherSeries={id:"d",series:"Cycle",author:"Other Author",status:"want"};
+api.dnfSeries(seriesA,[seriesA,seriesB,seriesC,otherSeries]);
+assert.equal(seriesB.status,"dnf");
+assert.equal(seriesB.currentPage,15);
+assert.equal(seriesC.status,"finished");
+assert.equal(otherSeries.status,"want");
+assert.equal(seriesA.continueSeries,false);
 const existing={id:"stable",currentPage:25,status:"reading",title:"A Book",author:"Example Writer",bookJournal:{notes:"keep"}};
 assert.equal(api.fillMissingBookDetails(existing,{totalPages:300,series:"Moon Cycle",seriesNumber:"1"}),true);
 assert.equal(existing.currentPage,25);
@@ -214,11 +242,13 @@ assert.equal(needsShop({ kind: "fanfiction", status: "want", source: "online" })
 assert.equal(needsShop({ kind: "manga", status: "want", source: "online" }), false);
 assert.equal(needsShop({ kind: "manga", status: "want", source: "physical" }), true);
 assert.equal(needsShop({ status: "want", source: "physical" }), true);
+assert.equal(needsShop({ status: "want", source: "kindle", ownership: "owned" }), false);
+assert.equal(needsShop({ status: "want", source: "kindle", ownership: "unowned" }), true);
 for (const id of ["bookKind", "libraryKindFilters", "bookCurrentChapter", "bookTotalChapters", "bookCurrentVolume", "bookTotalVolumes", "bookExternalUrl", "bookEpubFile", "bookLogChapterDetails", "bookLogVolumeDetails"]) {
   assert.match(html, new RegExp(`id="${id}"`));
 }
 for (const name of ["library.js", "daily.js", "shop.js"]) {
-  const version = name === "library.js" ? "0.31.4-bookshelves1" : "0.31.4-reading1";
+  const version = name !== "daily.js" ? "0.31.4-kindle1" : "0.31.4-reading1";
   assert.ok(html.includes(`${name}?v=${version}`));
   assert.ok(worker.includes(`${name}?v=${version}`));
 }
