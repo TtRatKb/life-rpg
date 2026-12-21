@@ -281,7 +281,7 @@
     else if(d.bjTags!==undefined){const tags=t.value.split(",").map(x=>x.trim()).filter(Boolean);draft.tags=[...new Map(tags.map(x=>[x.toLowerCase(),x])).values()];}
     else if(PROMPTS.some(([k])=>k===d.bjPrompt))draft.prompts[d.bjPrompt]=t.value;
     else if(d.bjEntry){const [type,index,key]=d.bjEntry.split(":");if(!["notes","quotes"].includes(type)||!["date","position","text"].includes(key)||!draft[type][Number(index)])return;draft[type][Number(index)][key]=t.value;}
-    else if(own(THEMES,d.bjTheme)){draft.theme=d.bjTheme;touch();render(false);return;}
+    else if(d.bjTheme!==undefined && own(THEMES,t.value)){draft.theme=t.value;touch();render(false);return;}
     else if(d.bjRotate!==undefined){const item=draft.decorations.find(x=>x.id===selectedDeco);if(!item)return;item.angle=Number(t.value);const node=[...dialog.querySelectorAll("[data-bj-deco]")].find(x=>x.dataset.bjDeco===item.id);if(node)node.style.transform=`translate(-50%,-50%) rotate(${item.angle}deg)`;}
     else return;
     touch();

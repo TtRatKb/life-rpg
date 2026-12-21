@@ -141,11 +141,11 @@ class BookJournalBrowserTests(unittest.TestCase):
     def test_failed_save_retry_and_state_replacement_no_double(self):
         p=self.page
         p.locator("[data-bj-rating=overall]").select_option("3")
-        p.evaluate("window.originalBookSave=LifeRPGApp.saveState;LifeRPGApp.saveState=()=>false")
+        p.evaluate("() => {window.originalBookSave=LifeRPGApp.saveState;LifeRPGApp.saveState=()=>false;}")
         p.locator("[data-bj-save]").click()
         self.assertIn("Local save failed",p.locator("[data-bj-status]").inner_text())
         self.assertEqual(1,self.count())
-        p.evaluate("LifeRPGApp.saveState=window.originalBookSave")
+        p.evaluate("() => {LifeRPGApp.saveState=window.originalBookSave;}")
         p.locator("[data-bj-save]").click()
         self.assertEqual(1,self.count())
         p.locator("[data-bj-rating=overall]").select_option("5")
