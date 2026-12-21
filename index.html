@@ -47,7 +47,7 @@
   <link rel="stylesheet" href="bullet-journal-monthly.css?v=0.31.4-monthly-preview1" />
   <link rel="stylesheet" href="bullet-journal-collections.css?v=0.31.4-collection-shelves2" />
   <link rel="stylesheet" href="book-journal.css?v=1" />
-  <link rel="stylesheet" href="book-catalog.css?v=1" />
+  <link rel="stylesheet" href="book-catalog.css?v=2" />
   <link rel="stylesheet" href="bullet-journal-habit-tracker.css?v=0.31.4-journalux2b" />
   <link rel="stylesheet" href="bullet-journal-daily-tracker.css?v=0.31.4-atelier-preview1" />
   <link rel="stylesheet" href="bullet-journal-atelier.css?v=0.31.4-atelier-direct-handles1" />
@@ -502,9 +502,9 @@
         </section>
 
         <section class="library-summary-grid-v16" aria-label="Library summary">
-          <article class="library-summary-card-v16"><span>📖</span><div><small>READING NOW</small><strong id="librarySummaryReading">0</strong></div></article>
-          <article class="library-summary-card-v16"><span>✦</span><div><small>WANT TO READ</small><strong id="librarySummaryWant">0</strong></div></article>
-          <article class="library-summary-card-v16"><span>✓</span><div><small>FINISHED</small><strong id="librarySummaryFinished">0</strong></div></article>
+          <button type="button" class="library-summary-card-v16" data-library-status="reading" aria-pressed="false"><span>📖</span><div><small>READING NOW</small><strong id="librarySummaryReading">0</strong></div></button>
+          <button type="button" class="library-summary-card-v16" data-library-status="want" aria-pressed="false"><span>✦</span><div><small>WANT TO READ</small><strong id="librarySummaryWant">0</strong></div></button>
+          <button type="button" class="library-summary-card-v16" data-library-status="finished" aria-pressed="false"><span>✓</span><div><small>FINISHED</small><strong id="librarySummaryFinished">0</strong></div></button>
         </section>
 
         <section class="library-shell-v16">
@@ -534,8 +534,9 @@
                 <option value="series">Series</option>
               </select>
               <div id="libraryViewToggle" class="collection-view-toggle-v291" aria-label="Library view">
-                <button class="active" type="button" data-library-view="grid" aria-pressed="true">▦</button>
-                <button type="button" data-library-view="list" aria-pressed="false">☷</button>
+                <button class="active" type="button" data-library-view="grid" aria-pressed="true" title="Compact cover gallery">▦ Gallery</button>
+                <button type="button" data-library-view="list" aria-pressed="false" title="Detailed list">☷ List</button>
+                <button type="button" data-library-view="shelf" aria-pressed="false" title="Bookshelves">▥ Shelf</button>
               </div>
               <button class="secondary-button" id="addBookButtonSecondary" type="button">＋ New read</button>
             </div>
@@ -2187,6 +2188,11 @@
     </form>
   </dialog>
 
+  <dialog id="libraryBookDetail" class="rpg-dialog library-book-detail-dialog" aria-label="Book details">
+    <div class="dialog-heading"><h2>Book details</h2><button class="close-button" id="libraryBookDetailClose" type="button" aria-label="Close">×</button></div>
+    <div id="libraryBookDetailBody"></div>
+  </dialog>
+
   <!-- BULK ADD BOOKS -->
   <dialog id="bookBulkDialog" class="rpg-dialog book-bulk-dialog-v16">
     <form id="bookBulkForm" class="rpg-dialog-form book-bulk-form-v16">
@@ -2199,7 +2205,8 @@
         <button class="secondary-button" id="bookPasteTab" type="button" aria-pressed="false">Paste a list</button>
       </div>
       <section id="bookCatalogPane" class="book-catalog-pane">
-        <label>Title, author, ISBN or series<input id="bookCatalogQuery" type="search" autocomplete="off" placeholder="e.g. Throne of Glass, Sarah J. Maas"></label>
+        <div class="book-catalog-search-grid"><label>Title, ISBN or series<input id="bookCatalogQuery" type="search" autocomplete="off" placeholder="e.g. Throne of Glass"></label>
+        <label>Author (optional)<input id="bookCatalogAuthor" type="search" autocomplete="off" placeholder="e.g. Sarah J. Maas"></label></div>
         <div class="book-catalog-actions">
           <button type="button" class="primary-button" id="bookCatalogFind">Find books</button>
           <button type="button" class="secondary-button" id="bookSeriesFind">Find series</button>
@@ -2210,17 +2217,20 @@
         <div class="book-catalog-actions">
           <button type="button" class="secondary-button" id="bookCatalogSelectAll">Select all results</button>
           <button type="button" class="secondary-button" id="bookCatalogClear">Clear selection</button>
-          <button type="button" class="secondary-button" id="bookCatalogEnrich">Find missing pages</button>
+          <button type="button" class="secondary-button" id="bookCatalogEnrich">Find missing details</button>
         </div>
         <div id="bookCatalogRows" class="book-catalog-rows"></div>
-        <small class="muted">Search: Open Library &amp; Google Books. Linked series: Wikidata. Catalogs may omit titles, and page counts vary by edition. Review your selection; a linked series is not necessarily complete.</small>
+        <small class="muted">Search: Open Library &amp; Google Books; linked series: Wikidata and Google Books (when available). Catalogs can omit books or editions. Review confirmed and candidate volumes separately.</small>
       </section>
       <section id="bookPastePane" class="hidden">
-      <p class="muted">One book per line. Use <b>Title — Author</b>, <b>Title | Author</b>, or paste tab-separated title/author from a table. The whole batch gets the same three quick categories; details can wait.</p>
-      <label>Books<textarea id="bookBulkText" rows="10" placeholder="A Court of Thorns and Roses — Sarah J. Maas
-Project Hail Mary — Andy Weir
+      <p class="muted">Paste one book per line. Full format: <b>Title | Author | Pages | Series | Volume | ISBN</b>. Tabs, Markdown tables and the old Title — Author format also work. Unknown fields can stay empty.</p>
+      <label>Books<textarea id="bookBulkText" rows="10" placeholder="A Court of Thorns and Roses | Sarah J. Maas | 416 | A Court of Thorns and Roses | 1
+Project Hail Mary | Andy Weir | 496
 ..."></textarea></label>
+      <button class="secondary-button" id="bookCatalogCopyPrompt" type="button">Copy research prompt for missing series</button>
+      <small id="bookPasteStatus" role="status" aria-live="polite"></small>
       </section>
+      <label class="book-catalog-check"><input id="bookBulkFillMissing" type="checkbox"> Fill missing details on matching existing books (never replace progress, journal or existing details)</label>
       <div class="form-grid library-bulk-category-grid-v16">
         <label>Status<select id="bookBulkStatus"><option value="want">Want to Read</option><option value="owned">Owned / Unread</option><option value="reading">Reading</option><option value="paused">Paused</option><option value="finished">Finished</option><option value="dnf">DNF</option></select></label>
         <label>Purpose<select id="bookBulkRole"><option value="fun">🌸 For Fun</option><option value="knowledge">📚 Knowledge</option><option value="growth">✨ Personal Growth</option><option value="japanese">あ Japanese</option><option value="work">📎 Work</option></select></label>
@@ -3570,7 +3580,7 @@ League of Legends — PC" required></textarea></label>
   <script src="habits.js?v=0.31.4-realhabits1"></script>
   <script src="adventures.js?v=0.31.4ag"></script>
   <script src="adventure-workspace.js?v=0.31.4c"></script>
-  <script src="library.js?v=0.31.4-book-search1"></script>
+  <script src="library.js?v=0.31.4-bookshelves1"></script>
   <script src="book-journal.js?v=1"></script>
   <script src="games.js?v=0.31.4dz43"></script>
   <script src="series-library.js?v=0.31.4-series10"></script>
@@ -3646,7 +3656,7 @@ League of Legends — PC" required></textarea></label>
   <script type="module" src="cloud-save.js?v=0.31.4-book-journal1"></script>
   <script src="health-import-core.js?v=0.31.4-healthbatch1"></script>
   <script type="module" src="health-bridge-dz44.js?v=0.31.4-health-echo1"></script>
-  <script src="pwa.js?v=0.31.4-book-search1"></script>
+  <script src="pwa.js?v=0.31.4-bookshelves1"></script>
   <script src="life-hub-v314dk.js?v=0.31.4-renewal-chapter1"></script>
   <script src="creative-hub-v314dl.js?v=0.31.4dz50c"></script>
   <script src="knowledge-workshop.js?v=0.31.4do"></script>

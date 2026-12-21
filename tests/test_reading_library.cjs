@@ -35,7 +35,7 @@ const document = { getElementById() { return null; }, addEventListener() {} };
 const storage = { getItem: () => null, setItem() {}, removeItem() {} };
 const injected = librarySource.replace(/\n\}\)\(\);\s*$/, `
   window.__readingTest = { logBook, bookProgress, progressUnitFor, safeExternalUrl, bookCardMarkup, epubMetadata,
-    captureAo3Bookmarklet, makeAo3BookmarkletUrl, parseAo3ImportHash, ao3WorkId, mapMangaResult, mapGoogleBook, mapLookupDoc, mergeCatalogResults, mapSeriesMembers, exactPageMatch, normalizeIsbn, safeCoverUrl, sameCatalogWork };
+    captureAo3Bookmarklet, makeAo3BookmarkletUrl, parseAo3ImportHash, ao3WorkId, mapMangaResult, mapGoogleBook, mapLookupDoc, mergeCatalogResults, mapSeriesMembers, exactPageMatch, normalizeIsbn, safeCoverUrl, sameCatalogWork, authorMatches, relevance:relevantMatch, extractBookSeries, parseBulkText, fillMissingBookDetails, shelfMarkup, galleryMarkup };
 })();`);
 assert.notEqual(injected, librarySource, "test-only exports inserted");
 class FakeXmlParser {
@@ -81,7 +81,33 @@ assert.equal(members[0].title,"First");
 assert.equal(members[0].totalPages,null,"conflicting metadata stays unknown");
 assert.equal(members[1].seriesNumber,"2");
 assert.match(html,/id="bookCatalogEnrich"/);
-assert.ok(worker.includes("book-catalog.css?v=1"));
+assert.ok(worker.includes("book-catalog.css?v=2"));
+
+assert.ok(api.authorMatches("Kathryn Moon","Catherine Moon"));
+assert.ok(!api.authorMatches("Kathryn Jones","Catherine Moon"));
+assert.ok(api.relevance({title:"The Alpha of Bleake Isle",author:"Kathryn Moon"},"The Alpha of Bleak Isle"));
+const seriesMeta=api.extractBookSeries("The Alpha of Bleake Isle (Dragonkin Book One)","","");
+assert.equal(seriesMeta.title,"The Alpha of Bleake Isle");
+assert.equal(seriesMeta.name,"Dragonkin");
+assert.equal(seriesMeta.number,"1");
+assert.equal(api.extractBookSeries("An example","A novel about a book","").name,"");
+const pasted=api.parseBulkText("| Title | Author | Pages | Series | Volume | ISBN |\n| --- | --- | --- | --- | --- | --- |\n| Moon One | Example Writer | 315 | Moon Cycle | 1 | 9781234567890 |");
+assert.equal(pasted.length,1);
+assert.equal(pasted[0].totalPages,315);
+assert.equal(pasted[0].series,"Moon Cycle");
+assert.equal(pasted[0].seriesNumber,"1");
+const existing={id:"stable",currentPage:25,status:"reading",title:"A Book",author:"Example Writer",bookJournal:{notes:"keep"}};
+assert.equal(api.fillMissingBookDetails(existing,{totalPages:300,series:"Moon Cycle",seriesNumber:"1"}),true);
+assert.equal(existing.currentPage,25);
+assert.equal(existing.bookJournal.notes,"keep");
+assert.equal(existing.id,"stable");
+assert.equal(existing.totalPages,300);
+assert.equal(api.fillMissingBookDetails(existing,{totalPages:500,series:"Wrong series",seriesNumber:"2"}),false);
+assert.equal(existing.totalPages,300);
+assert.equal(existing.series,"Moon Cycle");
+assert.match(api.shelfMarkup([{id:"shelf-fixture",title:"A Book",status:"finished"}],"all"),/Finished/);
+assert.match(api.galleryMarkup({id:"cover-fixture",title:"<Title>",status:"want"}),/&lt;Title&gt;/);
+assert.ok(api.sameCatalogWork({title:"The Alpha",author:"Writer"},{title:"Alpha",author:"Writer"}));
 
 const sampleManga = api.mapMangaResult({ mal_id: 42, title: "Test Manhwa", type:"Manhwa", authors:[{name:"Writer"}], chapters:55, volumes:null, status:"Publishing", images:{jpg:{image_url:"https://cdn.myanimelist.net/images/manga/1/123.jpg"}}, url:"https://myanimelist.net/manga/42" });
 assert.equal(sampleManga.kind,"manhwa");
@@ -192,7 +218,7 @@ for (const id of ["bookKind", "libraryKindFilters", "bookCurrentChapter", "bookT
   assert.match(html, new RegExp(`id="${id}"`));
 }
 for (const name of ["library.js", "daily.js", "shop.js"]) {
-  const version = name === "library.js" ? "0.31.4-book-search1" : "0.31.4-reading1";
+  const version = name === "library.js" ? "0.31.4-bookshelves1" : "0.31.4-reading1";
   assert.ok(html.includes(`${name}?v=${version}`));
   assert.ok(worker.includes(`${name}?v=${version}`));
 }

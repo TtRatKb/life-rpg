@@ -50,6 +50,7 @@ class ReadingLibraryBrowserTests(unittest.TestCase):
         self.page.goto(f"http://127.0.0.1:{self.server.server_port}/", wait_until="domcontentloaded")
         self.page.wait_for_function("window.LifeRPGLibrary && window.LifeRPGApp")
         self.page.evaluate("LifeRPGApp.showView('library')")
+        self.page.locator('[data-library-view="list"]').click()
 
     def tearDown(self):
         self.assertEqual([], self.errors, "uncaught page errors")
@@ -120,6 +121,71 @@ class ReadingLibraryBrowserTests(unittest.TestCase):
         self.page.locator("#bookBulkText").fill("A pasted book — Example Writer")
         self.page.locator("#bookBulkSubmit").click()
         self.page.wait_for_function("LifeRPGLibrary.getItems().length === 4")
+
+    def test_book_shelves_compact_gallery_paste_and_progress(self):
+        self.page.locator("#bulkAddBooksButton").click()
+        self.page.locator("#bookPasteTab").click()
+        self.page.locator("#bookBulkText").fill("\n".join(f"Book {n} | Test Author | {n*50+100} | Test Series | {n}" for n in range(1,7)))
+        self.page.locator("#bookBulkSubmit").click()
+        self.page.wait_for_function("LifeRPGLibrary.getItems().length === 6")
+        self.page.locator('[data-library-status="want"]').click()
+        self.page.locator('[data-library-view="grid"]').click()
+        self.assertEqual(6,self.page.locator(".library-gallery-book").count())
+        self.page.add_style_tag(path=str(ROOT/"book-catalog.css"))
+        self.page.locator('[data-library-view="shelf"]').click()
+        self.assertEqual(6,self.page.locator(".library-shelf-spine").count())
+        self.page.locator(".library-shelf-spine").first.click()
+        self.page.locator("#libraryBookDetail [data-book-start]").click()
+        self.page.locator("#libraryBookDetailClose").click()
+        self.assertEqual(5,self.page.locator(".library-shelf-spine").count())
+        self.page.locator('[data-library-status="reading"]').click()
+        self.assertEqual(1,self.page.locator(".library-shelf-spine").count())
+        self.page.locator(".library-shelf-spine").first.click()
+        self.page.locator('#libraryBookDetail [data-book-log-type="pages"][data-book-log-amount="10"]').click()
+        self.assertEqual(10,self.page.evaluate("LifeRPGLibrary.getItems().find(x=>x.status==='reading').currentPage"))
+        self.page.locator("#libraryBookDetail [data-book-edit]").click()
+        self.page.locator('input[name="bookStatus"][value="finished"]').check()
+        self.page.locator('#bookForm button[type="submit"]:not([data-save-another])').click()
+        self.page.locator('[data-library-status="finished"]').click()
+        self.assertEqual(1,self.page.locator(".library-shelf-spine").count())
+        self.page.reload(wait_until="domcontentloaded")
+        self.page.wait_for_function("window.LifeRPGLibrary")
+        self.page.evaluate("LifeRPGApp.showView('library')")
+        self.page.locator('[data-library-status="finished"]').click()
+        self.assertEqual(1,self.page.locator(".library-shelf-spine").count())
+        self.assertEqual(6,self.page.evaluate("LifeRPGLibrary.getItems().length"))
+
+    def test_catalog_author_filter_typos_and_fresh_results(self):
+        # The author-only retry returns books, not unrelated series.
+        def google(route):
+            from urllib.parse import urlparse, parse_qs
+            q=parse_qs(urlparse(route.request.url).query).get("q",[""])[0]
+            items=[]
+            if "inauthor:moon" in q:
+                items=[{"id":"one","volumeInfo":{"title":"The Alpha of Bleake Isle (Dragonkin Book One)","authors":["Kathryn Moon"],"pageCount":426}},
+                       {"id":"two","volumeInfo":{"title":"The Alpha of Grave Hills","subtitle":"Dragonkin Book 2","authors":["Kathryn Moon"],"pageCount":376}},
+                       {"id":"wrong","volumeInfo":{"title":"Unrelated","authors":["Other Moon"]}}]
+            elif "different" in q:
+                items=[{"id":"fresh","volumeInfo":{"title":"Different Novel","authors":["New Author"]}}]
+            route.fulfill(json={"items":items},headers={"Access-Control-Allow-Origin":"*"})
+        self.context.route("https://www.googleapis.com/books/v1/volumes?**",google)
+        self.context.route("https://openlibrary.org/search.json?**",lambda route:route.fulfill(json={"docs":[]},headers={"Access-Control-Allow-Origin":"*"}))
+        self.context.route("https://www.wikidata.org/w/api.php?**",lambda route:route.fulfill(json={"search":[{"id":"Q123","label":"Dragonkin","description":"fictional species"}]},headers={"Access-Control-Allow-Origin":"*"}))
+        self.page.locator("#bulkAddBooksButton").click()
+        self.page.locator("#bookCatalogQuery").fill("Dragonkin")
+        self.page.locator("#bookCatalogAuthor").fill("Catherine Moon")
+        self.page.locator("#bookSeriesFind").click()
+        self.page.wait_for_function("document.querySelector('#bookCatalogStatus').textContent.includes('2 catalog volumes')")
+        self.assertEqual(2,self.page.locator("#bookCatalogRows input[type=checkbox]:checked").count())
+        self.assertEqual(0,self.page.locator("#bookCatalogSeriesMatches button").count())
+        self.page.locator("#bookCatalogQuery").fill("Different")
+        self.page.locator("#bookCatalogAuthor").fill("")
+        self.page.locator("#bookCatalogFind").click()
+        self.page.wait_for_function("document.querySelector('#bookCatalogStatus').textContent.includes('1 matches')")
+        self.assertEqual(2,self.page.locator("#bookCatalogRows").get_by_text("Selected in an earlier search").count())
+        self.assertEqual(1,self.page.locator('#bookCatalogRows input[value="Different Novel"]').count())
+        self.page.locator("#bookBulkSubmit").click()
+        self.assertEqual(2,self.page.evaluate("LifeRPGLibrary.getItems().length"))
 
     def test_fanfiction_add_and_caught_up_does_not_finish(self):
         self.page.locator("#addBookButton").click()
