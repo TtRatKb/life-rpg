@@ -1,0 +1,66 @@
+"use strict";
+// Synthetic fixtures and a mocked award boundary, plus real source wiring.
+const assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path"),vm=require("node:vm");
+const root=path.resolve(__dirname,".."), read=name=>fs.readFileSync(path.join(root,name),"utf8");
+const source=read("book-journal.js");
+const state={bookLibrary:{items:[
+  {id:"b-1",title:"A Glass Forest",kind:"manga",source:"physical",status:"finished",finishedAt:new Date(2026,10,5).getTime(),notes:"original tracker note",currentVolume:4},
+  {id:"b-2",title:"A Sound",kind:"book",source:"audio",status:"reading",currentPage:0}
+],logs:[
+  {bookId:"b-1",at:new Date(2026,10,4).getTime(),volumes:2,pages:0},
+  {bookId:"b-1",at:new Date(2025,9,4).getTime(),volumes:4},
+  {bookId:"b-2",date:"2026-09-11",minutes:35}
+]},rewardLedger:{events:[]},characterXP:0,coins:0};
+const app={getState:()=>state,awardActivity(spec){const event={...spec,id:"e-"+(state.characterXP+1),duplicate:false};state.rewardLedger.events.push(event);state.characterXP+=spec.xp;state.coins+=spec.coins;return {eventId:event.id,xp:spec.xp,coins:spec.coins};}};
+const window={LifeRPGApp:app};const document={addEventListener(){}};
+const injected=source.replace(/\n\}\)\(\);\s*$/,"\nwindow.__bookJournalTest={blank,normalized,awardMilestones,ratingKeys,cover,sourceId};\n})();");
+assert.notEqual(injected,source);
+vm.runInNewContext(injected,{window,document,console,Date,JSON,Math});
+const api=window.LifeRPGBookJournal,t=window.__bookJournalTest,b=state.bookLibrary.items[0];
+assert.ok(t.ratingKeys(b).includes("art"));assert.ok(!t.ratingKeys(b).includes("narration"));
+assert.ok(t.ratingKeys(state.bookLibrary.items[1]).includes("narration"));
+const r=t.blank(b.id,b);
+assert.equal(api.effort(r).characters,0);
+assert.equal(api.milestones(r).filter(m=>m.earned).length,0);
+r.ratings={overall:4.5,plot:4,characters:5,writing:5,world:4,pacing:3.5,narration:5};
+r.prompts.review="a".repeat(2000); // synthetic 2000 character boundary
+r.prompts.first="b".repeat(50);r.prompts.thoughts="c".repeat(50);r.prompts.characters="d".repeat(50);r.prompts.moments="e".repeat(50);r.prompts.final="f".repeat(50);
+r.notes.push({text:"a".repeat(2000)}); // identical text doesn't pay twice
+r.quotes.push({text:"copied passage ".repeat(1000)});
+assert.equal(api.effort(r,b).characters,2250);
+assert.equal(api.effort(r,b).ratingCount,6);
+assert.equal(api.effort(r,b).fields,6);
+assert.equal(api.milestones(r,b).filter(m=>m.earned).length,12);
+state.bookJournalV1={schemaVersion:1,entries:[r]};
+let paid=t.awardMilestones(state,r,b);
+assert.equal(paid.xp,75);assert.equal(paid.coins,75);assert.equal(paid.count,12);
+assert.equal(state.rewardLedger.events.length,12);assert.equal(state.characterXP,75);
+assert.equal(state.rewardLedger.events[0].source,"book-journal");
+assert.equal(state.rewardLedger.events.some(x=>x.dedupeFamily==="reading"),false);
+assert.ok(!JSON.stringify(state.rewardLedger.events).includes("copied passage"));
+assert.equal(api.skillReceipts(state).reduce((s,x)=>s+x.xp,0),31);
+assert.equal(t.awardMilestones(state,r,b).count,0);
+r.prompts={};r.notes=[];r.ratings={};assert.equal(t.awardMilestones(state,r,b).count,0);
+assert.equal(api.skillReceipts(state).reduce((s,x)=>s+x.xp,0),31);
+r.prompts.review="a".repeat(2200);r.ratings={overall:5};
+assert.equal(t.awardMilestones(state,r,b).count,0);
+const reloaded=JSON.parse(JSON.stringify(state)),rr=reloaded.bookJournalV1.entries[0];
+assert.equal(api.skillReceipts(reloaded).length,9);
+assert.equal(api.skillReceipts({...reloaded,rewardLedger:{events:[]}}).length,9,"receipts survive aged-out ledger");
+assert.equal(api.skillReceipts({...reloaded,bookJournalV1:{entries:[rr,rr]}}).length,9,"duplicate record cannot double skills");
+delete r.receipts["overall"];assert.equal(t.awardMilestones(state,r,b).count,0,"ledger receipt recovery does not pay");
+assert.ok(r.receipts.overall.eventId);
+assert.equal(b.notes,"original tracker note");
+r.tags=["Fantasy","Found Family"];r.ratings.overall=4.5;
+const wrap=api.wrap(state,2026);assert.equal(wrap.finished.length,1);assert.equal(wrap.volumes,2);assert.equal(wrap.minutes,35);assert.equal(wrap.average,4.5);assert.equal(wrap.tags.length,2);
+assert.equal(api.effort({prompts:{review:"copied"},quotes:[{text:"copied"}],notes:[],ratings:{}}).characters,0);
+assert.ok(!t.cover({coverUrl:"javascript:alert(1)"}).includes("javascript:"));
+assert.ok(t.cover({coverUrl:"https://example.test/a.jpg"}).includes("https://example.test/a.jpg"));
+const normal=t.normalized({...r,decorations:[{id:"d",key:"clip"}]},b.id,b);
+assert.equal(normal.decorations[0].id,"d");assert.equal(normal.bookId,b.id);
+const html=read("index.html"),sw=read("service-worker.js");
+for(const asset of ["book-journal.js?v=1","book-journal.css?v=1","skills.js?v=0.31.4-book-journal1","library.js?v=0.31.4-book-journal1","cloud-save.js?v=0.31.4-book-journal1","activity-log.js?v=0.31.4-book-journal1"]) {assert.ok(html.includes(asset),asset);assert.ok(sw.includes(asset),asset);}
+assert.ok(html.indexOf("book-journal.js?v=1")<html.indexOf("skills.js?v="));
+assert.ok(read("skills.js").includes("bookJournalRewardIds.has(reward.id)"));
+assert.ok(read("bullet-journal-collections.js").includes("data-open-book-journal"));
+console.log("Book Journal: 12 milestones, 75 XP/coins, 31 distinct Skill XP, receipt recovery, no repeat awards, no quote rewards, Wrapped and PWA wiring passed.");

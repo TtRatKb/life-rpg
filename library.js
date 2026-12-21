@@ -600,6 +600,7 @@
               <button class="secondary-button" data-book-quick-log="${escAttr(book.id)}" data-book-log-type="minutes" data-book-log-amount="30" type="button">+30</button>
               <button class="text-button" data-book-open-log="${escAttr(book.id)}" type="button">Log exact →</button>` : ""}
             ${!["reading", "want"].includes(book.status) ? `<button class="secondary-button" data-book-edit="${escAttr(book.id)}" type="button">View / edit</button>` : ""}
+            <button class="secondary-button" type="button" data-open-book-journal="${escAttr(book.id)}">✦ Book Journal</button>
             ${readingLink ? `<a class="secondary-button" href="${escAttr(readingLink)}" target="_blank" rel="noopener noreferrer">↗ Continue reading</a>` : ""}
           </div>
         </div>
@@ -1353,7 +1354,7 @@
     const id = String(els.editId?.value || "");
     const book = findBook(id);
     if (!book) return;
-    if (!window.confirm(`Remove “${book.title}” from the Library? Reading logs for this book will also be removed.`)) return;
+    if (!window.confirm(`Remove “${book.title}” from the Library? Reading logs for this book will also be removed. Its saved Book Journal will remain in the journal archive.`)) return;
     const library = model();
     library.items = library.items.filter(item => item.id !== id);
     library.logs = library.logs.filter(log => log.bookId !== id);

@@ -846,6 +846,7 @@ function progressScore(state) {
   const adventureLogs = Array.isArray(state?.sideAdventures?.logs) ? state.sideAdventures.logs.length : 0;
   const books = Array.isArray(state?.bookLibrary?.items) ? state.bookLibrary.items.length : 0;
   const bookLogs = Array.isArray(state?.bookLibrary?.logs) ? state.bookLibrary.logs.length : 0;
+  const bookJournals = Array.isArray(state?.bookJournalV1?.entries) ? state.bookJournalV1.entries.length : 0;
   const games = Array.isArray(state?.gameLibrary?.items) ? state.gameLibrary.items.length : 0;
   const gameLogs = Array.isArray(state?.gameLibrary?.logs) ? state.gameLibrary.logs.length : 0;
   const plannerDays = state?.dailyPlanner?.days && typeof state.dailyPlanner.days === "object"
@@ -874,7 +875,7 @@ function progressScore(state) {
     memories * 50 +
     habits * 12 + habitLogs * 8 +
     adventures * 12 + adventureLogs * 8 +
-    books * 12 + bookLogs * 8 +
+    books * 12 + bookLogs * 8 + bookJournals * 6 +
     games * 12 + gameLogs * 8 +
     plannerDays * 4 +
     journalDays * 6 +
@@ -898,6 +899,7 @@ function summarizeState(state, savedAt = null) {
   const habitCount = Array.isArray(state?.habits?.completions) ? state.habits.completions.length : 0;
   const adventureCount = Array.isArray(state?.sideAdventures?.logs) ? state.sideAdventures.logs.length : 0;
   const bookCount = Array.isArray(state?.bookLibrary?.logs) ? state.bookLibrary.logs.length : 0;
+  const bookJournalCount = Array.isArray(state?.bookJournalV1?.entries) ? state.bookJournalV1.entries.length : 0;
   const gameCount = Array.isArray(state?.gameLibrary?.logs) ? state.gameLibrary.logs.length : 0;
   const journalCount = state?.journal?.entries && typeof state.journal.entries === "object"
     ? Object.values(state.journal.entries).filter(entry => entry && (entry.mood || entry.energy || entry.sleep || entry.stress || entry.gratitude || entry.smallWin || entry.hardThing)).length
@@ -919,6 +921,7 @@ function summarizeState(state, savedAt = null) {
     `${activityCount} activity log${activityCount === 1 ? "" : "s"}`,
     `${collectionCount} tracked item${collectionCount === 1 ? "" : "s"}`,
     `${journalCount} journal day${journalCount === 1 ? "" : "s"}`,
+    `${bookJournalCount} book journal${bookJournalCount === 1 ? "" : "s"}`,
     `${timeCount} time block${timeCount === 1 ? "" : "s"}`,
     `${achievementCount} achievement${achievementCount === 1 ? "" : "s"}`,
     `${curiosityCount} curiosity item${curiosityCount === 1 ? "" : "s"}`,

@@ -108,7 +108,8 @@
     ],
     "language-expression": [
       trainingAction("⌗", "Lexicon Lab", "Wortschatz, Ausdruck und adaptive Crosswords.", () => window.LifeRPGLexiconLab?.open?.(), "native"),
-      trainingAction("✍️", "Journal", "Längere eigene Formulierungen trainieren Ausdruck.", () => app.showView?.("journal"))
+      trainingAction("✍️", "Journal", "Längere eigene Formulierungen trainieren Ausdruck.", () => app.showView?.("journal")),
+      trainingAction("📚", "Book Journal", "Eigene Gedanken zu Büchern, Manga und Fanfiction festhalten.", () => window.LifeRPGBookJournal?.open())
     ],
     "learning-inquiry": [
       trainingAction("✦", "Explain It Back", "Einen gespeicherten Gedanken selbst erklären und mit der Quelle vergleichen.", () => window.LifeRPGKnowledgePractice?.open?.("explain"), "native"),
@@ -532,9 +533,14 @@
 
     // Native activities are canonical through their own reward event. Their normal
     // Character/Realm reward may have streak/diminishing modifiers; Skill XP never does.
+    // Book Journal receipts survive the bounded reward ledger and text edits.
+    // The feature creates one canonical receipt alongside each actual award.
+    const bookJournalPractice = window.LifeRPGBookJournal?.skillReceipts?.(root) || [];
+    const bookJournalRewardIds = new Set(bookJournalPractice.map(row => row.metadata.rewardEventId));
+    bookJournalPractice.forEach(row => addDerived(events,row));
     const seenRewardIds = new Set();
     (root.rewardLedger?.events || []).forEach(reward => {
-      if (!reward || reward.duplicate) return;
+      if (!reward || reward.duplicate || bookJournalRewardIds.has(reward.id)) return;
       // Cloud merges can surface an identical canonical ledger ID twice.
       // Treat it as one practice event even when both rows are non-duplicate.
       if (reward.id && seenRewardIds.has(String(reward.id))) return;
@@ -849,6 +855,12 @@
     }
     // Concrete one-off reward sources which previously appeared in the Activity
     // Log without ever reaching the Skills ledger. Never count a stream/click.
+    // Fallback for an existing ledger row if its receipt is not available.
+    if (source === "book-journal") {
+      const id = reward.metadata?.skillId;
+      return ["language-expression","learning-inquiry"].includes(id)
+        ? nativeSkill(id, Math.max(0,Math.min(6,Number(reward.metadata?.skillXP)||0)),source) : null;
+    }
     if (source === "sound-garden-artist") return nativeSkill("recreation-play", 3, source);
     if (source === "sound-garden-reflection") return nativeSkill("recreation-play", 5, source);
     if (source === "recovery-studio") {

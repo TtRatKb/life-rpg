@@ -1,0 +1,158 @@
+"""Real app/Library/Skills/Book Journal in an isolated browser, no Firebase."""
+import functools
+import http.server
+import pathlib
+import re
+import threading
+import unittest
+from playwright.sync_api import sync_playwright
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+
+class Handler(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *_args):
+        pass
+
+class BookJournalBrowserTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Handler, directory=str(ROOT)))
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+        cls.playwright = sync_playwright().start()
+        cls.browser = cls.playwright.chromium.launch(headless=True, args=["--no-sandbox"])
+        html = (ROOT / "index.html").read_text()
+        html = re.sub(r"<script\b[^>]*>.*?</script>", "", html, flags=re.S)
+        html = re.sub(r"<link\b[^>]*>", "", html)
+        cls.html = html.replace("</body>",
+            '<link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/book-journal.css">'
+            '<style>.view:not(.active),.hidden{display:none!important}.life-rpg-hydrating body{visibility:visible!important}</style>'
+            '<script src="/data/quests.js"></script><script src="/pako.min.js"></script>'
+            '<script src="/app.js"></script><script src="/library.js"></script><script src="/book-journal.js"></script>'
+            '<script src="/skills.js"></script><script src="/activity-log.js"></script></body>')
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.browser.close()
+        cls.playwright.stop()
+        cls.server.shutdown()
+        cls.server.server_close()
+
+    def setUp(self):
+        self.context = self.browser.new_context(service_workers="block", viewport={"width":1200,"height":920})
+        self.addCleanup(self.context.close)
+        self.context.route("**/*", self.route)
+        self.page = self.context.new_page()
+        self.errors = []
+        self.page.on("pageerror", lambda error: self.errors.append(str(error)))
+        self.page.goto(f"http://127.0.0.1:{self.server.server_port}/", wait_until="domcontentloaded")
+        self.page.wait_for_function("window.LifeRPGApp && window.LifeRPGLibrary && window.LifeRPGBookJournal && window.LifeRPGSkills")
+        self.page.evaluate("""() => {
+          const s=LifeRPGApp.getState(), now=Date.now();
+          s.bookLibrary={schemaVersion:4,items:[
+            {id:"m",title:"Synthetic Manga",kind:"manga",source:"physical",role:"fun",status:"reading",progressUnit:"volumes",currentVolume:2,totalVolumes:8,notes:"Keep original notes",createdAt:now,updatedAt:now},
+            {id:"audio",title:"Synthetic Audiobook",kind:"book",source:"audio",role:"fun",status:"finished",finishedAt:now,createdAt:now,updatedAt:now}
+          ],logs:[{id:"old-log",bookId:"m",at:now,volumes:2}]};
+          LifeRPGApp.saveState();LifeRPGApp.showView("library");LifeRPGApp.renderAll();
+        }""")
+        self.page.locator('[data-open-book-journal="m"]').click()
+        self.page.wait_for_selector("#bookJournalDialog[open]")
+
+    def tearDown(self):
+        self.assertEqual([], self.errors)
+
+    def route(self, route):
+        origin=f"http://127.0.0.1:{self.server.server_port}/"
+        if route.request.url == origin:
+            route.fulfill(body=self.html,content_type="text/html")
+        elif not route.request.url.startswith(origin) or route.request.resource_type in ("image","media","font"):
+            route.abort()
+        else:
+            route.continue_()
+
+    def count(self):
+        return self.page.evaluate("LifeRPGApp.getState().rewardLedger.events.filter(e=>e.source==='book-journal').length")
+
+    def test_rewards_roundtrip_notes_quotes_tags_mobile_archive(self):
+        p=self.page
+        self.assertEqual(1,p.locator("[data-bj-rating=art]").count())
+        self.assertEqual(0,p.locator("[data-bj-rating=narration]").count())
+        p.locator("[data-bj-rating=overall]").select_option("4.5")
+        p.locator("[data-bj-rating=plot]").select_option("4")
+        p.locator("[data-bj-rating=art]").select_option("5")
+        p.locator("[data-bj-feel=spice]").select_option("0")
+        p.locator("[data-bj-tags]").fill("Fantasy, Found Family")
+        p.locator("[data-bj-tab=thoughts]").click()
+        p.locator("[data-bj-prompt=review]").fill("a"*151)
+        p.locator("[data-bj-tab=quotes]").click()
+        p.locator("[data-bj-add=quotes]").click()
+        p.locator('[data-bj-entry="quotes:0:text"]').fill("Long copied quote "*100)
+        p.locator("[data-bj-tab=notes]").click()
+        p.locator("[data-bj-add=notes]").click()
+        self.assertEqual("Volume 2",p.locator('[data-bj-entry="notes:0:position"]').input_value())
+        p.locator('[data-bj-entry="notes:0:text"]').fill("An original thought.")
+        p.locator("[data-bj-save]").click()
+        self.assertEqual(4,self.count())
+        p.wait_for_function("LifeRPGSkills.getTotals()['language-expression']>=5")
+        r=p.evaluate("LifeRPGApp.getState().bookJournalV1.entries[0]")
+        self.assertEqual(4.5,r["ratings"]["overall"])
+        self.assertEqual(0,r["feels"]["spice"])
+        self.assertEqual(4,len(r["receipts"]))
+        self.assertEqual("Keep original notes",p.evaluate("LifeRPGApp.getState().bookLibrary.items[0].notes"))
+        p.locator("[data-bj-tab=scrapbook]").click()
+        p.locator("[data-bj-theme]").select_option("sage")
+        p.locator("[data-bj-new-deco=tape]").click()
+        p.locator("[data-bj-deco]").focus()
+        p.keyboard.press("ArrowRight")
+        p.locator("[data-bj-save]").click()
+        self.assertEqual(4,self.count())
+        p.set_viewport_size({"width":390,"height":844})
+        self.assertTrue(p.locator("[data-bj-save]").is_visible())
+        self.assertTrue(p.locator("#bookJournalDialog").evaluate("el=>el.scrollWidth<=el.clientWidth+1"))
+        p.locator("[data-bj-close]").click()
+        p.reload(wait_until="domcontentloaded")
+        p.wait_for_function("window.LifeRPGBookJournal && window.LifeRPGSkills")
+        p.evaluate("LifeRPGBookJournal.open('m')")
+        self.assertEqual("4.5",p.locator("[data-bj-rating=overall]").input_value())
+        p.locator("[data-bj-tab=scrapbook]").click()
+        self.assertEqual("sage",p.locator("[data-bj-theme]").input_value())
+        self.assertEqual(1,p.locator("[data-bj-deco]").count())
+        p.locator("[data-bj-tab=thoughts]").click()
+        p.locator("[data-bj-prompt=review]").fill("")
+        p.locator("[data-bj-save]").click()
+        self.assertEqual(4,self.count())
+        p.locator("[data-bj-prompt=review]").fill("a"*151)
+        p.locator("[data-bj-save]").click()
+        self.assertEqual(4,self.count())
+        p.locator("[data-bj-mode=shelf]").click()
+        p.locator("[data-bj-mode=collection]").click()
+        self.assertIn("Long copied quote",p.locator("[data-bj-content]").inner_text())
+        p.locator("[data-bj-mode=wrapped]").click()
+        self.assertIn("Volumes logged",p.locator("[data-bj-content]").inner_text())
+        p.locator("[data-bj-mode=shelf]").click()
+        p.locator("[data-bj-open=audio]").click()
+        self.assertEqual(1,p.locator("[data-bj-rating=narration]").count())
+        p.locator("[data-bj-close]").click()
+        # A tracker removal neither erases nor rewards the journal archive.
+        p.evaluate("LifeRPGApp.getState().bookLibrary.items=LifeRPGApp.getState().bookLibrary.items.filter(b=>b.id!=='m');LifeRPGApp.saveState();LifeRPGBookJournal.open()")
+        p.locator("[data-bj-open=m]").click()
+        self.assertEqual("4.5",p.locator("[data-bj-rating=overall]").input_value())
+        self.assertEqual(4,self.count())
+
+    def test_failed_save_retry_and_state_replacement_no_double(self):
+        p=self.page
+        p.locator("[data-bj-rating=overall]").select_option("3")
+        p.evaluate("() => {window.originalBookSave=LifeRPGApp.saveState;LifeRPGApp.saveState=()=>false;}")
+        p.locator("[data-bj-save]").click()
+        self.assertIn("Local save failed",p.locator("[data-bj-status]").inner_text())
+        self.assertEqual(1,self.count())
+        p.evaluate("() => {LifeRPGApp.saveState=window.originalBookSave;}")
+        p.locator("[data-bj-save]").click()
+        self.assertEqual(1,self.count())
+        p.locator("[data-bj-rating=overall]").select_option("5")
+        p.evaluate("LifeRPGApp.replaceState(JSON.parse(JSON.stringify(LifeRPGApp.getState())))")
+        p.locator("[data-bj-save]").click()
+        self.assertIn("Save changed elsewhere",p.locator("[data-bj-status]").inner_text())
+        self.assertEqual(3,p.evaluate("LifeRPGApp.getState().bookJournalV1.entries[0].ratings.overall"))
+
+if __name__=="__main__":
+    unittest.main()
