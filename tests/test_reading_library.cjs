@@ -35,7 +35,7 @@ const document = { getElementById() { return null; }, addEventListener() {} };
 const storage = { getItem: () => null, setItem() {}, removeItem() {} };
 const injected = librarySource.replace(/\n\}\)\(\);\s*$/, `
   window.__readingTest = { logBook, bookProgress, progressUnitFor, safeExternalUrl, bookCardMarkup, epubMetadata,
-    captureAo3Bookmarklet, makeAo3BookmarkletUrl, parseAo3ImportHash, ao3WorkId, mapMangaResult };
+    captureAo3Bookmarklet, makeAo3BookmarkletUrl, parseAo3ImportHash, ao3WorkId, mapMangaResult, mapGoogleBook, mapLookupDoc, mergeCatalogResults, mapSeriesMembers, exactPageMatch, normalizeIsbn, safeCoverUrl, sameCatalogWork };
 })();`);
 assert.notEqual(injected, librarySource, "test-only exports inserted");
 class FakeXmlParser {
@@ -55,6 +55,33 @@ class FakeXmlParser {
 }
 vm.runInNewContext(injected, { window, document, localStorage: storage, URL, URLSearchParams, TextDecoder, DataView, DOMParser: FakeXmlParser, console, Date }, { filename: "library.js" });
 const api = window.__readingTest;
+
+const google = api.mapGoogleBook({ id:"g1", volumeInfo:{ title:"Café Moon", authors:["A. Writer"], pageCount:320, industryIdentifiers:[{type:"ISBN_13",identifier:"9781234567890"}], imageLinks:{thumbnail:"http://books.google.com/books?id=g1"} } });
+const open = api.mapLookupDoc({ key:"/works/OL1W", title:"Cafe Moon", author_name:["A Writer"], number_of_pages_median:300, series:["Moon Cycle #2"] });
+assert.equal(google.totalPages,320);
+assert.equal(google.coverUrl,"https://books.google.com/books?id=g1");
+assert.equal(open.isbn,"","do not pair work medians with an unrelated edition ISBN");
+assert.equal(open.pageCountApprox,true);
+const merged = api.mergeCatalogResults([open,google],"Cafe Moon");
+assert.equal(merged.length,1);
+assert.equal(merged[0].totalPages,320);
+assert.equal(merged[0].series,"Moon Cycle");
+assert.equal(merged[0].seriesNumber,"2");
+assert.equal(api.normalizeIsbn("a book 1234567890"),"");
+assert.equal(api.safeCoverUrl("https://books.google.com.evil.example/a"),"");
+assert.equal(api.sameCatalogWork({title:"Café Moon",author:"A Writer"},{title:"Cafe Moon",author:"A. Writer"}),true);
+assert.equal(api.exactPageMatch({title:"Cafe Moon",author:"Different Writer"},[google]),null);
+const members = api.mapSeriesMembers([
+  {work:{value:"http://www.wikidata.org/entity/Q2"},workLabel:{value:"Second"},ordinal:{value:"2"},authorLabel:{value:"Writer"}},
+  {work:{value:"http://www.wikidata.org/entity/Q1"},workLabel:{value:"First"},ordinal:{value:"1"},authorLabel:{value:"Writer"},pages:{value:"300"}},
+  {work:{value:"http://www.wikidata.org/entity/Q1"},workLabel:{value:"First"},ordinal:{value:"1"},authorLabel:{value:"Writer"},pages:{value:"320"}}
+],{name:"Moon Cycle"});
+assert.equal(members.length,2);
+assert.equal(members[0].title,"First");
+assert.equal(members[0].totalPages,null,"conflicting metadata stays unknown");
+assert.equal(members[1].seriesNumber,"2");
+assert.match(html,/id="bookCatalogEnrich"/);
+assert.ok(worker.includes("book-catalog.css?v=1"));
 
 const sampleManga = api.mapMangaResult({ mal_id: 42, title: "Test Manhwa", type:"Manhwa", authors:[{name:"Writer"}], chapters:55, volumes:null, status:"Publishing", images:{jpg:{image_url:"https://cdn.myanimelist.net/images/manga/1/123.jpg"}}, url:"https://myanimelist.net/manga/42" });
 assert.equal(sampleManga.kind,"manhwa");
@@ -165,7 +192,7 @@ for (const id of ["bookKind", "libraryKindFilters", "bookCurrentChapter", "bookT
   assert.match(html, new RegExp(`id="${id}"`));
 }
 for (const name of ["library.js", "daily.js", "shop.js"]) {
-  const version = name === "library.js" ? "0.31.4-book-journal1" : "0.31.4-reading1";
+  const version = name === "library.js" ? "0.31.4-book-search1" : "0.31.4-reading1";
   assert.ok(html.includes(`${name}?v=${version}`));
   assert.ok(worker.includes(`${name}?v=${version}`));
 }

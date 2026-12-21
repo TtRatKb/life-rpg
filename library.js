@@ -10,7 +10,10 @@
   const SCHEMA = 4;
   const LOOKUP_CACHE_KEY = "life-rpg-book-lookup-cache-v2";
   const LOOKUP_CACHE_TTL = 7 * 24 * 60 * 60 * 1000;
-  const LOOKUP_LIMIT = 6;
+  const LOOKUP_LIMIT = 6; // Jikan only
+  const BOOK_SEARCH_LIMIT = 40;
+  const BOOK_SEARCH_CACHE_PREFIX = "books-v3:";
+  let bulkMode = "catalog", bulkRows = [], bulkSeriesMatches = [], bulkController = null;
   const SHADOW_KEY = "life-rpg-book-library-shadow-v1";
   const MAX_LOGS = 1200;
 
@@ -209,7 +212,11 @@
     els.form?.addEventListener("submit", saveBookFromDialog);
     els.deleteButton?.addEventListener("click", deleteCurrentBook);
     els.lookupSearch?.addEventListener("click", runBookLookup);
+    els.dialog?.addEventListener("close", () => { if (!els.dialog.open) cancelBookLookup(); });
+    byId("bookLookupBulk")?.addEventListener("click", openBulkDialog);
     els.kind?.addEventListener("change", () => {
+      cancelBookLookup();
+      lookupResults = []; renderLookupResults(); renderLookupStatus("");
       const kind = els.kind.value;
       if (kind !== "book" && els.source?.value === "physical") els.source.value = "online";
       if (kind === "book" && els.source?.value === "online") els.source.value = "physical";
@@ -321,6 +328,7 @@
     els.bulkClose?.addEventListener("click", closeBulkDialog);
     els.bulkCancel?.addEventListener("click", closeBulkDialog);
     els.bulkForm?.addEventListener("submit", saveBulkBooks);
+    bindCatalogImport();
     [els.bulkText, els.bulkStatus, els.bulkRole, els.bulkSource].forEach(input => {
       input?.addEventListener("input", renderBulkPreview);
       input?.addEventListener("change", renderBulkPreview);
@@ -446,9 +454,10 @@
     const current = model();
     if (current.logs.length > MAX_LOGS) current.logs = current.logs.slice(-MAX_LOGS);
     writeShadow(current);
-    app.saveState({ source });
+    const saved = app.saveState({ source });
     if (shouldRender) render();
     dispatchChange(source);
+    return saved;
   }
 
   function readShadow() {
@@ -779,68 +788,150 @@
     renderQuickPreview();
   }
 
+  function cancelBookLookup() {
+    lookupController?.abort();
+    lookupController = null;
+    setLookupBusy(false);
+  }
+
   async function runBookLookup() {
     const query = String(els.lookupQuery?.value || "").trim();
     if (query.length < 2) {
       renderLookupStatus("Type a title, author, or ISBN first.", "note");
       return;
     }
-    if (lookupController) lookupController.abort();
-    lookupController = new AbortController();
+    cancelBookLookup();
+    const controller = new AbortController();
+    lookupController = controller;
     lookupResults = [];
     lookupResultsCollapsed = false;
     renderLookupResults();
     setLookupBusy(true);
-    const catalog = ["manga", "manhwa", "webtoon"].includes(els.kind?.value) ? "Manga catalog" : "Open Library";
-    renderLookupStatus("Searching " + catalog + "…", "loading");
+    const manga = ["manga", "manhwa", "webtoon"].includes(els.kind?.value);
+    renderLookupStatus(manga ? "Searching manga catalog…" : "Searching Open Library and Google Books…", "loading");
     try {
-      lookupResults = await lookupBooks(query, lookupController.signal);
-      if (!lookupResults.length) {
-        renderLookupStatus("No confident matches found. You can still enter the book manually below.", "empty");
-      } else {
-        renderLookupStatus(`${lookupResults.length} match${lookupResults.length === 1 ? "" : "es"} found — pick the edition/work that looks right.`, "success");
-      }
+      const result = manga ? { items: await lookupManga(query, controller.signal), failed: [] } : await searchBookCatalogs(query, controller.signal);
+      if (lookupController !== controller) return;
+      lookupResults = result.items;
+      const note = result.failed.length ? " Some catalogs are temporarily unavailable; try again for more results." : "";
+      renderLookupStatus(lookupResults.length
+        ? `${lookupResults.length} matches found — choose the edition/work that looks right.${note}`
+        : "No matches found. Try the title alone, author, original-language title or ISBN." + note, lookupResults.length ? "success" : "empty");
       renderLookupResults();
     } catch (error) {
-      if (error?.name === "AbortError") return;
-      console.warn("Reading catalog lookup failed", error);
-      renderLookupStatus(error?.message || "Book lookup is unavailable right now. Manual entry still works.", "error");
+      if (lookupController !== controller || controller.signal.aborted) return;
+      renderLookupStatus(error?.message || "Catalog search unavailable. Manual entry still works.", "error");
     } finally {
-      setLookupBusy(false);
-      lookupController = null;
+      if (lookupController === controller) cancelBookLookup();
     }
   }
 
-  async function lookupBooks(query, signal = undefined) {
-    const normalized = String(query || "").trim();
-    if (!normalized) return [];
-    const mediaKind = KINDS[els.kind?.value] ? els.kind.value : "book";
-    if (mediaKind !== "book" && mediaKind !== "fanfiction") return lookupManga(normalized, signal);
-    const cacheKey = normalizeLookupCacheKey(normalized);
+  async function lookupBooks(query, signal) {
+    if (!String(query || "").trim()) return [];
+    if (["manga", "manhwa", "webtoon"].includes(els.kind?.value)) return lookupManga(query, signal);
+    return (await searchBookCatalogs(query, signal)).items;
+  }
+
+  // Bounded requests; one catalog's outage must not suppress the other.
+  async function catalogJson(url, signal, timeout = 12000) {
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    if (signal?.aborted) abort();
+    signal?.addEventListener("abort", abort, { once: true });
+    const timer = setTimeout(abort, timeout);
+    try {
+      const response = await fetch(url, { signal: controller.signal, headers: { Accept: "application/json" } });
+      if (!response.ok) throw new Error("Catalog request failed (" + response.status + ")");
+      return await response.json();
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", abort);
+    }
+  }
+
+  async function searchBookCatalogs(query, signal, detail = null) {
+    query = String(query || "").trim();
+    if (!query) return { items: [], failed: [] };
+    const cacheKey = BOOK_SEARCH_CACHE_PREFIX + normalizeLookupCacheKey(detail ? JSON.stringify(detail) : query);
     const cached = readLookupCache(cacheKey);
-    if (cached) return cached;
+    if (cached?.length) return { items: cached, failed: [] };
+    const isbn = normalizeIsbn(query);
+    const ol = new URLSearchParams({ fields: "key,title,author_name,cover_i,first_publish_year,number_of_pages_median,isbn,publisher,language,edition_count,edition_key,series", limit: String(BOOK_SEARCH_LIMIT) });
+    if (isbn) ol.set("isbn", isbn);
+    else if (detail) { ol.set("title", detail.title); if (detail.author) ol.set("author", detail.author); }
+    else ol.set("q", query);
+    const quote = value => String(value || "").replace(/["\\]/g, " ");
+    const googleQuery = isbn ? "isbn:" + isbn : detail ? `intitle:"${quote(detail.title)}"${detail.author ? ` inauthor:"${quote(detail.author)}"` : ""}` : query;
+    const google = new URLSearchParams({ q: googleQuery, maxResults: String(BOOK_SEARCH_LIMIT), printType: "books" });
+    const results = await Promise.allSettled([
+      catalogJson("https://openlibrary.org/search.json?" + ol, signal).then(data => (Array.isArray(data.docs) ? data.docs : []).map(doc => mapLookupDoc(doc, isbn))),
+      catalogJson("https://www.googleapis.com/books/v1/volumes?" + google, signal).then(data => (Array.isArray(data.items) ? data.items : []).map(mapGoogleBook))
+    ]);
+    if (signal?.aborted) throw new Error("Search canceled.");
+    const failed = results.flatMap((result, index) => result.status === "rejected" ? [index ? "Google Books" : "Open Library"] : []);
+    if (failed.length === 2) throw new Error("Both book catalogs are unavailable right now. Try again shortly or paste a list.");
+    const items = mergeCatalogResults(results.flatMap(result => result.status === "fulfilled" ? result.value : []), query).slice(0, BOOK_SEARCH_LIMIT);
+    // Never cache partial failures or empty searches.
+    if (!failed.length && items.length) writeLookupCache(cacheKey, items);
+    return { items, failed };
+  }
 
-    const isbn = normalizeIsbn(normalized);
-    const params = new URLSearchParams();
-    if (isbn) params.set("isbn", isbn);
-    else params.set("q", normalized);
-    params.set("fields", "key,title,author_name,cover_i,first_publish_year,number_of_pages_median,isbn,publisher,language,edition_count,edition_key,series");
-    params.set("limit", String(LOOKUP_LIMIT));
+  function mapGoogleBook(item) {
+    const info = item?.volumeInfo || {};
+    const identifiers = Array.isArray(info.industryIdentifiers) ? info.industryIdentifiers : [];
+    const isbn = normalizeIsbn(identifiers.find(id => id.type === "ISBN_13")?.identifier || identifiers.find(id => id.type === "ISBN_10")?.identifier);
+    const title = String(info.title || "").trim();
+    const explicitSeries = parseSeriesMetadata(info.seriesInfo?.seriesName || "");
+    // A series title/ordinal is only used when explicitly supplied, not guessed from a subtitle.
+    return {
+      provider: "googlebooks", key: String(item?.id || ""), title,
+      author: Array.isArray(info.authors) ? info.authors.filter(Boolean).join(", ") : "",
+      totalPages: safePositive(info.pageCount), pageCountApprox: false,
+      series: explicitSeries.name, seriesNumber: explicitSeries.number,
+      isbn, publishYear: safePositive(String(info.publishedDate || "").match(/^\d{4}/)?.[0]),
+      publisher: String(info.publisher || ""), language: String(info.language || ""),
+      editionCount: 0, coverUrl: safeCoverUrl(info.imageLinks?.thumbnail || info.imageLinks?.smallThumbnail)
+    };
+  }
 
-    const response = await fetch(`https://openlibrary.org/search.json?${params.toString()}`, {
-      method: "GET",
-      headers: { Accept: "application/json" },
-      signal
-    });
-    if (response.status === 429) throw new Error("Open Library is rate-limiting searches for a moment. Try again in a few seconds.");
-    if (!response.ok) throw new Error(`Open Library search failed (${response.status}). Manual entry still works.`);
-    const data = await response.json();
-    const results = (Array.isArray(data?.docs) ? data.docs : [])
-      .map(doc => mapLookupDoc(doc, isbn))
-      .filter(item => item.title)
-      .slice(0, LOOKUP_LIMIT);
-    writeLookupCache(cacheKey, results);
-    return results;
+  function catalogNorm(value) {
+    return String(value || "").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/ß/g, "ss").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  }
+
+  function sameCatalogWork(a, b) {
+    const ai = normalizeIsbn(a.isbn), bi = normalizeIsbn(b.isbn);
+    if (ai && bi && ai === bi) return true;
+    const ap = a.provider || a.catalogProvider, bp = b.provider || b.catalogProvider;
+    const ak = a.key || a.catalogKey, bk = b.key || b.catalogKey;
+    if (ap && ap === bp && ak && ak === bk) return true;
+    const authorA = catalogNorm(a.author), authorB = catalogNorm(b.author);
+    return Boolean(authorA && authorB && authorA === authorB && catalogNorm(a.title) === catalogNorm(b.title));
+  }
+
+  function mergeCatalogResults(items, query) {
+    // Keep distinct editions when known page counts differ. Collapse exact matches,
+    // preferring exact edition pages over Open Library's work-level median.
+    const merged = [];
+    for (const candidate of items.filter(item => item.title)) {
+      const i = merged.findIndex(old => sameCatalogWork(old, candidate) &&
+        (old.isbn && old.isbn === candidate.isbn || !old.totalPages || !candidate.totalPages ||
+         old.totalPages === candidate.totalPages || old.pageCountApprox || candidate.pageCountApprox));
+      if (i < 0) { merged.push(candidate); continue; }
+      const old = merged[i];
+      const preferred = candidate.totalPages && (!old.totalPages || old.pageCountApprox && !candidate.pageCountApprox) ? candidate : old;
+      const other = preferred === old ? candidate : old;
+      merged[i] = { ...preferred, author: preferred.author || other.author, coverUrl: preferred.coverUrl || other.coverUrl,
+        series: preferred.series || other.series, seriesNumber: preferred.seriesNumber || (preferred.series && other.series && catalogNorm(preferred.series) !== catalogNorm(other.series) ? "" : other.seriesNumber) };
+    }
+    const normalized = catalogNorm(query), tokens = normalized.split(" ").filter(Boolean);
+    const score = item => {
+      const title = catalogNorm(item.title), author = catalogNorm(item.author), series = catalogNorm(item.series);
+      const full = title + " " + author + " " + series;
+      return (normalizeIsbn(query) && item.isbn === normalizeIsbn(query) ? 100 : 0) +
+        (title === normalized ? 50 : title.includes(normalized) ? 25 : 0) +
+        (author === normalized ? 25 : 0) + tokens.filter(token => full.includes(token)).length * 5 + (item.totalPages ? 2 : 0);
+    };
+    return merged.sort((a, b) => score(b) - score(a));
   }
 
   async function lookupManga(query, signal) {
@@ -881,7 +972,7 @@
 
   function mapLookupDoc(doc, searchedIsbn = "") {
     const isbnList = Array.isArray(doc?.isbn) ? doc.isbn.map(normalizeIsbn).filter(Boolean) : [];
-    const isbn = searchedIsbn && isbnList.includes(searchedIsbn) ? searchedIsbn : (isbnList[0] || searchedIsbn || "");
+    const isbn = searchedIsbn && isbnList.includes(searchedIsbn) ? searchedIsbn : "";
     const coverId = Number(doc?.cover_i || 0) || null;
     const coverUrl = coverId
       ? `https://covers.openlibrary.org/b/id/${coverId}-M.jpg`
@@ -914,7 +1005,7 @@
     if (!els.lookupResults) return;
     els.lookupResults.classList.toggle("hidden", lookupResultsCollapsed || !lookupResults.length);
     els.lookupResults.innerHTML = lookupResults.map((book, index) => {
-      const meta = [book.kind ? book.kind.toUpperCase() : book.publishYear, book.totalChapters ? `${book.totalChapters} chapters` : "", book.totalVolumes ? `${book.totalVolumes} volumes` : "", book.totalPages ? `~${formatNumber(book.totalPages)} pages` : "", book.editionCount ? `${book.editionCount} editions` : ""]
+      const meta = [book.kind ? book.kind.toUpperCase() : book.publishYear, book.totalChapters ? `${book.totalChapters} chapters` : "", book.totalVolumes ? `${book.totalVolumes} volumes` : "", book.totalPages ? `${book.pageCountApprox ? "~" : ""}${formatNumber(book.totalPages)} pages` : "Pages not listed", book.editionCount ? `${book.editionCount} editions` : "", book.series ? `${book.series}${book.seriesNumber ? " #" + book.seriesNumber : ""}` : "", catalogLabel(book.provider)]
         .filter(Boolean).join(" · ");
       const cover = safeCoverUrl(book.coverUrl);
       return `<article class="library-lookup-result-v161">
@@ -950,12 +1041,12 @@
     }
     if (els.title) els.title.value = book.title || els.title.value;
     if (els.author) els.author.value = book.author || els.author.value;
-    if (els.totalPages && book.totalPages) els.totalPages.value = String(book.totalPages);
+    if (els.totalPages && book.totalPages) { els.totalPages.value = String(book.totalPages); if (els.advanced) els.advanced.open = true; }
     if (book.series) {
       const existingSeries = findSeriesByName(book.series);
       const canonicalName = existingSeries?.name || book.series;
       if (els.series) els.series.value = canonicalName;
-      if (els.seriesNumber && !els.seriesNumber.value) els.seriesNumber.value = book.seriesNumber || suggestedNextSeriesNumber(canonicalName);
+      if (els.seriesNumber && !els.seriesNumber.value) els.seriesNumber.value = book.seriesNumber || "";
       if (els.seriesTotal && !els.seriesTotal.value && existingSeries?.total) els.seriesTotal.value = String(existingSeries.total);
       if (els.advanced) els.advanced.open = true;
     }
@@ -1093,7 +1184,7 @@
       .filter(Boolean).join(" · ");
     const cover = safeCoverUrl(selectedLookup.coverUrl);
     els.lookupSelection.innerHTML = `${cover ? `<img src="${escAttr(cover)}" alt="" />` : `<span class="library-lookup-selected-mark-v161">✓</span>`}
-      <div><small>CATALOG MATCH SELECTED</small><strong>${esc(selectedLookup.title || "Reading item")}</strong><span>${esc(meta || (selectedLookup.provider === "jikan" ? "Manga catalog" : "Open Library"))}</span></div>
+      <div><small>CATALOG MATCH SELECTED</small><strong>${esc(selectedLookup.title || "Reading item")}</strong><span>${esc(meta || (catalogLabel(selectedLookup.provider)))}</span></div>
       <div class="library-lookup-selection-actions-v303a">${lookupResults.length > 1 ? `<button class="text-button" type="button" data-book-lookup-change>Change match</button>` : ""}<button class="text-button" type="button" data-book-lookup-clear>Remove match</button></div>`;
     els.lookupSelection.classList.remove("hidden");
   }
@@ -1158,8 +1249,10 @@
   }
 
   function normalizeIsbn(value) {
-    const clean = String(value || "").toUpperCase().replace(/[^0-9X]/g, "");
-    return clean.length === 10 || clean.length === 13 ? clean : "";
+    const raw = String(value || "").trim().replace(/^ISBN(?:-1[03])?:?\s*/i, "");
+    if (!/^[0-9Xx\s-]+$/.test(raw)) return "";
+    const clean = raw.toUpperCase().replace(/[\s-]/g, "");
+    return /^(?:\d{9}[\dX]|\d{13})$/.test(clean) ? clean : "";
   }
 
   function normalizeLookupCacheKey(value) {
@@ -1191,12 +1284,13 @@
   }
 
   function safeCoverUrl(value) {
-    const url = String(value || "").trim();
-    return /^https:\/\/(?:covers\.openlibrary\.org|cdn\.myanimelist\.net)\//i.test(url) ? url : "";
+    const url = String(value || "").trim().replace(/^http:\/\/(books\.google(?:usercontent)?\.com)\//i, "https://$1/");
+    return /^https:\/\/(?:covers\.openlibrary\.org|cdn\.myanimelist\.net|books\.google\.com|books\.googleusercontent\.com)\//i.test(url) ? url : "";
   }
 
   function openBookDialog(id = "") {
     if (!els.dialog || !els.form) return;
+    cancelBookLookup();
     const book = id ? findBook(id) : null;
     els.form.reset();
     if (els.editId) els.editId.value = book?.id || "";
@@ -1244,6 +1338,7 @@
   }
 
   function closeBookDialog() {
+    cancelBookLookup();
     els.dialog?.close();
   }
 
@@ -1395,10 +1490,10 @@
     const kind = KINDS[els.kind?.value] ? els.kind.value : "book";
     if (els.lookupPanel) els.lookupPanel.dataset.catalog = ["manga", "manhwa", "webtoon"].includes(kind) ? "manga" : "book";
     if (els.lookupHeading) els.lookupHeading.textContent = kind === "book" ? "Find it instead of typing it." : "Find a manga, manhwa or webtoon.";
-    if (els.lookupProvider) els.lookupProvider.textContent = kind === "book" ? "Open Library" : "Jikan · MyAnimeList";
+    if (els.lookupProvider) els.lookupProvider.textContent = kind === "book" ? "Open Library · Google Books" : "Jikan · MyAnimeList";
     if (els.lookupQuery) els.lookupQuery.placeholder = kind === "book" ? "Title, author or ISBN" : "Manga / manhwa / webtoon title";
     if (els.lookupSearch) els.lookupSearch.textContent = kind === "book" ? "Find book" : "Find manga";
-    if (els.lookupFootnote) els.lookupFootnote.textContent = kind === "book" ? "Book lookup by Open Library. Details are editable." : "Manga metadata by the unofficial Jikan / MyAnimeList API. Chapter and volume totals may be unavailable.";
+    if (els.lookupFootnote) els.lookupFootnote.textContent = kind === "book" ? "Open Library and Google Books. Page counts depend on the edition; all details stay editable." : "Manga metadata by the unofficial Jikan / MyAnimeList API. Chapter and volume totals may be unavailable.";
     const serial = kind !== "book";
     const unit = kind === "fanfiction" ? "chapters" : els.progressUnit?.value || "chapters";
     els.kindDetails?.classList.toggle("hidden", !serial);
@@ -1494,18 +1589,302 @@
     return { title, author, chapters, url };
   }
 
+  function catalogLabel(provider) {
+    return ({ openlibrary: "Open Library", googlebooks: "Google Books", wikidata: "Wikidata", jikan: "Manga catalog" })[provider] || "Catalog";
+  }
+
+  function bindCatalogImport() {
+    byId("bookCatalogTab")?.addEventListener("click", () => setBulkMode("catalog"));
+    byId("bookPasteTab")?.addEventListener("click", () => setBulkMode("paste"));
+    byId("bookCatalogFind")?.addEventListener("click", () => runBulkSearch(false));
+    byId("bookSeriesFind")?.addEventListener("click", () => runBulkSearch(true));
+    byId("bookCatalogQuery")?.addEventListener("keydown", event => {
+      if (event.key === "Enter") { event.preventDefault(); runBulkSearch(false); }
+    });
+    byId("bookCatalogSeries")?.addEventListener("input", renderBulkPreview);
+    byId("bookCatalogSeriesMatches")?.addEventListener("click", event => {
+      const match = event.target.closest("[data-series-match]");
+      if (match) loadSeriesMembers(Number(match.dataset.seriesMatch));
+    });
+    byId("bookCatalogRows")?.addEventListener("input", event => {
+      const input = event.target.closest("[data-catalog-field]");
+      if (!input) return;
+      const row = bulkRows[Number(input.dataset.row)];
+      if (!row) return;
+      const field = input.dataset.catalogField;
+      if (field === "selected") row.selected = input.checked;
+      else if (field === "totalPages") { row.totalPages = safePositive(input.value); row.pageCountApprox = false; }
+      else if (["title", "author", "seriesNumber"].includes(field)) row[field] = input.value;
+      renderBulkPreview();
+    });
+    byId("bookCatalogRows")?.addEventListener("keydown", event => {
+      if (event.key === "Enter" && event.target.tagName === "INPUT") event.preventDefault();
+    });
+    byId("bookCatalogSelectAll")?.addEventListener("click", () => {
+      bulkRows.forEach(row => { if (!alreadyInLibrary(row)) row.selected = true; });
+      renderBulkRows();
+    });
+    byId("bookCatalogClear")?.addEventListener("click", () => {
+      bulkRows.forEach(row => { row.selected = false; });
+      renderBulkRows();
+    });
+    byId("bookCatalogEnrich")?.addEventListener("click", enrichSelectedBooks);
+    els.bulkDialog?.addEventListener("close", () => { if (!els.bulkDialog.open) cancelBulkSearch(); });
+  }
+
+  function setBulkMode(mode) {
+    cancelBulkSearch();
+    bulkMode = mode;
+    byId("bookCatalogPane")?.classList.toggle("hidden", mode !== "catalog");
+    byId("bookPastePane")?.classList.toggle("hidden", mode !== "paste");
+    byId("bookCatalogTab")?.setAttribute("aria-pressed", String(mode === "catalog"));
+    byId("bookPasteTab")?.setAttribute("aria-pressed", String(mode === "paste"));
+    renderBulkPreview();
+  }
+
+  function setBulkMessage(message) {
+    const status = byId("bookCatalogStatus");
+    if (status) status.textContent = message;
+  }
+
+  function setBulkBusy(busy) {
+    for (const id of ["bookCatalogFind", "bookSeriesFind", "bookCatalogEnrich", "bookCatalogSelectAll", "bookCatalogClear"]) {
+      const button = byId(id); if (button) button.disabled = busy;
+    }
+    byId("bookCatalogRows")?.querySelectorAll("input").forEach(input => { input.disabled = busy || input.dataset.existing === "true"; });
+    byId("bookCatalogSeriesMatches")?.querySelectorAll("button").forEach(button => { button.disabled = busy; });
+    renderBulkPreview();
+  }
+
+  function cancelBulkSearch() {
+    bulkController?.abort();
+    bulkController = null;
+    setBulkBusy(false);
+  }
+
+  function startBulkSearch() {
+    cancelBulkSearch();
+    const controller = new AbortController();
+    bulkController = controller;
+    setBulkBusy(true);
+    return controller;
+  }
+
+  function finishBulkSearch(controller) {
+    if (bulkController === controller) cancelBulkSearch();
+  }
+
+  function alreadyInLibrary(row) {
+    return (app.getState().bookLibrary?.items || []).some(book => (book.kind || "book") === "book" &&
+      (sameCatalogWork(row, book) || duplicateKey(row.title, row.author) === duplicateKey(book.title, book.author)));
+  }
+
+  function selectedBulkEntries() {
+    const shared = String(byId("bookCatalogSeries")?.value || "").trim();
+    return bulkRows.filter(row => row.selected && String(row.title || "").trim()).map(row => ({
+      ...row, title: String(row.title).trim(), author: String(row.author || "").trim(),
+      series: shared || row.series || "", seriesNumber: String(row.seriesNumber || "").trim()
+    }));
+  }
+
+  function addBulkCandidates(items, selectMembers = false) {
+    // Preserve selected rows across repeated searches. New results never replace edits.
+    if (!selectMembers) bulkRows = bulkRows.filter(row => row.selected);
+    for (const candidate of items) {
+      if (!candidate.title) continue;
+      const former = bulkRows.find(row => (sameCatalogWork(row, candidate) || duplicateKey(row.title, row.author) === duplicateKey(candidate.title, candidate.author))
+        && (selectMembers || !row.totalPages || !candidate.totalPages || row.totalPages === candidate.totalPages));
+      if (former) {
+        if (selectMembers) {
+          former.series ||= candidate.series;
+          former.seriesNumber ||= candidate.seriesNumber;
+          former.author ||= candidate.author;
+          former.selected = !alreadyInLibrary(former);
+        }
+        continue;
+      }
+      bulkRows.push({ ...candidate, selected: selectMembers && !alreadyInLibrary(candidate) });
+    }
+    if (selectMembers) bulkRows.sort((a, b) => Number(b.selected) - Number(a.selected) || (Number(a.seriesNumber) || Infinity) - (Number(b.seriesNumber) || Infinity));
+    renderBulkRows();
+  }
+
+  function renderBulkRows() {
+    const host = byId("bookCatalogRows");
+    if (!host) return;
+    host.innerHTML = bulkRows.map((row, i) => {
+      const existing = alreadyInLibrary(row);
+      const cover = safeCoverUrl(row.coverUrl);
+      const field = (name, label, value, type = "text") =>
+        `<label>${label}<input type="${type}" ${type === "number" ? 'min="1" step="1"' : ""} data-row="${i}" data-catalog-field="${name}" value="${escAttr(value ?? "")}" ${existing ? 'data-existing="true" disabled' : ""}></label>`;
+      return `<article class="book-catalog-row">
+        <label class="book-catalog-check"><input type="checkbox" data-row="${i}" data-catalog-field="selected" ${row.selected && !existing ? "checked" : ""} ${existing ? 'data-existing="true" disabled' : ""}><span>${existing ? "Already in library" : "Import"}</span></label>
+        <div class="book-catalog-cover">${cover ? `<img src="${escAttr(cover)}" alt="" loading="lazy">` : "📖"}</div>
+        <div class="book-catalog-fields">
+          ${field("title", "Title", row.title)}
+          ${field("author", "Author", row.author)}
+          <div class="book-catalog-detail-fields">${field("totalPages", row.pageCountApprox ? "Pages (approx.)" : "Pages", row.totalPages, "number")}${field("seriesNumber", "Volume / book no.", row.seriesNumber)}</div>
+          <small>${esc([catalogLabel(row.provider), row.language, row.series ? "Series: " + row.series : "", row.isbn ? "ISBN " + row.isbn : ""].filter(Boolean).join(" · "))}</small>
+        </div>
+      </article>`;
+    }).join("");
+    setBulkBusy(Boolean(bulkController));
+  }
+
+  async function findSeriesEntities(query, signal) {
+    const requests = ["en", "de"].map(language => {
+      const params = new URLSearchParams({ action: "wbsearchentities", search: query, language, uselang: language, type: "item", limit: "8", format: "json", origin: "*" });
+      return catalogJson("https://www.wikidata.org/w/api.php?" + params, signal);
+    });
+    const results = await Promise.allSettled(requests);
+    if (results.every(r => r.status === "rejected")) throw new Error("Series index unavailable");
+    const seen = new Set();
+    return results.flatMap(r => r.status === "fulfilled" && Array.isArray(r.value.search) ? r.value.search : [])
+      .filter(item => /^Q\d+$/.test(item.id) && item.label && !seen.has(item.id) && seen.add(item.id))
+      .map(item => ({ id: item.id, name: String(item.label), description: String(item.description || "") }))
+      .sort((a, b) => Number(/series|trilogy|reihe|romanzyklus|trilogie/i.test(b.description)) - Number(/series|trilogy|reihe|romanzyklus|trilogie/i.test(a.description))).slice(0, 10);
+  }
+
+  function renderSeriesMatches() {
+    const host = byId("bookCatalogSeriesMatches");
+    if (!host) return;
+    host.innerHTML = bulkSeriesMatches.length ? '<p class="muted">Choose the series entry that matches your books:</p>' + bulkSeriesMatches.map((item, i) =>
+      `<button type="button" class="secondary-button book-catalog-series-match" data-series-match="${i}"><strong>${esc(item.name)}</strong><small>${esc(item.description || "Wikidata entry")}</small></button>`).join("") : "";
+  }
+
+  async function runBulkSearch(seriesSearch) {
+    const query = String(byId("bookCatalogQuery")?.value || "").trim();
+    if (query.length < 2) { setBulkMessage("Enter a title, author, ISBN or series name first."); return; }
+    const controller = startBulkSearch();
+    bulkSeriesMatches = []; renderSeriesMatches();
+    setBulkMessage(seriesSearch ? "Looking for series and possible volumes…" : "Searching both book catalogs…");
+    try {
+      const [catalog, series] = await Promise.allSettled([
+        searchBookCatalogs(query, controller.signal),
+        seriesSearch ? findSeriesEntities(query, controller.signal) : Promise.resolve([])
+      ]);
+      if (bulkController !== controller) return;
+      bulkSeriesMatches = series.status === "fulfilled" ? series.value : [];
+      renderSeriesMatches();
+      const items = catalog.status === "fulfilled" ? catalog.value.items : [];
+      addBulkCandidates(items);
+      const note = catalog.status === "rejected" || catalog.value?.failed?.length || series.status === "rejected" ? " Some sources are unavailable; you can retry." : "";
+      if (seriesSearch) {
+        if (!byId("bookCatalogSeries").value) byId("bookCatalogSeries").value = query;
+        setBulkMessage((bulkSeriesMatches.length ? "Choose a series above to load its linked volumes. " : "No linked series found. ") +
+          `${items.length} catalog candidates below — check only the books that belong.` + note);
+      } else setBulkMessage(`${items.length} matches. Select books to keep them in your batch while you search for more.` + note);
+      renderBulkPreview();
+    } finally { finishBulkSearch(controller); }
+  }
+
+  async function fetchSeriesMembers(series, signal) {
+    if (!/^Q\d+$/.test(series.id)) return [];
+    // P179 = part of the series, P1545 = series ordinal. A catalog's linked
+    // members may be incomplete; never infer series length or ordinals.
+    const query = `SELECT ?work ?workLabel ?ordinal ?authorLabel ?pages WHERE {
+      ?work p:P179 ?membership . ?membership ps:P179 wd:${series.id} .
+      OPTIONAL { ?membership pq:P1545 ?ordinal . }
+      OPTIONAL { ?work wdt:P50 ?author . }
+      OPTIONAL { ?work wdt:P1104 ?pages . }
+      SERVICE wikibase:label { bd:serviceParam wikibase:language "en,de". }
+    } LIMIT 250`;
+    const params = new URLSearchParams({ query, format: "json" });
+    const data = await catalogJson("https://query.wikidata.org/sparql?" + params, signal, 22000);
+    return mapSeriesMembers(data?.results?.bindings, series);
+  }
+
+  function mapSeriesMembers(bindings, series) {
+    const map = new Map();
+    for (const row of Array.isArray(bindings) ? bindings : []) {
+      const id = String(row.work?.value || "").match(/\/Q\d+$/)?.[0]?.slice(1);
+      const title = String(row.workLabel?.value || "").trim();
+      if (!id || !title || /^Q\d+$/.test(title)) continue;
+      const item = map.get(id) || { provider: "wikidata", key: id, title, author: "", totalPages: null, pageCountApprox: false, series: series.name, seriesNumber: String(row.ordinal?.value || ""), authors: new Set(), pages: new Set() };
+      const author = String(row.authorLabel?.value || "").trim();
+      if (author && !/^Q\d+$/.test(author)) item.authors.add(author);
+      if (safePositive(row.pages?.value)) item.pages.add(Number(row.pages.value));
+      map.set(id, item);
+    }
+    return [...map.values()].map(({ authors, pages, ...item }) => ({ ...item, author: [...authors].join(", "), totalPages: pages.size === 1 ? [...pages][0] : null, pageCountApprox: pages.size === 1 }))
+      .sort((a, b) => (Number(a.seriesNumber) || Infinity) - (Number(b.seriesNumber) || Infinity) || a.title.localeCompare(b.title));
+  }
+
+  async function loadSeriesMembers(index) {
+    const series = bulkSeriesMatches[index];
+    if (!series) return;
+    const controller = startBulkSearch();
+    setBulkMessage("Loading linked series volumes…");
+    try {
+      const items = await fetchSeriesMembers(series, controller.signal);
+      if (bulkController !== controller) return;
+      byId("bookCatalogSeries").value = series.name;
+      if (items.length) {
+        addBulkCandidates(items, true);
+        setBulkMessage(`${items.length} linked volumes selected, except books already in your library. Check the list; it may be incomplete. Find missing pages before importing if needed.`);
+      } else {
+        setBulkMessage("No linked volumes available for this entry. Search by series name or author and select the catalog candidates manually.");
+      }
+    } catch (error) {
+      if (bulkController === controller) setBulkMessage("Series index temporarily unavailable. The book catalog candidates remain available below.");
+    } finally { finishBulkSearch(controller); }
+  }
+
+  function exactPageMatch(row, results) {
+    const title = catalogNorm(row.title), author = catalogNorm(row.author);
+    const matches = results.filter(candidate => candidate.totalPages && (
+      (row.isbn && candidate.isbn === row.isbn) || (author && catalogNorm(candidate.title) === title && catalogNorm(candidate.author) === author)));
+    return matches.find(item => !item.pageCountApprox) || matches[0] || null;
+  }
+
+  async function enrichSelectedBooks() {
+    const pending = bulkRows.filter(row => row.selected && !row.totalPages && row.title && row.author && !alreadyInLibrary(row)).slice(0, 12);
+    if (!pending.length) { setBulkMessage("Select books with missing pages and a known author first."); return; }
+    const controller = startBulkSearch();
+    let updated = 0;
+    try {
+      for (let i = 0; i < pending.length; i++) {
+        if (bulkController !== controller) return;
+        const row = pending[i];
+        setBulkMessage(`Checking pages for ${i + 1} of ${pending.length}…`);
+        try {
+          const result = await searchBookCatalogs(row.isbn || row.title, controller.signal, row);
+          if (bulkController !== controller) return;
+          const match = exactPageMatch(row, result.items);
+          if (match) {
+            row.totalPages = match.totalPages;
+            // A work without an ISBN may have multiple editions: flag this estimate.
+            row.pageCountApprox = !row.isbn || match.pageCountApprox;
+            row.coverUrl ||= match.coverUrl; updated++;
+          }
+        } catch { /* Leave unknown values empty. */ }
+        if (i < pending.length - 1) await new Promise(resolve => setTimeout(resolve, 1100));
+      }
+      if (bulkController === controller) {
+        renderBulkRows();
+        setBulkMessage(`Found page counts for ${updated} of ${pending.length} books. Edition counts may differ; unknown values stay blank. You can run this again for remaining selections.`);
+      }
+    } finally { finishBulkSearch(controller); }
+  }
+
   function openBulkDialog() {
     if (!els.bulkDialog || !els.bulkForm) return;
     els.bulkForm.reset();
     if (els.bulkStatus) els.bulkStatus.value = "want";
     if (els.bulkRole) els.bulkRole.value = "fun";
     if (els.bulkSource) els.bulkSource.value = "physical";
+    cancelBulkSearch();
+    bulkRows = []; bulkSeriesMatches = []; renderSeriesMatches();
+    setBulkMode("catalog");
+    setBulkMessage("");
+    renderBulkRows();
     renderBulkPreview();
     els.bulkDialog.showModal();
-    window.setTimeout(() => els.bulkText?.focus(), 20);
+    window.setTimeout(() => byId("bookCatalogQuery")?.focus(), 20);
   }
 
   function closeBulkDialog() {
+    cancelBulkSearch();
     els.bulkDialog?.close();
   }
 
@@ -1519,10 +1898,18 @@
 
   function renderBulkPreview() {
     if (!els.bulkPreview) return;
-    const entries = parseBulkLines();
+    const entries = bulkMode === "catalog" ? selectedBulkEntries() : parseBulkLines();
     const status = STATUSES[els.bulkStatus?.value] || STATUSES.want;
     const role = ROLES[els.bulkRole?.value] || ROLES.fun;
     const source = SOURCES[els.bulkSource?.value] || SOURCES.physical;
+    if (bulkMode === "catalog") {
+      els.bulkPreview.innerHTML = `<strong>${entries.length} selected</strong><span>${status.icon} ${status.label} · ${role.icon} ${role.label} · ${source.icon} ${source.label}</span>`;
+      byId("bookBulkSubmit").textContent = "Import selected books";
+      byId("bookBulkSubmit").disabled = !entries.length || Boolean(bulkController);
+      return;
+    }
+    byId("bookBulkSubmit").textContent = "Add all books";
+    byId("bookBulkSubmit").disabled = !entries.length;
     els.bulkPreview.innerHTML = entries.length
       ? `<strong>${entries.length} book${entries.length === 1 ? "" : "s"} ready</strong><span>${status.icon} ${status.label} · ${role.icon} ${role.label} · ${source.icon} ${source.label}</span><small>Tip: “Title — Author”, “Title | Author”, or pasted tab-separated title/author all work.</small>`
       : `<strong>Paste one title per line.</strong><span>You can categorize the whole batch once instead of filling out a database row by row.</span>`;
@@ -1530,13 +1917,13 @@
 
   function saveBulkBooks(event) {
     event.preventDefault();
-    const entries = parseBulkLines();
-    if (!entries.length) return;
+    const entries = bulkMode === "catalog" ? selectedBulkEntries() : parseBulkLines();
+    if (!entries.length || bulkController) return;
     const library = model();
     const status = STATUSES[els.bulkStatus?.value] ? els.bulkStatus.value : "want";
     const role = ROLES[els.bulkRole?.value] ? els.bulkRole.value : "fun";
     const source = SOURCES[els.bulkSource?.value] ? els.bulkSource.value : "physical";
-    const existingKeys = new Set(library.items.map(book => duplicateKey(book.title, book.author)));
+
     const now = Date.now();
     let added = 0;
     let skipped = 0;
@@ -1544,13 +1931,12 @@
 
     entries.forEach((entry, index) => {
       const key = duplicateKey(entry.title, entry.author);
-      if (existingKeys.has(key)) { skipped += 1; return; }
-      existingKeys.add(key);
+      if (library.items.some(book => (book.kind || "book") === "book" && (sameCatalogWork(book, entry) || duplicateKey(book.title, book.author) === key))) { skipped += 1; return; }
       const book = {
-        id: makeId("book"), title: entry.title, author: entry.author, status, role, source,
-        totalPages: null, currentPage: 0, series: "", seriesNumber: "", seriesTotal: null, continueSeries: false,
-        preferredGoal: "auto", notes: "", coverUrl: "", isbn: "", publishYear: null, publisher: "", language: "",
-        catalogProvider: "", catalogKey: "", catalogUpdatedAt: null, catalogPageCountApprox: false,
+        id: makeId("book"), kind: "book", title: entry.title, author: entry.author, status, role, source,
+        totalPages: safePositive(entry.totalPages), currentPage: status === "finished" ? safePositive(entry.totalPages) || 0 : 0, series: entry.series || "", seriesNumber: entry.seriesNumber || "", seriesTotal: null, continueSeries: false,
+        preferredGoal: "auto", notes: "", coverUrl: safeCoverUrl(entry.coverUrl), isbn: entry.isbn || "", publishYear: safePositive(entry.publishYear), publisher: entry.publisher || "", language: entry.language || "",
+        catalogProvider: entry.provider || "", catalogKey: entry.key || "", catalogUpdatedAt: entry.provider ? now : null, catalogPageCountApprox: Boolean(entry.pageCountApprox),
         createdAt: now + index, updatedAt: now + index,
         startedAt: status === "reading" ? now : null, finishedAt: status === "finished" ? now : null, lastReadAt: null
       };
@@ -1562,8 +1948,14 @@
     const stewardshipReward = window.LifeRPGStewardship?.rewardMany?.(addedBooks
       .map(book => ({ type: "book", id: book.id, label: book.title, fields: [book.title, book.author] })));
 
+    const saved = persist("book-library-bulk-add");
+    if (saved === false) {
+      setBulkMessage("Local save failed. Entries are in memory; use the app’s save recovery/export before closing. Do not import them again.");
+      showToast("Save needs attention", "Use the app’s save recovery/export before closing.");
+      renderBulkRows();
+      return;
+    }
     closeBulkDialog();
-    persist("book-library-bulk-add");
     if (Number(stewardshipReward?.xp || 0) > 0 || Number(stewardshipReward?.storyEnergy || 0) > 0) app.renderAll?.();
     const baseDetail = skipped ? `${skipped} duplicate${skipped === 1 ? "" : "s"} skipped.` : "Categorized in one pass.";
     const upkeepText = window.LifeRPGStewardship?.statusText?.(stewardshipReward) || "";
