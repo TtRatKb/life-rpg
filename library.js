@@ -572,7 +572,9 @@
     if (selectedRole !== "all") items = items.filter(book => book.role === selectedRole);
     if (selectedKind !== "all") items = items.filter(book => (book.kind || "book") === selectedKind);
     if (query) {
-      items = items.filter(book => [book.title, book.author, book.series, book.fandom, KINDS[book.kind || "book"]?.label, ROLES[book.role]?.label, SOURCES[book.source]?.label]
+      const journalRows=app.getState().bookJournalV1?.entries;
+      const journalById = new Map((Array.isArray(journalRows)?journalRows:[]).filter(record=>record?.bookId!=null).map(record=>[String(record.bookId),record]));
+      items = items.filter(book => [book.title, book.author, book.series, book.fandom, KINDS[book.kind || "book"]?.label, ROLES[book.role]?.label, SOURCES[book.source]?.label, ...(window.LifeRPGBookJournal?.allTags?.(journalById.get(String(book.id))) || [])]
         .some(value => String(value || "").toLowerCase().includes(query)));
     }
 

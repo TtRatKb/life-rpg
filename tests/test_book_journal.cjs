@@ -64,9 +64,22 @@ assert.ok(!t.cover({coverUrl:"javascript:alert(1)"}).includes("javascript:"));
 assert.ok(t.cover({coverUrl:"https://example.test/a.jpg"}).includes("https://example.test/a.jpg"));
 const normal=t.normalized({...r,decorations:[{id:"d",key:"clip"}]},b.id,b);
 assert.equal(normal.decorations[0].id,"d");assert.equal(normal.bookId,b.id);
+const original=JSON.stringify(normal);
+const payload=JSON.stringify({schema:"life-rpg-book-notes-v1",bookId:b.id,ratings:{overall:1,plot:4},feels:{spice:0},tagGroups:{character:["Golden Retriever","golden retriever"],relationship:["He Falls First"]},tags:["fantasy"],prompts:{review:"An additional personal thought"},notes:[{text:"My original diary note",position:"Page 12"}],quotes:[{text:"Synthetic quote"}],receipts:{evil:{eventId:"fake"}}});
+const imported=api.prepareImport(payload,normal,b);
+assert.equal(JSON.stringify(normal),original,"preview is read-only");
+assert.equal(imported.next.ratings.overall,4.5);
+assert.equal(imported.next.feels.spice,0);
+assert.ok(imported.skipped.some(x=>x.includes("overall")));
+assert.equal(imported.next.notes.length,1);
+assert.deepEqual(JSON.parse(JSON.stringify(api.allTags(imported.next))),["Fantasy","Found Family","Golden Retriever","He Falls First"]);
+assert.equal(imported.next.receipts.evil,undefined);
+assert.equal(api.prepareImport(payload,imported.next,b).changes.length,0,"repeat import is idempotent");
+assert.throws(()=>api.prepareImport(payload.replace('"b-1"','"other"'),normal,b),/another book/);
+assert.throws(()=>api.prepareImport("not json",normal,b),/Invalid JSON/);
 const html=read("index.html"),sw=read("service-worker.js");
-for(const asset of ["book-journal.js?v=2","book-journal.css?v=1","skills.js?v=0.31.4-book-journal1","library.js?v=0.31.4-readingmap1","cloud-save.js?v=0.31.4-book-journal1","activity-log.js?v=0.31.4-book-journal1"]) {assert.ok(html.includes(asset),asset);assert.ok(sw.includes(asset),asset);}
-assert.ok(html.indexOf("book-journal.js?v=2")<html.indexOf("skills.js?v="));
+for(const asset of ["book-journal.js?v=3","book-journal.css?v=1","skills.js?v=0.31.4-book-journal1","library.js?v=0.31.4-booknotes1","cloud-save.js?v=0.31.4-book-journal1","activity-log.js?v=0.31.4-book-journal1"]) {assert.ok(html.includes(asset),asset);assert.ok(sw.includes(asset),asset);}
+assert.ok(html.indexOf("book-journal.js?v=3")<html.indexOf("skills.js?v="));
 assert.ok(read("skills.js").includes("bookJournalRewardIds.has(reward.id)"));
 assert.ok(read("bullet-journal-collections.js").includes("data-open-book-journal"));
 console.log("Book Journal: 12 milestones, 75 XP/coins, 31 distinct Skill XP, receipt recovery, no repeat awards, no quote rewards, Wrapped and PWA wiring passed.");
