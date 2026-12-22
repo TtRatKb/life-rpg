@@ -168,6 +168,36 @@ class BookJournalBrowserTests(unittest.TestCase):
         p.locator("#librarySearch").fill("black cat")
         self.assertEqual(0,p.locator('[data-library-detail="m"]').count())
 
+    def test_character_collection_import_and_reload(self):
+        p=self.page
+        p.locator("[data-bj-tab=characters]").click()
+        p.locator("[data-bj-character-prompt]").click()
+        prompt=p.locator("[data-bj-copy-source]").input_value()
+        self.assertIn("life-rpg-book-characters-v1",prompt)
+        self.assertIn('"bookId": "m"',prompt)
+        payload={"schema":"life-rpg-book-characters-v1","bookId":"m","characters":[
+            {"name":"Mira","whyILoveThem":"Her wicked sense of humour.","tags":["Witty"],"favorite":True}
+        ]}
+        p.locator("[data-bj-import-text]").fill(json.dumps(payload))
+        p.locator("[data-bj-preview]").click()
+        self.assertIn("Her wicked sense of humour",p.locator("[data-bj-content]").inner_text())
+        self.assertFalse(p.evaluate("Boolean(LifeRPGApp.getState().bookJournalV1?.entries?.length)"))
+        p.locator("[data-bj-apply]").click()
+        p.locator("[data-bj-tab=characters]").click()
+        p.locator('[data-bj-character="0:rating"]').select_option("5")
+        p.locator("[data-bj-save]").click()
+        self.assertEqual(0,self.count())
+        p.reload(wait_until="domcontentloaded")
+        p.wait_for_function("window.LifeRPGBookJournal")
+        p.evaluate("LifeRPGBookJournal.open()")
+        p.locator("[data-bj-mode=characters]").click()
+        p.locator("[data-bj-character-search]").fill("other")
+        self.assertIn("No matching characters",p.locator("[data-bj-character-cards]").inner_text())
+        p.locator("[data-bj-character-search]").fill("Witty")
+        self.assertIn("Mira",p.locator("[data-bj-character-cards]").inner_text())
+        p.locator("[data-bj-open-characters=m]").click()
+        self.assertEqual("5",p.locator('[data-bj-character="0:rating"]').input_value())
+
     def test_failed_save_retry_and_state_replacement_no_double(self):
         p=self.page
         p.locator("[data-bj-rating=overall]").select_option("3")
