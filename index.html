@@ -47,7 +47,7 @@
   <link rel="stylesheet" href="bullet-journal-monthly.css?v=0.31.4-monthly-preview1" />
   <link rel="stylesheet" href="bullet-journal-collections.css?v=0.31.4-collection-shelves2" />
   <link rel="stylesheet" href="book-journal.css?v=1" />
-  <link rel="stylesheet" href="book-catalog.css?v=3" />
+  <link rel="stylesheet" href="book-catalog.css?v=4" />
   <link rel="stylesheet" href="bullet-journal-habit-tracker.css?v=0.31.4-journalux2b" />
   <link rel="stylesheet" href="bullet-journal-daily-tracker.css?v=0.31.4-atelier-preview1" />
   <link rel="stylesheet" href="bullet-journal-atelier.css?v=0.31.4-atelier-direct-handles1" />
@@ -502,9 +502,11 @@
         </section>
 
         <section class="library-summary-grid-v16" aria-label="Library summary">
+          <button type="button" class="library-summary-card-v16" data-library-status="all" aria-pressed="false"><span>📚</span><div><small>ALL READS</small><strong id="librarySummaryAll">0</strong></div></button>
           <button type="button" class="library-summary-card-v16" data-library-status="reading" aria-pressed="false"><span>📖</span><div><small>READING NOW</small><strong id="librarySummaryReading">0</strong></div></button>
           <button type="button" class="library-summary-card-v16" data-library-status="want" aria-pressed="false"><span>✦</span><div><small>WANT TO READ</small><strong id="librarySummaryWant">0</strong></div></button>
           <button type="button" class="library-summary-card-v16" data-library-status="finished" aria-pressed="false"><span>✓</span><div><small>FINISHED</small><strong id="librarySummaryFinished">0</strong></div></button>
+          <button type="button" class="library-summary-card-v16" data-library-status="dnf" aria-pressed="false"><span>×</span><div><small>DNF</small><strong id="librarySummaryDnf">0</strong></div></button>
         </section>
 
         <section class="library-shell-v16">
@@ -531,13 +533,16 @@
                 <option value="smart">Smart shelf</option>
                 <option value="updated">Recently updated</option>
                 <option value="title">Title A–Z</option>
+                <option value="title-desc">Title Z–A</option>
+                <option value="author">Author A–Z</option>
                 <option value="progress">Progress</option>
-                <option value="series">Series</option>
+                <option value="series">Series &amp; volume</option>
               </select>
               <div id="libraryViewToggle" class="collection-view-toggle-v291" aria-label="Library view">
                 <button class="active" type="button" data-library-view="grid" aria-pressed="true" title="Compact cover gallery">▦ Gallery</button>
                 <button type="button" data-library-view="list" aria-pressed="false" title="Detailed list">☷ List</button>
                 <button type="button" data-library-view="shelf" aria-pressed="false" title="Bookshelves">▥ Shelf</button>
+                <button type="button" data-library-view="overview" aria-pressed="false" title="All reads and journal progress">▧ Reading map</button>
               </div>
               <button class="secondary-button" id="addBookButtonSecondary" type="button">＋ New read</button>
             </div>
@@ -560,6 +565,7 @@
             <button type="button" data-library-kind="webtoon">📱 Webtoons</button>
           </div>
 
+          <div id="libraryOverviewSummary" class="library-overview-summary hidden"></div>
           <div id="libraryBoard" class="library-board-v16"></div>
           <div id="libraryEmpty" class="library-empty-v16 hidden">
             <span>📚</span>
@@ -2192,7 +2198,7 @@
   </dialog>
 
   <dialog id="libraryBookDetail" class="rpg-dialog library-book-detail-dialog" aria-label="Book details">
-    <div class="dialog-heading"><h2>Book details</h2><button class="close-button" id="libraryBookDetailClose" type="button" aria-label="Close">×</button></div>
+    <div class="dialog-heading"><h2>Book details</h2><button class="close-button" id="libraryBookDetailClose" type="button" aria-label="Close" autofocus>×</button></div>
     <div id="libraryBookDetailBody"></div>
   </dialog>
 
@@ -3573,7 +3579,7 @@ League of Legends — PC" required></textarea></label>
 
   <script src="data/quests.js?v=0.31.4dz50c"></script>
   <script src="story-engine.js?v=0.31.4dz16"></script>
-  <script src="modal-manager.js?v=0.31.4d"></script>
+  <script src="modal-manager.js?v=0.31.4-readingmap1"></script>
   <script src="training-focus.js?v=0.31.4o"></script>
   <script src="visual-performance.js?v=0.31.4bu"></script>
   <script src="coloring-storage-v2.js?v=0.31.4dz2"></script>
@@ -3586,8 +3592,8 @@ League of Legends — PC" required></textarea></label>
   <script src="habits.js?v=0.31.4-realhabits1"></script>
   <script src="adventures.js?v=0.31.4ag"></script>
   <script src="adventure-workspace.js?v=0.31.4c"></script>
-  <script src="library.js?v=0.31.4-kindle1"></script>
-  <script src="book-journal.js?v=1"></script>
+  <script src="library.js?v=0.31.4-readingmap1"></script>
+  <script src="book-journal.js?v=2"></script>
   <script src="games.js?v=0.31.4dz43"></script>
   <script src="series-library.js?v=0.31.4-series10"></script>
   <script src="time.js?v=0.31.4-task-time2"></script>
@@ -3662,7 +3668,7 @@ League of Legends — PC" required></textarea></label>
   <script type="module" src="cloud-save.js?v=0.31.4-book-journal1"></script>
   <script src="health-import-core.js?v=0.31.4-healthbatch1"></script>
   <script type="module" src="health-bridge-dz44.js?v=0.31.4-health-echo1"></script>
-  <script src="pwa.js?v=0.31.4-kindle1"></script>
+  <script src="pwa.js?v=0.31.4-readingmap1"></script>
   <script src="life-hub-v314dk.js?v=0.31.4-renewal-chapter1"></script>
   <script src="creative-hub-v314dl.js?v=0.31.4dz50c"></script>
   <script src="knowledge-workshop.js?v=0.31.4do"></script>

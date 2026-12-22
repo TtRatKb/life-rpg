@@ -2,6 +2,7 @@
   const ROOT_CLASS = "rpg-modal-open";
   let locked = false;
   let lockedScrollY = 0;
+  const observed = new WeakSet();
 
   function openDialogs() {
     return [...document.querySelectorAll("dialog[open]")];
@@ -25,7 +26,7 @@
     document.body.classList.remove(ROOT_CLASS);
     document.documentElement.style.removeProperty("--rpg-scroll-lock-top");
     document.documentElement.style.removeProperty("--rpg-scrollbar-compensation");
-    window.scrollTo(0, lockedScrollY);
+    window.scrollTo({ left: 0, top: lockedScrollY, behavior: "instant" });
   }
 
   function syncLock() {
@@ -34,14 +35,35 @@
   }
 
   function observeDialog(dialog) {
+    if (observed.has(dialog)) return;
+    observed.add(dialog);
     const observer = new MutationObserver(syncLock);
     observer.observe(dialog, { attributes: true, attributeFilter: ["open"] });
     dialog.addEventListener("close", syncLock);
     dialog.addEventListener("cancel", () => queueMicrotask(syncLock));
   }
 
+  // The book journal is mounted lazily, after DOMContentLoaded.
+  // Observe new body children and register the dialog synchronously when we open it.
+  function show(dialog) {
+    if (!dialog || dialog.open) return;
+    observeDialog(dialog);
+    lockPage();
+    try { dialog.showModal(); }
+    catch (error) { syncLock(); throw error; }
+  }
+  window.LifeRPGModalManager = { show };
   function init() {
     document.querySelectorAll("dialog").forEach(observeDialog);
+    const observer = new MutationObserver(changes => {
+      for (const change of changes) for (const node of change.addedNodes) {
+        if (node.nodeType !== 1) continue;
+        if (node.matches("dialog")) observeDialog(node);
+        node.querySelectorAll("dialog").forEach(observeDialog);
+      }
+      syncLock();
+    });
+    observer.observe(document.body, { childList: true });
     syncLock();
   }
 

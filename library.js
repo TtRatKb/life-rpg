@@ -166,12 +166,22 @@
     toastDetail: byId("libraryToastDetail")
   };
 
+  const OVERVIEW_STATUSES = ["finished", "dnf", "reading", "paused", "want", "owned"];
   let initialized = false;
   let selectedRole = "all";
   let selectedKind = "all";
   let selectedSort = safeStorageGet("life-rpg-library-sort-v291") || "smart";
-  let viewMode = ["grid", "list", "shelf"].includes(safeStorageGet("life-rpg-library-view-v291")) ? safeStorageGet("life-rpg-library-view-v291") : "grid";
+  let viewMode = ["grid", "list", "shelf", "overview"].includes(safeStorageGet("life-rpg-library-view-v291")) ? safeStorageGet("life-rpg-library-view-v291") : "grid";
   let detailBookId = "";
+  let detailTrigger = null;
+  let previousBoardMarkup = null;
+  let previousDetailMarkup = null;
+  let previousOverviewMarkup = null;
+  function showLibraryDialog(dialog) {
+    if (!dialog || dialog.open) return;
+    if (window.LifeRPGModalManager?.show) window.LifeRPGModalManager.show(dialog);
+    else dialog.showModal();
+  }
   let toastTimer = null;
   let logSuggestion = null;
   let logEntryMode = "pages";
@@ -189,6 +199,7 @@
     const changed = ensureState();
     initialized = true;
     if (changed) persist("book-library-init", { render: false });
+    if (viewMode === "overview" && els.status) els.status.value = "all";
     render();
     configureAo3Bookmarklet();
     consumeAo3Import();
@@ -256,7 +267,8 @@
     els.viewToggle?.addEventListener("click", event => {
       const button = event.target.closest?.("[data-library-view]");
       if (!button) return;
-      viewMode = ["list", "shelf"].includes(button.dataset.libraryView) ? button.dataset.libraryView : "grid";
+      viewMode = ["list", "shelf", "overview"].includes(button.dataset.libraryView) ? button.dataset.libraryView : "grid";
+      if (viewMode === "overview" && els.status) els.status.value = "all";
       safeStorageSet("life-rpg-library-view-v291", viewMode);
       syncViewControls();
       renderBoard();
@@ -277,8 +289,23 @@
     });
 
     byId("libraryBookDetailClose")?.addEventListener("click", closeBookDetail);
-    byId("libraryBookDetail")?.addEventListener("close", () => { if (!byId("libraryBookDetail")?.open) detailBookId = ""; });
-    document.addEventListener("error", event=>{if(event.target?.matches?.(".library-gallery-cover img")) event.target.remove();},true);
+    byId("libraryBookDetail")?.addEventListener("close", () => {
+      if (byId("libraryBookDetail")?.open) return;
+      detailBookId = "";
+      const trigger = detailTrigger;
+      detailTrigger = null;
+      if (!document.querySelector("dialog[open]") && trigger) {
+        const node = trigger.isConnected ? trigger : [...(els.board?.querySelectorAll("[data-library-detail]") || [])].find(el => el.dataset.libraryDetail === trigger.dataset.libraryDetail);
+        node?.focus({ preventScroll: true });
+      }
+    });
+    byId("libraryBookDetail")?.addEventListener("click", event => {
+      if (event.target === byId("libraryBookDetail")) {
+        const rect = event.target.getBoundingClientRect();
+        if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) closeBookDetail();
+      }
+    });
+    document.addEventListener("error", event=>{if(event.target?.matches?.(".library-gallery-cover img, .library-spread-cover img")) event.target.remove();},true);
     document.addEventListener("click", event => {
       const shelfStatus = event.target.closest?.("[data-library-status]");
       if (shelfStatus && els.status) {
@@ -287,7 +314,7 @@
         return;
       }
       const detail = event.target.closest?.("[data-library-detail]");
-      if (detail) { openBookDetail(detail.dataset.libraryDetail); return; }
+      if (detail) { openBookDetail(detail.dataset.libraryDetail, detail); return; }
       if (event.target.closest?.("#libraryBookDetail [data-open-book-journal]")) closeBookDetail();
       const lookupUse = event.target.closest?.("[data-book-lookup-use]");
       if (lookupUse) {
@@ -406,6 +433,7 @@
       renderLogPreview();
     });
 
+    window.addEventListener("life-rpg:book-journal-ready", () => { if (initialized) render(); });
     window.addEventListener("life-rpg:render", () => {
       if (!initialized) return;
       ensureState();
@@ -528,6 +556,8 @@
     if (els.readingSummary) els.readingSummary.textContent = items.filter(book => book.status === "reading").length;
     if (els.wantSummary) els.wantSummary.textContent = items.filter(book => ["want","owned"].includes(book.status)).length;
     if (els.finishedSummary) els.finishedSummary.textContent = items.filter(book => book.status === "finished").length;
+    if (byId("librarySummaryAll")) byId("librarySummaryAll").textContent = items.length;
+    if (byId("librarySummaryDnf")) byId("librarySummaryDnf").textContent = items.filter(book => book.status === "dnf").length;
   }
 
   function renderBoard() {
@@ -550,8 +580,21 @@
     els.board.classList.toggle("collection-list-mode-v291", viewMode === "list");
     els.board.classList.toggle("collection-grid-mode-v291", viewMode === "grid");
     els.board.classList.toggle("library-shelf-mode", viewMode === "shelf");
-    const markup = viewMode === "shelf" ? shelfMarkup : books => books.map(viewMode === "grid" ? galleryMarkup : bookCardMarkup).join("");
-    els.board.innerHTML = status === "dnf" ? groupedDnfMarkup(items, markup) : markup(items, status);
+    els.board.classList.toggle("library-overview-mode", viewMode === "overview");
+    const stats = viewMode === "overview" ? journalStatsById(items) : new Map();
+    const markup = viewMode === "shelf" ? shelfMarkup : books => books.map(book => viewMode === "grid" ? galleryMarkup(book) : viewMode === "overview" ? overviewBookMarkup(book, stats.get(String(book.id))) : bookCardMarkup(book)).join("");
+    // Do not destroy all of the clickable books on unrelated app renders.
+    // Keeping their DOM nodes preserves native dialog return focus and scroll.
+    const html = status === "dnf" && viewMode !== "overview" ? groupedDnfMarkup(items, markup) : markup(items, status);
+    if (html !== previousBoardMarkup) { els.board.innerHTML = html; previousBoardMarkup = html; }
+    const overview = byId("libraryOverviewSummary");
+    if (overview) {
+      overview.classList.toggle("hidden", viewMode !== "overview");
+      if (viewMode === "overview") {
+        const next = overviewSummaryMarkup(items, stats, model().items.length);
+        if (next !== previousOverviewMarkup) { overview.innerHTML = next; previousOverviewMarkup = next; }
+      }
+    }
     if (detailBookId && byId("libraryBookDetail")?.open) renderBookDetail();
     document.querySelectorAll("[data-library-status]").forEach(button => button.setAttribute("aria-pressed", String(button.dataset.libraryStatus === status)));
     els.empty.classList.toggle("hidden", items.length > 0);
@@ -562,6 +605,46 @@
         ? "Try another status, role, or search. The books are still here."
         : "Add a book, fanfiction, manga or manhwa in a few taps. Details can wait.";
     }
+  }
+
+  function journalStatsById(items) {
+    const records = app.getState().bookJournalV1?.entries;
+    const byId = new Map((Array.isArray(records) ? records : []).filter(record => record?.bookId != null).map(record => [String(record.bookId), record]));
+    return new Map(items.map(book => [String(book.id), journalStats(book, byId.get(String(book.id)))]));
+  }
+
+  function journalStats(book, record) {
+    return window.LifeRPGBookJournal?.summary?.(record, book) || { overall:null, ratingCount:0, ratings:[], characters:0, notes:0, reflections:0, quotes:0 };
+  }
+
+  function overviewSummaryMarkup(items, stats, total) {
+    const counts = Object.fromEntries(OVERVIEW_STATUSES.map(key => [key, items.filter(book => book.status === key).length]));
+    const allStats = [...stats.values()];
+    const rated = allStats.filter(x => x.ratingCount > 0).length;
+    const written = allStats.filter(x => x.characters > 0).length;
+    const characters = allStats.reduce((n,x) => n+x.characters,0);
+    const notes = allStats.reduce((n,x) => n+x.notes,0);
+    return `<header class="library-map-heading"><div><h3>Reading map</h3><span>${items.length === total ? total + " reads" : items.length + " of " + total + " reads"}</span></div><div class="library-map-totals"><span><strong>${rated}</strong> rated</span><span><strong>${written}</strong> with writing</span><span><strong>${notes}</strong> diary notes</span><span><strong>${characters.toLocaleString("en")}</strong> written characters</span></div></header>
+      ${items.length ? `<div class="library-map-bar" aria-label="Reading status distribution">${OVERVIEW_STATUSES.filter(key=>counts[key]).map(key=>`<span class="map-status-${key}" style="flex:${counts[key]}" title="${escAttr(STATUSES[key].label)}: ${counts[key]}"></span>`).join("")}</div>` : ""}
+      <div class="library-map-legend">${OVERVIEW_STATUSES.map(key=>`<span><i class="map-status-${key}"></i>${esc(STATUSES[key].label)} <b>${counts[key]}</b></span>`).join("")}</div>`;
+  }
+
+  function overviewBookMarkup(book, stats) {
+    stats ||= journalStats(book,null);
+    const status = STATUSES[book.status] || STATUSES.want;
+    const overall = stats.overall !== null ? "★ " + stats.overall + "/5" : stats.ratingCount ? stats.ratingCount + " ratings" : "No rating";
+    const noteText = stats.characters ? stats.characters.toLocaleString("en") + " chars" : "No writing";
+    // Existing journal writing milestones provide a familiar visual scale.
+    // These are only display marks, never rewards or new completion targets.
+    const ink = [50,150,300,600,1000,2000].filter(n => stats.characters >= n).length;
+    const tooltip = [book.title,book.author,status.label,overall,stats.notes+" diary "+(stats.notes===1?"note":"notes"),stats.characters+" written characters"].filter(Boolean).join(" · ");
+    return `<button type="button" class="library-map-book map-status-${escAttr(book.status)}" data-library-detail="${escAttr(book.id)}" title="${escAttr(tooltip)}" aria-label="${escAttr(tooltip)}">
+      <span class="library-map-book-status">${status.icon} ${esc(status.label)}</span>
+      <strong>${esc(book.title)}</strong><small>${esc(book.author || "Unknown author")}</small>
+      <span class="library-map-book-rating">${esc(overall)}</span>
+      <span class="library-map-ink" aria-hidden="true">${Array.from({length:6},(_,i)=>`<i class="${i<ink?"ink-filled":""}"></i>`).join("")}</span>
+      <small>${esc(noteText)}${stats.notes ? " · "+stats.notes+(stats.notes===1?" note":" notes") : ""}</small>
+    </button>`;
   }
 
   function ownershipLabel(book) {
@@ -635,14 +718,23 @@
   function renderBookDetail() {
     const book = findBook(detailBookId), body = byId("libraryBookDetailBody");
     if (!body || !book) { closeBookDetail(); return; }
-    body.innerHTML = bookCardMarkup(book);
+    const markup = bookSpreadMarkup(book);
+    if (previousDetailMarkup !== markup) {
+      const scroll = body.scrollTop;
+      body.innerHTML = markup;
+      previousDetailMarkup = markup;
+      body.scrollTop = scroll;
+    }
   }
 
-  function openBookDetail(id) {
+  function openBookDetail(id, trigger = null) {
     const dialog = byId("libraryBookDetail");
     if (!dialog || !findBook(id)) return;
+    detailTrigger = trigger;
     detailBookId = id; renderBookDetail();
-    if (!dialog.open) dialog.showModal();
+    const body = byId("libraryBookDetailBody");
+    if (body) body.scrollTop = 0;
+    showLibraryDialog(dialog);
   }
 
   function closeBookDetail() {
@@ -651,14 +743,27 @@
     if (dialog?.open) dialog.close();
   }
 
-  function compareBooks(a, b) {
-    if (selectedSort === "title") return String(a.title || "").localeCompare(String(b.title || ""));
-    if (selectedSort === "updated") return Number(b.updatedAt || 0) - Number(a.updatedAt || 0);
-    if (selectedSort === "progress") return Number(bookProgress(b) || 0) - Number(bookProgress(a) || 0) || String(a.title || "").localeCompare(String(b.title || ""));
-    if (selectedSort === "series") {
-      const series = String(a.series || "~").localeCompare(String(b.series || "~"));
+  function compareBookText(a, b) {
+    return String(a || "").localeCompare(String(b || ""), undefined, { sensitivity:"base", numeric:true });
+  }
+
+  function compareBooks(a, b, sort = selectedSort) {
+    // Array.sort passes only two parameters; explicit sort is useful in tests.
+    const title = compareBookText(a.title,b.title);
+    if (sort === "title") return title;
+    if (sort === "title-desc") return -title;
+    if (sort === "author") return Number(!a.author)-Number(!b.author) || compareBookText(a.author,b.author) || title;
+    if (sort === "updated") return Number(b.updatedAt || 0) - Number(a.updatedAt || 0);
+    if (sort === "progress") return Number(bookProgress(b) || 0) - Number(bookProgress(a) || 0) || String(a.title || "").localeCompare(String(b.title || ""));
+    if (sort === "series") {
+      const standalone = Number(!a.series) - Number(!b.series);
+      if (standalone) return standalone;
+      if (!a.series && !b.series) return title;
+      const series = compareBookText(a.series,b.series) || compareBookText(a.author,b.author);
       if (series) return series;
-      return Number(a.seriesNumber || 9999) - Number(b.seriesNumber || 9999) || String(a.title || "").localeCompare(String(b.title || ""));
+      const ordinal = value => String(value ?? "").trim() !== "" && Number.isFinite(Number(value)) ? Number(value) : Infinity;
+      const nA = ordinal(a.seriesNumber), nB = ordinal(b.seriesNumber);
+      return (nA === nB ? 0 : nA < nB ? -1 : 1) || title;
     }
     const statusOrder = { reading: 0, owned: 1, want: 2, paused: 3, finished: 4, dnf: 5 };
     const statusDiff = (statusOrder[a.status] ?? 9) - (statusOrder[b.status] ?? 9);
@@ -676,14 +781,7 @@
     const role = ROLES[book.role] || ROLES.fun;
     const source = SOURCES[book.source] || SOURCES.other;
     const kind = KINDS[book.kind || "book"] || KINDS.book;
-    const serial = isSerial(book);
-    const unit = serial ? progressUnitFor(book) : "";
-    const position = serial ? Number(unit === "volumes" ? book.currentVolume : book.currentChapter) || 0 : 0;
-    const available = serial ? Number(unit === "volumes" ? book.totalVolumes : book.totalChapters) || 0 : 0;
-    const caughtUp = Boolean(serial && available && position >= available);
-    const readingLink = safeExternalUrl(book.externalUrl);
     const progress = bookProgress(book);
-    const isAudio = book.source === "audio";
     const last = book.lastReadAt ? humanAgo(book.lastReadAt) : book.status === "reading" ? "not logged yet" : "—";
     const seriesText = book.series ? `${esc(book.series)}${book.seriesNumber ? ` · #${esc(book.seriesNumber)}` : ""}` : "";
     const reasonBits = [];
@@ -708,7 +806,7 @@
             <button class="library-edit-button-v16" data-book-edit="${escAttr(book.id)}" type="button" aria-label="Edit ${escAttr(book.title)}">•••</button>
           </div>
           <div class="library-book-copy-v16">
-            <h3>${esc(book.title)}</h3>
+            <h3><button type="button" class="library-title-open" data-library-detail="${escAttr(book.id)}">${esc(book.title)}</button></h3>
             <p class="library-author-v16">${book.author ? esc(book.author) : "Author not added"}</p>
             ${seriesText ? `<p class="library-series-v16">✦ ${seriesText}</p>` : ""}
             ${book.fandom ? `<p class="library-series-v16">♡ ${esc(book.fandom)}</p>` : ""}
@@ -721,7 +819,20 @@
             <span><small>ROLE</small><strong>${role.realm}</strong></span>
             ${reasonBits.length ? `<span><small>NOTE</small><strong>${esc(reasonBits.join(" · "))}</strong></span>` : ""}
           </div>
-          <div class="library-book-actions-v16">
+          ${bookActionsMarkup(book)}
+        </div>
+      </article>`;
+  }
+
+  function bookActionsMarkup(book, {journal = true, viewEdit = true} = {}) {
+    const serial = isSerial(book);
+    const unit = serial ? progressUnitFor(book) : "";
+    const position = serial ? Number(unit === "volumes" ? book.currentVolume : book.currentChapter) || 0 : 0;
+    const available = serial ? Number(unit === "volumes" ? book.totalVolumes : book.totalChapters) || 0 : 0;
+    const caughtUp = Boolean(serial && available && position >= available);
+    const readingLink = safeExternalUrl(book.externalUrl);
+    const isAudio = book.source === "audio";
+    return `          <div class="library-book-actions-v16">
             ${["want", "owned"].includes(book.status) ? `<button class="primary-button" data-book-start="${escAttr(book.id)}" type="button">Start reading</button>` : ""}
             ${book.status === "reading" && serial && !caughtUp ? `
               <button class="primary-button" data-book-quick-log="${escAttr(book.id)}" data-book-log-type="${unit === "volumes" ? "volume" : "chapter"}" data-book-log-amount="1" type="button">+1 ${unit === "volumes" ? "volume" : "chapter"}</button>
@@ -735,12 +846,46 @@
               <button class="primary-button" data-book-quick-log="${escAttr(book.id)}" data-book-log-type="minutes" data-book-log-amount="15" type="button">+15 min</button>
               <button class="secondary-button" data-book-quick-log="${escAttr(book.id)}" data-book-log-type="minutes" data-book-log-amount="30" type="button">+30</button>
               <button class="text-button" data-book-open-log="${escAttr(book.id)}" type="button">Log exact →</button>` : ""}
-            ${!["reading", "want"].includes(book.status) ? `<button class="secondary-button" data-book-edit="${escAttr(book.id)}" type="button">View / edit</button>` : ""}
-            <button class="secondary-button" type="button" data-open-book-journal="${escAttr(book.id)}">✦ Book Journal</button>
+            ${viewEdit && !["reading", "want"].includes(book.status) ? `<button class="secondary-button" data-book-edit="${escAttr(book.id)}" type="button">View / edit</button>` : ""}
+            ${journal ? `<button class="secondary-button" type="button" data-open-book-journal="${escAttr(book.id)}">✦ Book Journal</button>` : ""}
             ${readingLink ? `<a class="secondary-button" href="${escAttr(readingLink)}" target="_blank" rel="noopener noreferrer">↗ Continue reading</a>` : ""}
-          </div>
-        </div>
-      </article>`;
+          </div>`;
+  }
+
+  function bookSpreadMarkup(book) {
+    const status = STATUSES[book.status] || STATUSES.want;
+    const cover = safeCoverUrl(book.coverUrl);
+    const stats = journalStatsById([book]).get(String(book.id));
+    const series = book.series ? `${book.series}${String(book.seriesNumber ?? "").trim() ? " · #"+book.seriesNumber : ""}` : "";
+    const seriesInfo = seriesProgressText(book);
+    const ratingMarkup = stats.ratings.length ? `<dl class="library-spread-ratings">${stats.ratings.filter(r=>r.key!=="overall").map(r=>`<div><dt>${esc(r.label)}</dt><dd>${r.value}/5</dd></div>`).join("")}</dl>` : "";
+    const meta = [
+      ["Status",status.icon+" "+status.label],["Format",SOURCES[book.source]?.label],["Ownership",ownershipLabel(book)],
+      ["Series",series],["Length",book.totalPages ? (book.catalogPageCountApprox ? "≈ " : "")+formatNumber(book.totalPages)+" pages" : ""],
+      ["Last read",book.lastReadAt ? humanAgo(book.lastReadAt) : ""],["Published",book.publishYear],["ISBN",book.isbn],["Purpose",ROLES[book.role]?.label]
+    ].filter(x=>x[1]);
+    return `<div class="library-open-book">
+      <section class="library-book-page library-book-page-left" aria-label="Book information">
+        <div class="library-spread-top"><div class="library-spread-cover book-color-${bookColorIndex(book)}"><span>${bookSpineMark(book)}</span><strong>${esc(book.title)}</strong>${cover ? `<img src="${escAttr(cover)}" alt="" loading="lazy">` : ""}</div>
+          <div class="library-spread-title"><h2>${esc(book.title)}</h2><p>${esc(book.author || "Author not added")}</p>${book.fandom ? `<p>${esc(book.fandom)}</p>` : ""}</div></div>
+        <dl class="library-spread-meta">${meta.map(([k,v])=>`<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>
+        ${seriesInfo ? `<p class="library-spread-series">${esc(seriesInfo)}</p>` : ""}
+        ${progressMarkup(book,bookProgress(book))}
+        ${bookActionsMarkup(book,{journal:false,viewEdit:false})}
+        <button class="library-title-open library-spread-edit" type="button" data-book-edit="${escAttr(book.id)}">Edit book details</button>
+      </section>
+      <section class="library-book-page library-book-page-right" aria-label="Book Journal summary">
+        <h3>My reading journal</h3>
+        <p class="library-spread-overall">${stats.overall !== null ? `<strong>★ ${stats.overall}</strong> / 5` : "No overall rating yet"}</p>
+        ${ratingMarkup}
+        <dl class="library-spread-journal">
+          <div><dt>Ratings</dt><dd>${stats.ratingCount}</dd></div><div><dt>Diary notes</dt><dd>${stats.notes}</dd></div>
+          <div><dt>Written reflections</dt><dd>${stats.reflections}</dd></div><div><dt>Own characters</dt><dd>${stats.characters.toLocaleString("en")}</dd></div><div><dt>Saved quotes</dt><dd>${stats.quotes}</dd></div>
+        </dl>
+        ${book.notes ? `<div class="library-spread-personal"><h4>My library note</h4><p>${esc(book.notes)}</p></div>` : ""}
+        <button class="primary-button library-spread-journal-link" type="button" data-open-book-journal="${escAttr(book.id)}">✦ Open Book Journal</button>
+      </section>
+    </div>`;
   }
 
   function progressMarkup(book, progress) {
@@ -1609,7 +1754,7 @@
     if (els.advanced) els.advanced.open = Boolean(book && (book.totalPages || book.currentPage || book.series || book.seriesTotal || book.notes || book.preferredGoal !== "auto"));
     updateKindFields();
     renderQuickPreview();
-    els.dialog.showModal();
+    showLibraryDialog(els.dialog);
     window.setTimeout(() => els.title?.focus(), 20);
   }
 
@@ -2226,7 +2371,7 @@
     setBulkMessage("");
     renderBulkRows();
     renderBulkPreview();
-    els.bulkDialog.showModal();
+    showLibraryDialog(els.bulkDialog);
     window.setTimeout(() => byId("bookCatalogQuery")?.focus(), 20);
   }
 
@@ -2409,7 +2554,7 @@
     populateLogPicker(book.id);
     configureLogForm(book, logSuggestion);
     setChainLogStatus("");
-    els.logDialog.showModal();
+    showLibraryDialog(els.logDialog);
   }
 
   function populateLogPicker(selectedId = "") {

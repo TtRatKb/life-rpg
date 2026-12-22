@@ -35,7 +35,7 @@ const document = { getElementById() { return null; }, addEventListener() {} };
 const storage = { getItem: () => null, setItem() {}, removeItem() {} };
 const injected = librarySource.replace(/\n\}\)\(\);\s*$/, `
   window.__readingTest = { logBook, bookProgress, progressUnitFor, safeExternalUrl, bookCardMarkup, epubMetadata,
-    captureAo3Bookmarklet, makeAo3BookmarkletUrl, parseAo3ImportHash, ao3WorkId, mapMangaResult, mapGoogleBook, mapLookupDoc, mergeCatalogResults, mapSeriesMembers, exactPageMatch, normalizeIsbn, safeCoverUrl, sameCatalogWork, authorMatches, relevance:relevantMatch, extractBookSeries, parseBulkText, fillMissingBookDetails, shelfMarkup, galleryMarkup, duplicateCandidates, importOwnership, dnfSeries, groupedDnfMarkup };
+    captureAo3Bookmarklet, makeAo3BookmarkletUrl, parseAo3ImportHash, ao3WorkId, mapMangaResult, mapGoogleBook, mapLookupDoc, mergeCatalogResults, mapSeriesMembers, exactPageMatch, normalizeIsbn, safeCoverUrl, sameCatalogWork, authorMatches, relevance:relevantMatch, extractBookSeries, parseBulkText, fillMissingBookDetails, shelfMarkup, galleryMarkup, duplicateCandidates, importOwnership, dnfSeries, groupedDnfMarkup, compareBooks, overviewBookMarkup, overviewSummaryMarkup, bookSpreadMarkup };
 })();`);
 assert.notEqual(injected, librarySource, "test-only exports inserted");
 class FakeXmlParser {
@@ -56,6 +56,25 @@ class FakeXmlParser {
 vm.runInNewContext(injected, { window, document, localStorage: storage, URL, URLSearchParams, TextDecoder, DataView, DOMParser: FakeXmlParser, console, Date }, { filename: "library.js" });
 const api = window.__readingTest;
 
+const sortingFixture=[
+ {title:"Zebra",author:"Adams",series:"Cycle",seriesNumber:"2.5"},
+ {title:"Alpha",author:"Adams",series:"Cycle",seriesNumber:"0"},
+ {title:"Moon",author:"Baker",series:""},
+ {title:"No author",author:""}
+];
+assert.equal([...sortingFixture].sort((a,b)=>api.compareBooks(a,b,"title"))[0].title,"Alpha");
+assert.equal([...sortingFixture].sort((a,b)=>api.compareBooks(a,b,"title-desc"))[0].title,"Zebra");
+assert.equal([...sortingFixture].sort((a,b)=>api.compareBooks(a,b,"author")).at(-1).title,"No author");
+assert.equal([...sortingFixture].sort((a,b)=>api.compareBooks(a,b,"series"))[0].title,"Alpha","series prequel 0 sorts first");
+const mapFixture={id:"test-map",title:"<Example>",author:"Writer",status:"dnf"};
+const mapStats={overall:4.5,ratingCount:2,ratings:[],characters:600,notes:2,reflections:1,quotes:0};
+const mapHtml=api.overviewBookMarkup(mapFixture,mapStats);
+assert.match(mapHtml,/map-status-dnf/);
+assert.match(mapHtml,/4.5\/5/);
+assert.match(mapHtml,/600 chars/);
+assert.match(mapHtml,/&lt;Example&gt;/);
+assert.equal((mapHtml.match(/ink-filled/g)||[]).length,4);
+assert.match(api.overviewSummaryMarkup([mapFixture],new Map([["test-map",mapStats]]),1),/1<\/strong> rated/);
 const google = api.mapGoogleBook({ id:"g1", volumeInfo:{ title:"Café Moon", authors:["A. Writer"], pageCount:320, industryIdentifiers:[{type:"ISBN_13",identifier:"9781234567890"}], imageLinks:{thumbnail:"http://books.google.com/books?id=g1"} } });
 const open = api.mapLookupDoc({ key:"/works/OL1W", title:"Cafe Moon", author_name:["A Writer"], number_of_pages_median:300, series:["Moon Cycle #2"] });
 assert.equal(google.totalPages,320);
@@ -81,7 +100,7 @@ assert.equal(members[0].title,"First");
 assert.equal(members[0].totalPages,null,"conflicting metadata stays unknown");
 assert.equal(members[1].seriesNumber,"2");
 assert.match(html,/id="bookCatalogEnrich"/);
-assert.ok(worker.includes("book-catalog.css?v=3"));
+assert.ok(worker.includes("book-catalog.css?v=4"));
 
 assert.ok(api.authorMatches("Kathryn Moon","Catherine Moon"));
 assert.ok(!api.authorMatches("Kathryn Jones","Catherine Moon"));
@@ -248,7 +267,7 @@ for (const id of ["bookKind", "libraryKindFilters", "bookCurrentChapter", "bookT
   assert.match(html, new RegExp(`id="${id}"`));
 }
 for (const name of ["library.js", "daily.js", "shop.js"]) {
-  const version = name !== "daily.js" ? "0.31.4-kindle1" : "0.31.4-reading1";
+  const version = name === "library.js" ? "0.31.4-readingmap1" : name === "shop.js" ? "0.31.4-kindle1" : "0.31.4-reading1";
   assert.ok(html.includes(`${name}?v=${version}`));
   assert.ok(worker.includes(`${name}?v=${version}`));
 }
