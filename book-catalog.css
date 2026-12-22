@@ -68,3 +68,77 @@
 .book-duplicate-review { display: grid; gap: .35rem; padding: .65rem; border: 1px solid var(--border, #bbaaa1); border-radius: .65rem; }
 .book-duplicate-review select { width: 100%; }
 .library-ownership-label { font-size: .73rem; }
+
+/* Reading map: real reading statuses and journal activity, without a new reward meter. */
+.library-summary-grid-v16 { grid-template-columns: repeat(auto-fit,minmax(min(150px,100%),1fr)); }
+#libraryOverviewSummary { margin: 0 0 16px; padding: 14px 16px; border: 1px solid #aa87962e; border-radius: 16px; background: #fffaf5; color: #543f46; }
+.library-map-heading { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px 24px; }
+.library-map-heading h3 { margin:0; font-family:Georgia,serif; font-size:1.2rem; }
+.library-map-heading > div:first-child > span { font-size:.8rem; color:#7e6470; }
+.library-map-totals { display:flex; flex-wrap:wrap; gap:.3rem 1rem; font-size:.77rem; }
+.library-map-totals strong { font-size:1rem; color:#68465d; }
+.library-map-bar { display:flex; overflow:hidden; min-height:12px; margin:.85rem 0 .65rem; border-radius:100px; gap:2px; background:#e9dfd9; }
+.library-map-bar span,.library-map-legend i { background:var(--status-ink); }
+.library-map-legend { display:flex; flex-wrap:wrap; gap:.4rem 1rem; font-size:.76rem; }
+.library-map-legend span { display:inline-flex; gap:5px; align-items:center; }
+.library-map-legend i { display:inline-block; width:12px; height:12px; border-radius:3px; flex:none; }
+.map-status-finished { --status-ink:#47775e; --status-paper:#e7f2e7; --status-text:#294e3a; }
+.map-status-dnf { --status-ink:#9b6172; --status-paper:#f4e3e7; --status-text:#794457; }
+.map-status-reading { --status-ink:#6776ac; --status-paper:#e9e9f8; --status-text:#414e7c; }
+.map-status-paused { --status-ink:#ad8645; --status-paper:#faf0d9; --status-text:#775322; }
+.map-status-want { --status-ink:#b8a99d; --status-paper:#f7f0e9; --status-text:#665448; }
+.map-status-owned { --status-ink:#5f9294; --status-paper:#e5f1ee; --status-text:#335b59; }
+#libraryBoard.library-overview-mode { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(150px,100%),1fr)); align-items:stretch; gap:9px; }
+.library-map-book { display:flex; flex-direction:column; align-items:stretch; text-align:left; gap:4px; min-width:0; min-height:140px; padding:10px 10px 9px; border:1px solid #927e7533; border-top:5px solid var(--status-ink); border-radius:6px 6px 10px 10px; background:var(--status-paper); color:var(--status-text); cursor:pointer; font:inherit; box-shadow:0 2px 6px #6450480b; }
+.library-map-book:is(:hover,:focus-visible) { outline:2px solid var(--status-ink); outline-offset:2px; }
+.library-map-book-status { display:block; font-size:.65rem; font-weight:700; }
+.library-map-book strong { font-family:Georgia,serif; font-size:.93rem; line-height:1.15; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; }
+.library-map-book small { font-size:.69rem; text-overflow:ellipsis; overflow:hidden; white-space:nowrap; }
+.library-map-book-rating { font-size:.75rem; font-weight:700; margin-top:auto; padding-top:5px; }
+.library-map-ink { display:flex; align-items:center; gap:3px; height:5px; }
+.library-map-ink i { flex:1; height:4px; border-radius:4px; background:#51423d21; }
+.library-map-ink i.ink-filled { background:var(--status-ink); }
+.library-title-open { font:inherit; color:inherit; text-align:left; background:none; padding:0; border:0; cursor:pointer; overflow-wrap:anywhere; }
+.library-title-open:is(:hover,:focus-visible) { text-decoration:underline; text-underline-offset:3px; }
+
+/* An open journal-like book, drawn with responsive CSS rather than fixed art. */
+#libraryBookDetail { width:min(940px,calc(100vw - 32px)); max-width:calc(100vw - 32px); padding:14px 16px 18px; border-radius:15px; background:#e9ded1; color:#503d3c; display:none; }
+#libraryBookDetail[open] { display:flex; flex-direction:column; }
+#libraryBookDetail > .dialog-heading { flex:none; margin:0 0 10px; padding:0 3px; }
+#libraryBookDetail > .dialog-heading h2 { font-size:.9rem; color:#624e50; margin:0; }
+#libraryBookDetailBody { min-height:0; overflow:auto; overscroll-behavior:contain; scrollbar-gutter:stable; padding:2px 5px 7px; }
+.library-open-book { position:relative; isolation:isolate; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); align-items:stretch; padding:0 0 6px; border-radius:10px 10px 8px 8px; background:#644759; box-shadow:0 7px 12px #50314040; }
+.library-open-book::after { content:""; position:absolute; z-index:2; left:50%; top:5px; bottom:11px; width:18px; transform:translateX(-50%); pointer-events:none; background:linear-gradient(90deg,transparent,#67483e20,#50352d2b,#67483e20,transparent); }
+.library-book-page { position:relative; min-width:0; padding:clamp(15px,2.4vw,27px); overflow-wrap:anywhere; background:#fffaf0; color:#543e3d; box-shadow:inset 0 -3px #f4e7d2,inset 0 -5px #cbbba1; }
+.library-book-page-left { border-radius:9px 3px 4px 8px; background:linear-gradient(90deg,#fffcf2 0%,#fff9ec 93%,#efdec7 100%); }
+.library-book-page-right { border-radius:3px 9px 8px 4px; background:linear-gradient(90deg,#efdec7 0%,#fff9ec 7%,#fffcf2 100%); }
+.library-spread-top { display:flex; align-items:center; gap:14px; margin-bottom:22px; }
+.library-spread-cover { position:relative; flex:0 0 82px; height:120px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:7px; padding:6px; background:var(--book-cloth); color:var(--book-lettering); border-radius:3px 7px 7px 3px; box-shadow:2px 4px 7px #3a282d36,inset 3px 0 #0002,inset 0 0 0 4px #fff2; overflow:hidden; text-align:center; font-family:Georgia,serif; }
+.library-spread-cover strong { font-size:.65rem; line-height:1.1; max-height:72%; overflow:hidden; }
+.library-spread-cover img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+.library-spread-title { min-width:0; }
+.library-spread-title h2 { text-transform:none; letter-spacing:normal; font-family:Georgia,serif; line-height:1.16; font-size:clamp(1.2rem,2.4vw,1.8rem); margin:0; color:#53384a; }
+.library-spread-title p { color:#785b60; margin:.5rem 0 0; font-size:.9rem; }
+.library-book-page h3 { font-family:Georgia,serif; font-size:1.25rem; color:#674156; margin:0 0 13px; padding-bottom:.6rem; border-bottom:1px solid #caaf9e; }
+.library-spread-meta,.library-spread-ratings,.library-spread-journal { margin:0; display:grid; gap:0; }
+.library-spread-meta div,.library-spread-ratings div,.library-spread-journal div { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.65fr); align-items:baseline; gap:9px; padding:6px 0; border-bottom:1px solid #cbb49f55; font-size:.8rem; }
+.library-spread-meta dt,.library-spread-ratings dt,.library-spread-journal dt { color:#785d59; }
+.library-spread-meta dd,.library-spread-ratings dd,.library-spread-journal dd { margin:0; font-weight:600; text-align:right; }
+.library-spread-series { color:#866650; font-size:.76rem; margin:.7rem 0 0; }
+.library-spread-overall { font-size:.88rem; color:#8b6437; margin:.6rem 0 1rem; }
+.library-spread-overall strong { font-size:1.8rem; font-family:Georgia,serif; }
+.library-spread-ratings { margin:0 0 1.15rem; }
+.library-spread-journal { padding:.3rem 0; }
+.library-spread-personal { margin-top:.85rem; padding:.75rem; border-left:2px solid #a87b92; background:#f6eadf; font-size:.8rem; }
+.library-spread-personal h4,.library-spread-personal p { margin:0; }
+.library-spread-personal p { white-space:pre-wrap; margin-top:5px; }
+.library-spread-journal-link { margin-top:1.05rem; width:100%; }
+.library-spread-edit { display:inline-block; margin-top:.8rem; font-size:.82rem; color:#78546d; text-decoration:underline; text-underline-offset:3px; }
+@media(max-width:600px) {
+  #libraryBookDetail { width:calc(100vw - 12px); max-width:calc(100vw - 12px); padding:10px 7px; }
+  .library-open-book { grid-template-columns:minmax(0,1fr); gap:5px; padding:0 0 5px; }
+  .library-open-book::after { display:none; }
+  .library-book-page-left,.library-book-page-right { border-radius:8px; background:linear-gradient(95deg,#f3e5cd,#fffbf1 8%,#fffaf0); }
+  .library-map-heading { align-items:flex-start; }
+  #libraryBoard.library-overview-mode { grid-template-columns:repeat(auto-fill,minmax(min(130px,100%),1fr)); gap:7px; }
+}

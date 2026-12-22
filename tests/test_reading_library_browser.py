@@ -162,6 +162,82 @@ class ReadingLibraryBrowserTests(unittest.TestCase):
         self.page.wait_for_function("window.LifeRPGLibrary")
         self.assertEqual("owned",self.page.evaluate("(id)=>LifeRPGLibrary.getItems().find(x=>x.id===id).ownership",old_id))
 
+    def test_reading_map_sort_spread_and_scroll_restoration(self):
+        p=self.page
+        # Exercise the actual page lock and lazy Journal dialog, not only markup.
+        p.add_style_tag(path=str(ROOT/"styles.css"))
+        p.add_style_tag(path=str(ROOT/"book-catalog.css"))
+        p.add_style_tag(path=str(ROOT/"book-journal.css"))
+        p.add_script_tag(path=str(ROOT/"modal-manager.js"))
+        p.add_script_tag(path=str(ROOT/"book-journal.js"))
+        p.evaluate("""() => {
+          const s=LifeRPGApp.getState(), now=Date.now();
+          s.bookLibrary={schemaVersion:4,items:Array.from({length:90},(_,i)=>({
+            id:'map-'+i,title:'Book '+String(i).padStart(2,'0'),author:i%2?'Baker':'Adams',
+            kind:'book',status:i%6===0?'finished':i%6===1?'dnf':i%6===2?'reading':'want',
+            ownership:'owned',ownedSource:'kindle',source:'kindle',role:'fun',
+            series:i<3?'Sample series':'',seriesNumber:i<3?String(i):'',
+            totalPages:300,currentPage:i%6===0?300:0,createdAt:now,updatedAt:now
+          })),logs:[]};
+          s.bookJournalV1={schemaVersion:1,entries:[{bookId:'map-78',ratings:{overall:4.5,plot:4},
+             prompts:{review:'A thoughtful review.'},notes:[{id:'note-1',text:'My diary note.'}],
+             quotes:[{id:'quote-1',text:'A quote.'}],receipts:{}}]};
+          LifeRPGApp.saveState();LifeRPGApp.renderAll();
+        }""")
+        p.locator('[data-library-view="overview"]').click()
+        self.assertEqual("all",p.locator("#libraryStatusFilter").input_value())
+        self.assertEqual(90,p.locator(".library-map-book").count())
+        self.assertEqual(15,p.locator(".library-map-book.map-status-finished").count())
+        self.assertEqual(15,p.locator(".library-map-book.map-status-dnf").count())
+        card=p.locator('[data-library-detail="map-78"]')
+        self.assertIn("4.5/5",card.inner_text())
+        self.assertIn("1 note",card.inner_text())
+        p.locator("#librarySort").select_option("title-desc")
+        self.assertEqual("map-89",p.locator(".library-map-book").first.get_attribute("data-library-detail"))
+        p.locator("#librarySort").select_option("author")
+        self.assertEqual("map-0",p.locator(".library-map-book").first.get_attribute("data-library-detail"))
+        self.assertEqual("map-88",p.locator(".library-map-book").nth(44).get_attribute("data-library-detail"))
+        p.locator("#librarySort").select_option("series")
+        self.assertEqual("map-0",p.locator(".library-map-book").first.get_attribute("data-library-detail"))
+        p.locator("#librarySort").select_option("title")
+        # Reach a late book without allowing Playwright to auto-scroll it again.
+        p.evaluate("""() => {const e=document.querySelector('[data-library-detail="map-78"]'); window.scrollTo({top:e.getBoundingClientRect().top+scrollY-180,behavior:'instant'});}""")
+        p.wait_for_function("window.scrollY > 500")
+        before=p.evaluate("window.scrollY")
+        card.click()
+        self.assertEqual(2,p.locator("#libraryBookDetail .library-book-page").count())
+        self.assertEqual("Book 78",p.locator(".library-spread-title h2").text_content())
+        self.assertIn("4.5",p.locator(".library-spread-overall").inner_text())
+        p.locator("#libraryBookDetailClose").click()
+        p.wait_for_function("!document.documentElement.classList.contains('rpg-modal-open')")
+        self.assertLessEqual(abs(p.evaluate("window.scrollY")-before),3)
+        self.assertEqual("title",p.locator("#librarySort").input_value())
+        # Native ESC and going from book details to the lazily mounted journal
+        # must also restore scroll rather than keep body fixed or jump to top.
+        card.click()
+        p.keyboard.press("Escape")
+        p.wait_for_function("!document.documentElement.classList.contains('rpg-modal-open')")
+        self.assertLessEqual(abs(p.evaluate("window.scrollY")-before),3)
+        card.click()
+        p.locator('#libraryBookDetail [data-open-book-journal="map-78"]').click()
+        p.wait_for_selector("#bookJournalDialog[open]")
+        p.locator('[data-bj-rating="overall"]').select_option("5")
+        p.locator("[data-bj-save]").click()
+        p.locator("[data-bj-close]").click()
+        p.wait_for_function("!document.documentElement.classList.contains('rpg-modal-open')")
+        self.assertLessEqual(abs(p.evaluate("window.scrollY")-before),3)
+        self.assertIn("5/5",card.inner_text())
+        self.assertEqual(90,p.locator(".library-map-book").count())
+        # This fixture deliberately strips the cloud-sign-in scripts. On mobile,
+        # hide only that uninitialized fixture gate; production auth is untouched.
+        p.locator("#mobileCloudGate").evaluate("(e)=>e.classList.add('hidden')")
+        p.set_viewport_size({"width":390,"height":780})
+        card.click()
+        p.wait_for_selector("#libraryBookDetail[open]")
+        self.assertEqual(1,p.locator(".library-open-book").evaluate("(el)=>getComputedStyle(el).gridTemplateColumns.split(' ').length"))
+        self.assertLessEqual(p.locator("#libraryBookDetailBody").evaluate("(e)=>e.scrollWidth-e.clientWidth"),2)
+        p.locator("#libraryBookDetailClose").click()
+
     def test_book_shelves_compact_gallery_paste_and_progress(self):
         self.page.locator("#bulkAddBooksButton").click()
         self.page.locator("#bookPasteTab").click()

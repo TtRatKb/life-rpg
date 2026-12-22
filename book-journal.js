@@ -66,6 +66,16 @@
     const ratingCount=ratingKeys(book).filter(key=>val(record.ratings?.[key])!==null).length;
     return {characters,fields,final,ratingCount,overall:val(record.ratings?.overall)!==null};
   }
+  function summary(record, book) {
+    if (!record) return { overall:null, ratings:[], ratingCount:0, characters:0, notes:0, reflections:0, quotes:0 };
+    const e = effort(record,book);
+    const ratings = ratingKeys(book).map(key=>({key,label:TITLES[key],value:val(record.ratings?.[key])})).filter(r=>r.value!==null);
+    const nonempty = value => Boolean(String(value||"").trim());
+    return {overall:val(record.ratings?.overall),ratings,ratingCount:e.ratingCount,characters:e.characters,
+      notes:arr(record.notes).filter(n=>nonempty(n?.text)).length,
+      reflections:PROMPTS.filter(([key])=>nonempty(record.prompts?.[key])).length,
+      quotes:arr(record.quotes).filter(q=>nonempty(q?.text)).length};
+  }
   function milestones(record,book=record.book) {
     const e=effort(record,book);
     const writing=WRITING.map(([n,xp,skillXP])=>({key:`chars-${n}`,label:`${n.toLocaleString("en")} written characters`,earned:e.characters>=n,xp,coins:xp,skillXP,skillId:"language-expression"}));
@@ -261,7 +271,7 @@
       draft=normalized(record,bookId,book);mode="detail";tab="ratings";selectedDeco=null;
     }else{mode="shelf";draft=null;}
     dirty=false;retry=false;
-    if(!dialog.open)dialog.showModal();
+    if(!dialog.open) { if(window.LifeRPGModalManager?.show) window.LifeRPGModalManager.show(dialog); else dialog.showModal(); }
     render();return true;
   }
   function changeMode(next) {
@@ -328,5 +338,6 @@
     window.addEventListener("beforeunload",e=>{if(dialog.open&&(dirty||retry)){e.preventDefault();e.returnValue="";}});
   }
   document.addEventListener("click",e=>{const b=e.target.closest?.("[data-open-book-journal]");if(b){e.preventDefault();open(b.dataset.openBookJournal||null);}});
-  window.LifeRPGBookJournal={open,effort,milestones,skillReceipts,wrap};
+  window.LifeRPGBookJournal={open,effort,milestones,skillReceipts,wrap,summary};
+  if (typeof window.dispatchEvent === "function" && typeof CustomEvent === "function") window.dispatchEvent(new CustomEvent("life-rpg:book-journal-ready"));
 })();

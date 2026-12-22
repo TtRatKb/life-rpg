@@ -30,6 +30,12 @@ r.quotes.push({text:"copied passage ".repeat(1000)});
 assert.equal(api.effort(r,b).characters,2250);
 assert.equal(api.effort(r,b).ratingCount,6);
 assert.equal(api.effort(r,b).fields,6);
+const beforeSummary=JSON.stringify(r),summary=api.summary(r,b);
+assert.equal(summary.characters,2250);assert.equal(summary.notes,1);
+assert.equal(summary.reflections,6);assert.equal(summary.quotes,1);
+assert.equal(summary.overall,4.5);assert.equal(summary.ratingCount,6);
+assert.equal(JSON.stringify(r),beforeSummary);
+assert.equal(api.summary(null,b).characters,0);
 assert.equal(api.milestones(r,b).filter(m=>m.earned).length,12);
 state.bookJournalV1={schemaVersion:1,entries:[r]};
 let paid=t.awardMilestones(state,r,b);
@@ -59,8 +65,8 @@ assert.ok(t.cover({coverUrl:"https://example.test/a.jpg"}).includes("https://exa
 const normal=t.normalized({...r,decorations:[{id:"d",key:"clip"}]},b.id,b);
 assert.equal(normal.decorations[0].id,"d");assert.equal(normal.bookId,b.id);
 const html=read("index.html"),sw=read("service-worker.js");
-for(const asset of ["book-journal.js?v=1","book-journal.css?v=1","skills.js?v=0.31.4-book-journal1","library.js?v=0.31.4-kindle1","cloud-save.js?v=0.31.4-book-journal1","activity-log.js?v=0.31.4-book-journal1"]) {assert.ok(html.includes(asset),asset);assert.ok(sw.includes(asset),asset);}
-assert.ok(html.indexOf("book-journal.js?v=1")<html.indexOf("skills.js?v="));
+for(const asset of ["book-journal.js?v=2","book-journal.css?v=1","skills.js?v=0.31.4-book-journal1","library.js?v=0.31.4-readingmap1","cloud-save.js?v=0.31.4-book-journal1","activity-log.js?v=0.31.4-book-journal1"]) {assert.ok(html.includes(asset),asset);assert.ok(sw.includes(asset),asset);}
+assert.ok(html.indexOf("book-journal.js?v=2")<html.indexOf("skills.js?v="));
 assert.ok(read("skills.js").includes("bookJournalRewardIds.has(reward.id)"));
 assert.ok(read("bullet-journal-collections.js").includes("data-open-book-journal"));
 console.log("Book Journal: 12 milestones, 75 XP/coins, 31 distinct Skill XP, receipt recovery, no repeat awards, no quote rewards, Wrapped and PWA wiring passed.");
