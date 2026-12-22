@@ -206,7 +206,7 @@ class ReadingLibraryBrowserTests(unittest.TestCase):
         before=p.evaluate("window.scrollY")
         card.click()
         self.assertEqual(2,p.locator("#libraryBookDetail .library-book-page").count())
-        self.assertIn("Book 78",p.locator(".library-spread-title").inner_text())
+        self.assertEqual("Book 78",p.locator(".library-spread-title h2").text_content())
         self.assertIn("4.5",p.locator(".library-spread-overall").inner_text())
         p.locator("#libraryBookDetailClose").click()
         p.wait_for_function("!document.documentElement.classList.contains('rpg-modal-open')")
