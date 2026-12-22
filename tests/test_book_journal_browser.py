@@ -1,5 +1,7 @@
 """Real app/Library/Skills/Book Journal in an isolated browser, no Firebase."""
 import functools
+import json
+import os
 import http.server
 import pathlib
 import re
@@ -19,7 +21,7 @@ class BookJournalBrowserTests(unittest.TestCase):
         cls.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Handler, directory=str(ROOT)))
         threading.Thread(target=cls.server.serve_forever, daemon=True).start()
         cls.playwright = sync_playwright().start()
-        cls.browser = cls.playwright.chromium.launch(headless=True, args=["--no-sandbox"])
+        cls.browser = cls.playwright.chromium.launch(headless=True, args=["--no-sandbox"], executable_path=os.environ.get("CHROMIUM_PATH"))
         html = (ROOT / "index.html").read_text()
         html = re.sub(r"<script\b[^>]*>.*?</script>", "", html, flags=re.S)
         html = re.sub(r"<link\b[^>]*>", "", html)
@@ -138,6 +140,33 @@ class BookJournalBrowserTests(unittest.TestCase):
         p.locator("[data-bj-open=m]").click()
         self.assertEqual("4.5",p.locator("[data-bj-rating=overall]").input_value())
         self.assertEqual(4,self.count())
+
+    def test_chatgpt_import_preview_and_library_tag_search(self):
+        p=self.page
+        p.locator("[data-bj-rating=overall]").select_option("4.5")
+        p.locator("[data-bj-tab=import]").click()
+        prompt=p.locator("[data-bj-copy-source]").input_value()
+        self.assertIn('"bookId": "m"',prompt)
+        payload={"schema":"life-rpg-book-notes-v1","bookId":"m","ratings":{"overall":1,"plot":4},"tagGroups":{"character":["Golden Retriever"]},"notes":[{"text":"Synthetic personal voice note"}]}
+        p.locator("[data-bj-import-text]").fill(json.dumps(payload))
+        p.locator("[data-bj-preview]").click()
+        self.assertIn("existing value kept",p.locator("[data-bj-content]").inner_text())
+        self.assertEqual(0,self.count())
+        p.locator("[data-bj-apply]").click()
+        self.assertEqual(0,self.count())
+        p.locator("[data-bj-save]").click()
+        p.locator("[data-bj-tab=ratings]").click()
+        self.assertEqual("4.5",p.locator("[data-bj-rating=overall]").input_value())
+        self.assertEqual("Golden Retriever",p.locator("[data-bj-tag-group=character]").input_value())
+        p.locator("[data-bj-tab=notes]").click()
+        self.assertEqual("Synthetic personal voice note",p.locator('[data-bj-entry="notes:0:text"]').input_value())
+        p.locator("[data-bj-close]").click()
+        p.evaluate("LifeRPGApp.getState().bookLibrary.items[0].status='want';LifeRPGApp.renderAll()")
+        p.locator("#libraryStatusFilter").select_option("want")
+        p.locator("#librarySearch").fill("golden retriever")
+        self.assertEqual(1,p.locator('[data-library-detail="m"]').count())
+        p.locator("#librarySearch").fill("black cat")
+        self.assertEqual(0,p.locator('[data-library-detail="m"]').count())
 
     def test_failed_save_retry_and_state_replacement_no_double(self):
         p=self.page
