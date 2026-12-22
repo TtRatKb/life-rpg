@@ -228,6 +228,9 @@ class ReadingLibraryBrowserTests(unittest.TestCase):
         self.assertLessEqual(abs(p.evaluate("window.scrollY")-before),3)
         self.assertIn("5/5",card.inner_text())
         self.assertEqual(90,p.locator(".library-map-book").count())
+        # This fixture deliberately strips the cloud-sign-in scripts. On mobile,
+        # hide only that uninitialized fixture gate; production auth is untouched.
+        p.locator("#mobileCloudGate").evaluate("(e)=>e.classList.add('hidden')")
         p.set_viewport_size({"width":390,"height":780})
         card.click()
         p.wait_for_selector("#libraryBookDetail[open]")
