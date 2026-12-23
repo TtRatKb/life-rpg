@@ -319,6 +319,45 @@ class BookJournalBrowserTests(unittest.TestCase):
         p.set_viewport_size({"width":390,"height":844})
         self.assertTrue(p.locator("[data-bj-content]").evaluate("el=>el.scrollWidth<=el.clientWidth+1"))
 
+    def test_reread_history_keeps_prior_book_and_highlights(self):
+        p=self.page
+        p.locator("[data-bj-close]").click()
+        p.evaluate("""() => {
+          const s=LifeRPGApp.getState(), b=s.bookLibrary.items.find(x=>x.id==="audio");
+          b.finishedAt=new Date(2025,5,12).getTime();b.startedAt=new Date(2025,5,10).getTime();
+          LifeRPGApp.saveState();LifeRPGApp.renderAll();LifeRPGBookJournal.open("audio");
+        }""")
+        p.locator("[data-bj-rating=overall]").select_option("5")
+        p.locator("[data-bj-tab=quotes]").click()
+        p.locator("[data-bj-add=quotes]").click()
+        p.locator('[data-bj-entry="quotes:0:text"]').fill("A favourite passage.")
+        p.locator("[data-bj-save]").click()
+        p.locator("[data-bj-tab=history]").click()
+        p.once("dialog",lambda dialog:dialog.accept())
+        p.locator("[data-bj-reread-start]").click()
+        self.assertIn("Reread 1",p.locator("[data-bj-content]").inner_text())
+        p.locator("[data-bj-run-note]").last.fill("A new reading memory.")
+        p.locator("[data-bj-run-rating]").last.select_option("4.5")
+        p.locator("[data-bj-save]").click()
+        p.locator("[data-bj-tab=quotes]").click()
+        self.assertEqual("A favourite passage.",p.locator('[data-bj-entry="quotes:0:text"]').input_value())
+        p.locator("[data-bj-close]").click()
+        p.locator("#libraryStatusFilter").select_option("reading")
+        p.locator('[data-library-detail="audio"]').click()
+        p.once("dialog",lambda dialog:dialog.accept())
+        p.locator("#libraryBookDetail [data-book-finish-reread]").click()
+        p.reload(wait_until="domcontentloaded")
+        p.wait_for_function("window.LifeRPGBookJournal")
+        p.evaluate("LifeRPGBookJournal.open('audio')")
+        p.locator("[data-bj-tab=history]").click()
+        self.assertIn("Reread 1 · Completed",p.locator("[data-bj-content]").inner_text())
+        self.assertEqual("A new reading memory.",p.locator("[data-bj-run-note]").last.input_value())
+        self.assertEqual("4.5",p.locator("[data-bj-run-rating]").last.input_value())
+        p.locator("[data-bj-tab=ratings]").click()
+        self.assertEqual("5",p.locator("[data-bj-rating=overall]").input_value())
+        self.assertEqual(1,p.evaluate("LifeRPGBookJournal.readingStats(LifeRPGApp.getState(),2025).completedReads"))
+        self.assertEqual(1,p.evaluate("LifeRPGBookJournal.readingStats(LifeRPGApp.getState(),new Date().getFullYear()).rereads"))
+
     def test_wrapped_month_and_award_persistence(self):
         p=self.page
         p.locator("[data-bj-mode=shelf]").click()
