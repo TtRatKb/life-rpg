@@ -64,6 +64,31 @@ class ReadingLibraryBrowserTests(unittest.TestCase):
         else:
             route.continue_()
 
+    def test_mixed_media_import_and_quick_classification(self):
+        p = self.page
+        p.locator("#bulkAddBooksButton").click()
+        p.locator("#bookPasteTab").click()
+        p.locator("#bookBulkText").fill("Example Manga 1 | Writer | 190 | Example Manga | 1 | | owned | physical | Manga | | | | | manga | finished\nExample Manga 2 | Writer | 200 | Example Manga | 2 | | owned | physical | | | | | | book | want\nNovel | Writer | 300 | | | | unowned | kindle | | | | | | book | reading")
+        p.locator("#bookBulkSubmit").click()
+        before = p.evaluate("LifeRPGLibrary.getItems()")
+        self.assertEqual(["manga", "book", "book"], [x["kind"] for x in before])
+        self.assertEqual(["finished", "want", "reading"], [x["status"] for x in before])
+        self.assertIsNone(before[0]["finishedAt"])
+        p.locator("#libraryBulkEditOpen").click()
+        p.locator("#libraryBulkEditSearch").fill("Example Manga")
+        p.locator("#libraryBulkEditAll").check()
+        p.locator("#libraryBulkEdit-kind").select_option("manga")
+        p.locator("#libraryBulkEdit-status").select_option("finished")
+        p.locator("#libraryBulkEditApply").click()
+        p.locator("#libraryBulkEditSave").click()
+        after = p.evaluate("LifeRPGLibrary.getItems()")
+        self.assertEqual([x["id"] for x in before], [x["id"] for x in after])
+        self.assertEqual(["manga", "manga", "book"], [x["kind"] for x in after])
+        self.assertEqual(["finished", "finished", "reading"], [x["status"] for x in after])
+        self.assertIsNone(after[1]["finishedAt"])
+        self.assertEqual(before[1]["currentPage"], after[1]["currentPage"])
+        self.assertEqual([], p.evaluate("LifeRPGApp.getState().bookLibrary.logs"))
+
     def test_catalog_search_series_import_and_duplicate_safety(self):
         # Simulated independent providers (no personal data or live third-party calls).
         def google(route):
