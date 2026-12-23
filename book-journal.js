@@ -936,72 +936,138 @@
     ["author","🗝️","A New World","Discover a new author you love."],
     ["crown","👑","The Crown Jewel","Find a new all-time favourite."]
   ];
-  let adventureMessage = "", adventureRetry = false;
+  const CHALLENGE_YEAR=2027;
+  const CHALLENGE_TABS=[["home","My Challenges"],["adventure","Reading Adventure"],["romance","Romance Tropes"],["bingo","Reading Bingo"],["alphabet","A–Z Challenge"],["goal","12 Reads"]];
+  const ROMANCE_TASKS=[
+    ["golden","Golden retriever","Golden Retriever"],["grumpy","Grumpy / sunshine","Grumpy x Sunshine,Grumpy Sunshine,Grumpy/Sunshine"],
+    ["whychoose","Why choose","Why Choose,Reverse Harem"],["proximity","Forced proximity","Forced Proximity"],
+    ["academy","Academy romance","Academy,University,College"],["slowburn","Slow burn","Slow Burn"],
+    ["soulmates","Soulmates","Soulmates,Fated Mates"],["protective","Protective love interest","Protective,Protective MMC"],
+    ["fallsfirst","He falls first","He Falls First"],["foundfamily","Found family","Found Family"],
+    ["monster","Monster romance","Monster Romance"],["rivals","Rivals to lovers","Rivals to Lovers,Enemies to Lovers"]
+  ];
+  const BINGO_TASKS=[
+    ["dragon","A book with dragons","Dragons,Dragon Shifter"],["cover","A cover you adore",""],["friend","Recommended by someone",""],["reread","A favourite reread",""],
+    ["magic","A magical world","Magic,Fantasy"],["newauthor","A new-to-you author",""],["shelf","From your own shelf",""],["laugh","Made you laugh","Funny,Humour"],
+    ["heart","Made your heart flutter","Romance"],["short","A short read","Novella,Short Story"],["surprise","A delightful surprise",""],["manga","A manga or webtoon","Manga,Webtoon"],
+    ["winter","A cozy reading night","Cozy"],["series","Finish a series",""],["quote","A quote worth saving",""],["world","A world you would visit",""]
+  ];
+  let adventureMessage="",adventureRetry=false,challengeTab="home",challengePage=0,challengePick=null,challengeQuery="",challengeAll=false;
   function adventureState(root) {
-    const saved = obj(root.bookJournalV1?.readingAdventure2027);
-    return {...saved, custom:arr(saved.custom), hidden:arr(saved.hidden), completed:obj(saved.completed)};
+    const saved=obj(root.bookJournalV1?.readingAdventure2027);
+    return {...saved,custom:arr(saved.custom),hidden:arr(saved.hidden),completed:obj(saved.completed)};
   }
   function adventureTasks(state) {
-    return [...ADVENTURE_TASKS, ...state.custom.filter(task=>Array.isArray(task)&&task.length===4)];
+    return [...ADVENTURE_TASKS,...state.custom.filter(task=>Array.isArray(task)&&task.length===4)];
   }
-  function adventurePage() {
-    const root=app.getState(), state=adventureState(root), tasks=adventureTasks(state);
-    const active=tasks.filter(([key])=>!state.hidden.includes(key));
-    const completed=active.filter(([key])=>state.completed[key]).length;
-    const finished=books(root).filter(book=>book.status==="finished").sort((a,b)=>String(a.title).localeCompare(String(b.title)));
-    return `<div class="bj-book-header" data-theme="sage"><div><span class="bj-kicker">Reading Challenges</span><h2>The Reading Adventure 2027</h2>
-      <p>${completed} / ${active.length} discoveries · No deadline</p><progress max="${Math.max(active.length,1)}" value="${completed}" aria-label="Completed selected challenges"></progress></div></div>
-      <p>Make this adventure your own. The book picker contains your finished reads, not automatic trope matches. Choose a book that fits, or record a reading memory.</p>
-      <div class="bj-adventure-grid">${active.map(([key,icon,name,description])=>{
-        const done=state.completed[key], optionList=finished.map(book=>`<option value="${esc(book.id)}">${esc(book.title)}${book.author?" — "+esc(book.author):""}</option>`).join("");
-        return `<article class="bj-entry bj-adventure-card ${done?"completed":""}"><span class="bj-adventure-icon">${icon}</span><h3>${esc(name)}</h3><p>${esc(description)}</p>
-          ${done?`<p><strong>${esc(done.title)}</strong></p><button type="button" data-bj-adventure-undo="${esc(key)}">Edit completion</button>`:
-            `<label>Manually select a matching finished read<select data-bj-adventure-book="${esc(key)}"><option value="">Select a book…</option>${optionList}</select></label>
-            <label>Or enter a reading memory<input data-bj-adventure-memory="${esc(key)}" maxlength="250" placeholder="Book title or reread memory"></label>
-            <button type="button" data-bj-adventure-complete="${esc(key)}">Mark complete</button>`}
-          <button type="button" data-bj-adventure-hide="${esc(key)}">Set aside</button></article>`;
-      }).join("")}</div>
-      <details><summary>Personalize your adventure</summary>
-      ${tasks.filter(([key])=>state.hidden.includes(key)).map(([key,icon,name])=>`<p>${icon} ${esc(name)} <button type="button" data-bj-adventure-show="${esc(key)}">Add back</button></p>`).join("")}
-      <label>Custom challenge<input data-bj-adventure-custom maxlength="120" placeholder="e.g. Discover a new monster romance"></label>
-      <button type="button" data-bj-adventure-add>Add challenge</button></details>
-      <p role="status">${esc(adventureMessage)}</p>${adventureRetry?'<button type="button" data-bj-adventure-retry>Retry save</button>':""}`;
+  function challengeTasks(state,tab){
+    if(tab==="adventure")return adventureTasks(state).filter(([key])=>!state.hidden.includes(key)).map(([key,icon,title,description])=>({key,icon,title,description,tags:[]}));
+    if(tab==="alphabet")return Array.from("ABCDEFGHIJKLMNOPQRSTUVWXYZ",letter=>({key:"az:"+letter,title:letter,letter,tags:[]}));
+    const tasks=tab==="romance"?ROMANCE_TASKS:tab==="bingo"?BINGO_TASKS:[];
+    return tasks.map(([key,title,tags])=>({key:tab+":"+key,title,tags:tags.split(",").filter(Boolean)}));
   }
-  function saveAdventure(root,state) {
+  function challengeReadRows(root,year=CHALLENGE_YEAR){
+    return books(root).flatMap(book=>completedReads(book).filter(run=>readingDate(run.finishedAt)?.getFullYear()===year).map(run=>({book,run})))
+      .sort((a,b)=>Number(readingDate(a.run.finishedAt))-Number(readingDate(b.run.finishedAt))||String(a.book.title).localeCompare(String(b.book.title)));
+  }
+  function challengeLetter(title){
+    return String(title||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim().replace(/^(?:the|a|an|der|die|das|ein|eine)\s+/i,"").match(/^[a-z]/i)?.[0].toUpperCase()||"";
+  }
+  function challengeBooks(root,tab,task,query="",showAll=false){
+    // Legacy adventure has no deadline. New annual boards use recorded 2027 reads.
+    const dated=tab==="adventure"?books(root).filter(b=>b.status==="finished"):challengeReadRows(root).map(r=>r.book);
+    const uniq=[...new Map(dated.map(b=>[b.id,b])).values()];
+    const matching=uniq.filter(b=>!task.letter||challengeLetter(b.title)===task.letter);
+    const tagMatch=b=>task.tags?.length&&allTags(find(String(b.id),root)).some(t=>task.tags.some(h=>t.toLowerCase()===h.toLowerCase()));
+    const q=query.toLowerCase().trim();
+    return matching.filter(b=>[b.title,b.author,b.series].join(" ").toLowerCase().includes(q))
+      .filter(b=>showAll||!task.tags?.length||q||tagMatch(b))
+      .sort((a,b)=>Number(Boolean(tagMatch(b)))-Number(Boolean(tagMatch(a)))||String(a.title).localeCompare(String(b.title)));
+  }
+  function bingoLines(state){
+    const cells=Array.from({length:4},(_,r)=>[r*2,r*2+1,8+r*2,9+r*2]);
+    const lines=[...cells,...Array.from({length:4},(_,c)=>cells.map(row=>row[c])),cells.map((row,i)=>row[i]),cells.map((row,i)=>row[3-i])];
+    return lines.filter(line=>line.every(i=>own(state.completed,"bingo:"+BINGO_TASKS[i][0]))).length;
+  }
+  function challengeProgress(state,tab){
+    const tasks=challengeTasks(state,tab);return {total:tasks.length,done:tasks.filter(t=>own(state.completed,t.key)).length};
+  }
+  function challengeCandidatesMarkup(root,task){
+    const matches=challengeBooks(root,challengeTab,task,challengeQuery,challengeAll);
+    return matches.slice(0,8).map(book=>`<button type="button" class="bj-challenge-candidate" data-bj-challenge-book="${esc(book.id)}">${cover(book)}<span><strong>${esc(book.title)}</strong><small>${esc(book.author||"")}</small></span><span aria-hidden="true">✓</span></button>`).join("")+(matches.length>8?"<small>Search for more matching titles.</small>":matches.length?"":"<p>No matching books. Try searching, show all eligible reads, or add a memory.</p>");
+  }
+  function challengeEditor(root,state,task){
+    const done=state.completed[task.key];
+    if(done)return `<h2>${esc(task.title)}</h2><section class="bj-challenge-picked"><p>✓ ${esc(done.title)}</p>${done.bookId&&(bookFor(done.bookId,root)||find(done.bookId,root))?`<button type="button" data-bj-open="${esc(done.bookId)}">Read journal ↗</button>`:""}<button type="button" data-bj-challenge-undo>Remove completion</button></section><button type="button" data-bj-challenge-cancel>Back to board</button>`;
+    return `<div class="bj-challenge-editor-heading"><h2>${esc(task.title)}</h2><button type="button" data-bj-challenge-cancel>Cancel</button></div>
+      ${task.description?`<p>${esc(task.description)}</p>`:""}<p>${challengeTab==="adventure"?"Choose any matching finished read.":"Choose a matching read completed in 2027."}</p>
+      <label>Find a title<input type="search" data-bj-challenge-search value="${esc(challengeQuery)}" placeholder="Title, author, series"></label>
+      ${task.tags?.length?`<label class="bj-challenge-toggle"><input type="checkbox" data-bj-challenge-all ${challengeAll?"checked":""}> Show all eligible reads, even without matching tags</label>`:""}
+      <div class="bj-challenge-candidates" data-bj-challenge-candidates>${challengeCandidatesMarkup(root,task)}</div>
+      <label>${challengeTab==="adventure"?"Or add a reading memory":"Or add an undated 2027 reading memory"}<input data-bj-challenge-memory maxlength="250" placeholder="Book title or reading memory"></label>
+      <button type="button" data-bj-challenge-memory-save>Mark complete</button>`;
+  }
+  function challengeTile(root,state,task){
+    const done=state.completed[task.key],book=done?.bookId&&bookFor(done.bookId,root);
+    return `<button type="button" class="bj-challenge-tile ${done?"is-complete":""}" data-bj-challenge-pick="${esc(task.key)}" aria-label="${esc(task.title+(done?", completed with "+done.title:""))}"><span class="bj-challenge-tile-label">${task.icon?esc(task.icon)+" ":""}${esc(task.title)}</span>${done?`<span class="bj-challenge-result">${book?cover(book):""}<span>${esc(done.title)}</span><b aria-hidden="true">✓</b></span>`:`<span class="bj-challenge-empty">${task.letter?"":task.description?esc(task.description):"Choose a read"}${task.letter?"+":""}</span>`}</button>`;
+  }
+  function adventurePage(){
+    const root=app.getState(),state=adventureState(root),reads=challengeReadRows(root);
+    const tasks=challengeTasks(state,challengeTab),progress=challengeProgress(state,challengeTab),picked=tasks.find(t=>t.key===challengePick);
+    const page=(html,n)=>`<section class="bj-reading-page"><div class="bj-reading-paper-content">${html}</div><span class="bj-reading-number">${n}</span></section>`;
+    const tabLink=(key,title,detail)=>`<button type="button" class="bj-index-chapter" data-bj-challenge-tab="${key}"><span><strong>${title}</strong><small>${detail}</small></span><span aria-hidden="true">↗</span></button>`;
+    let left,right;
+    const goalOn=Boolean(state.goalEnabled);
+    if(challengeTab==="home"){
+      left=`<div class="bj-index-title"><h2>Reading Challenges 2027</h2></div><p>Choose the challenges that sound fun. You can leave any page unfinished.</p><div class="bj-challenge-overview">${CHALLENGE_TABS.slice(1).map(([k,l])=>{const p=challengeProgress(state,k);return tabLink(k,l,k==="goal"?(goalOn?reads.length+" reads · optional goal":"Optional · not enabled"):p.done+" / "+p.total+" discoveries");}).join("")}</div>`;
+      right=`<h2>My reading adventures</h2><div class="bj-challenge-home-covers">${reads.slice(-6).map(({book})=>`<button type="button" data-bj-open="${esc(book.id)}">${cover(book)}<small>${esc(book.title)}</small></button>`).join("")}</div><p>${reads.length?reads.length+" recorded reading rounds in 2027.":"Your 2027 reading memories will appear here as you go."}</p><p>Book matches are suggestions, not automatic completions. A manually added memory can count when an earlier read has no recorded date.</p>`;
+    }else if(challengeTab==="goal"){
+      left=`<h2>12 reads in 2027</h2><p>An optional year-long challenge. Rereads count, and there is no monthly target.</p><button type="button" data-bj-challenge-goal>${goalOn?"Turn off this goal":"Enable 12-read challenge"}</button>${goalOn?`<h3>${reads.length} / 12 reads</h3><div class="bj-challenge-goal-grid">${Array.from({length:6},(_,i)=>reads[i]?challengeGoalCover(reads[i].book):'<span class="bj-goal-empty" aria-label="Empty reading slot"></span>').join("")}</div>`:""}`;
+      right=`<h2>My finished reads</h2>${goalOn?`<div class="bj-challenge-goal-grid">${Array.from({length:6},(_,i)=>reads[i+6]?challengeGoalCover(reads[i+6].book):'<span class="bj-goal-empty" aria-label="Empty reading slot"></span>').join("")}</div>${reads.length>12?`<p>+ ${reads.length-12} more recorded reads.</p>`:""}`:"<p>Enable the challenge if you ever feel like tracking a number. Your existing reading statistics remain available without it.</p>"}`;
+    }else{
+      const title=CHALLENGE_TABS.find(([k])=>k===challengeTab)[1],size=challengeTab==="alphabet"?13:challengeTab==="bingo"?8:6;
+      const max=Math.max(0,Math.ceil(tasks.length/(size*2))-1);challengePage=Math.max(0,Math.min(max,challengePage));
+      const start=challengePage*size*2;
+      const grid=(items)=>`<div class="bj-challenge-grid" data-board="${challengeTab}">${items.map(t=>challengeTile(root,state,t)).join("")}</div>`;
+      left=`<h2>${esc(title)}</h2><p class="bj-challenge-progress">${progress.done} / ${progress.total} ${challengeTab==="adventure"?"discoveries":"completed"}</p>${grid(tasks.slice(start,start+size))}`;
+      right=picked?challengeEditor(root,state,picked):`<h2>${challengeTab==="alphabet"?"N–Z":challengeTab==="bingo"?"Reading Bingo":esc(title)}</h2>${challengeTab==="bingo"?`<p class="bj-challenge-progress">${bingoLines(state)} bingo lines</p>`:""}${grid(tasks.slice(start+size,start+size*2))}${challengeTab==="alphabet"?"<small>Use the first letter of the title; leading English/German articles are ignored.</small>":""}${challengeTab==="adventure"?`<details class="bj-challenge-custom"><summary>Personalize your adventure</summary>${adventureTasks(state).filter(([key])=>state.hidden.includes(key)).map(([k,icon,name])=>`<p>${esc(name)} <button type="button" data-bj-challenge-show="${esc(k)}">Add back</button></p>`).join("")}<label>Custom challenge<input data-bj-challenge-custom maxlength="120" placeholder="e.g. Explore a magical world"></label><button type="button" data-bj-challenge-add>Add challenge</button></details>`:""}`;
+      if(picked&&challengeTab==="adventure")right+=`<button type="button" data-bj-challenge-hide="${esc(picked.key)}">Set aside</button>`;
+    }
+    const nav=`<nav class="bj-reading-register" aria-label="Challenge registers">${CHALLENGE_TABS.map(([k,l])=>`<button type="button" data-bj-challenge-tab="${k}" aria-pressed="${challengeTab===k}">${esc(k==="adventure"?"Adventure":k==="alphabet"?"A–Z":k==="romance"?"Tropes":k==="home"?"Contents":l)}</button>`).join("")}</nav>`;
+    const pageSize=challengeTab==="alphabet"?13:challengeTab==="bingo"?8:6,maxPage=Math.max(0,Math.ceil(tasks.length/(pageSize*2))-1);
+    return `<div class="bj-reading-shell bj-challenge-shell"><div class="bj-reading-book">${page(left,challengePage*2+1)}${page(right,challengePage*2+2)}${nav}</div><div class="bj-reading-turn"><button type="button" data-bj-challenge-tab="home">‹ Contents</button>${maxPage>0?`<button type="button" data-bj-challenge-page="-1" ${challengePage===0?"disabled":""}>Previous</button><button type="button" data-bj-challenge-page="1" ${challengePage===maxPage?"disabled":""}>Next</button>`:""}<span role="status">${esc(adventureMessage)}</span>${adventureRetry?'<button type="button" data-bj-challenge-retry>Retry save</button>':""}</div></div>`;
+  }
+  function challengeGoalCover(book){return `<button type="button" data-bj-open="${esc(book.id)}">${cover(book)}<small>${esc(book.title)}</small></button>`;}
+  function saveAdventure(root,state){
     root.bookJournalV1={...obj(root.bookJournalV1),schemaVersion:Math.max(1,Number(root.bookJournalV1?.schemaVersion)||1),entries:records(root),readingAdventure2027:state};
     adventureRetry=app.saveState({source:"book-journal-reading-adventure"})===false;
-    adventureMessage=adventureRetry?"Local save failed. Retry or export your progress.":"Adventure saved locally.";
+    adventureMessage=adventureRetry?"Local save failed. Retry or export your progress.":"Saved locally.";
     render(false);
   }
-  function adventureClick(data,button) {
-    const root=app.getState(), state=adventureState(root);
-    const key=data.bjAdventureComplete||data.bjAdventureUndo||data.bjAdventureHide||data.bjAdventureShow;
-    if(data.bjAdventureRetry!==undefined){saveAdventure(root,state);return;}
-    if(data.bjAdventureAdd!==undefined){
-      const name=dialog.querySelector("[data-bj-adventure-custom]")?.value.trim();
-      if(!name)return;
-      state.custom.push(["custom-"+id(),"✦",name,""]);
-    } else {
-      if(!adventureTasks(state).some(task=>task[0]===key))return;
-      if(data.bjAdventureComplete!==undefined){
-        const card=button.closest("article");
-        const book=bookFor(card.querySelector("select").value,root);
-        const memory=card.querySelector("input").value.trim();
-        if(!memory&&book?.status!=="finished"){
-          adventureMessage="Choose a finished read or enter a reading memory.";
-          const message=dialog.querySelector(".bj-content [role=status]");
-          if(message)message.textContent=adventureMessage;
-          return;
-        }
-        state.completed[key]={bookId:book?.id||null,title:memory||book.title,at:today()};
-      } else if(data.bjAdventureUndo!==undefined) {
-        delete state.completed[key];
-      } else if(data.bjAdventureHide!==undefined) {
-        state.hidden=[...new Set([...state.hidden,key])];
-      } else {
-        state.hidden=state.hidden.filter(value=>value!==key);
-      }
-    }
+  function challengeClick(data){
+    const root=app.getState(),state=adventureState(root),task=challengeTasks(state,challengeTab).find(t=>t.key===challengePick);
+    const clear=()=>{challengePick=null;challengeQuery="";challengeAll=false;};
+    if(data.bjChallengeTab!==undefined){if(!CHALLENGE_TABS.some(([k])=>k===data.bjChallengeTab))return;challengeTab=data.bjChallengeTab;challengePage=0;clear();render();return;}
+    if(data.bjChallengePage!==undefined){challengePage+=Number(data.bjChallengePage);clear();render();return;}
+    if(data.bjChallengePick!==undefined){if(!challengeTasks(state,challengeTab).some(t=>t.key===data.bjChallengePick))return;clear();challengePick=data.bjChallengePick;render(false);return;}
+    if(data.bjChallengeCancel!==undefined){clear();render(false);return;}
+    if(data.bjChallengeRetry!==undefined){saveAdventure(root,state);return;}
+    if(data.bjChallengeGoal!==undefined){state.goalEnabled=!state.goalEnabled;}
+    else if(data.bjChallengeAdd!==undefined){
+      const name=dialog.querySelector("[data-bj-challenge-custom]")?.value.trim();if(!name)return;state.custom=[...state.custom,["custom-"+id(),"✦",name,""]];challengePage=Math.floor((challengeTasks(state,"adventure").length-1)/12);
+    }else if(data.bjChallengeShow!==undefined){
+      if(!adventureTasks(state).some(t=>t[0]===data.bjChallengeShow))return;
+      state.hidden=state.hidden.filter(key=>key!==data.bjChallengeShow);
+    }else if(data.bjChallengeHide!==undefined&&task&&challengeTab==="adventure"){
+      state.hidden=[...new Set([...state.hidden,task.key])];clear();
+    }else if(task&&data.bjChallengeUndo!==undefined){delete state.completed[task.key];clear();}
+    else if(task&&(data.bjChallengeBook!==undefined||data.bjChallengeMemorySave!==undefined)){
+      const book=data.bjChallengeBook!==undefined?challengeBooks(root,challengeTab,task,"",true).find(b=>String(b.id)===data.bjChallengeBook):null;
+      const memory=data.bjChallengeMemorySave!==undefined?dialog.querySelector("[data-bj-challenge-memory]")?.value.trim():"";
+      if(!book&&!memory){adventureMessage="Choose a finished read or enter a reading memory.";render(false);return;}
+      if(task.letter&&memory&&challengeLetter(memory)!==task.letter){adventureMessage="The title must start with "+task.letter+" (ignoring leading articles).";const status=dialog.querySelector(".bj-challenge-shell [role=status]");if(status)status.textContent=adventureMessage;return;}
+      state.completed[task.key]={bookId:book?.id||null,title:memory||book.title,at:today()};clear();
+    }else return;
     saveAdventure(root,state);
   }
 
@@ -1087,7 +1153,7 @@
     if(!dialog)return;
     const main=content();
     const prevScroll=main.scrollTop;
-    dialog.classList.toggle("bj-reading-mode",mode==="index"||mode==="tracker"||mode==="detail"&&tab==="memory");
+    dialog.classList.toggle("bj-reading-mode",mode==="index"||mode==="tracker"||mode==="adventure"||mode==="detail"&&tab==="memory");
     const reviewRows=mode==="detail"&&reviewBrowse?reviewIndexRows():[],reviewI=reviewRows.findIndex(r=>r.bookId===draft?.bookId);
     const reviewNav=reviewI<0?"":`<button type="button" data-bj-review-step="-1" ${reviewI===0?"disabled":""}>‹ Previous review</button><button type="button" data-bj-review-step="1" ${reviewI===reviewRows.length-1?"disabled":""}>Next review ›</button>`;
     dialog.querySelector("[data-bj-nav]").innerHTML=mode==="detail"?`<button type="button" data-bj-mode="index">← Reading Journal</button>${reviewNav}<button type="button" data-bj-mode="shelf">Bookshelf</button>${tabs.map(([k,label])=>`<button type="button" data-bj-tab="${k}" aria-pressed="${tab===k}">${label}</button>`).join("")}` :[["index","Reading Journal"],["shelf","All journal entries"],["collection","Quote collection"],["characters","Character Collection"],["series","Series Journal"],["adventure","Reading Challenges"],["tracker","Reading Tracker"],["wrapped","Reading Wrapped"],["awards","Book Awards"]].map(([k,label])=>`<button type="button" data-bj-mode="${k}" aria-pressed="${mode===k}">${label}</button>`).join("");
@@ -1119,7 +1185,7 @@
   function changeMode(next) {
     if((mode==="detail"||seriesDirty)&&!canLeave())return;
     if(!["index","shelf","collection","characters","series","adventure","tracker","wrapped","awards"].includes(next))return;
-    seriesDirty=false;if(next==="series")seriesSelected="";
+    seriesDirty=false;if(next==="series")seriesSelected="";if(next==="adventure"){challengeTab="home";challengePage=0;challengePick=null;challengeQuery="";challengeAll=false;}
     mode=next;draft=null;reviewBrowse=false;dirty=false;retry=false;render();
   }
   function close() {if(!canLeave())return;dialog.close();draft=null;dirty=false;retry=false;seriesDirty=false;}
@@ -1131,6 +1197,7 @@
     if(d.bjSearch!==undefined){query=t.value;dialog.querySelector("[data-bj-shelf]").innerHTML=shelfCards();return;}
     if(d.bjFilter!==undefined){tagFilter=t.value;dialog.querySelector("[data-bj-shelf]").innerHTML=shelfCards();return;}
     if(d.bjYear!==undefined){year=Number(t.value);trackerDay="";awardFeedback="";render();return;}
+    if(mode==="adventure"&&(d.bjChallengeSearch!==undefined||d.bjChallengeAll!==undefined)){if(d.bjChallengeSearch!==undefined)challengeQuery=t.value;else challengeAll=t.checked;const root=app.getState(),task=challengeTasks(adventureState(root),challengeTab).find(t=>t.key===challengePick);if(task)dialog.querySelector("[data-bj-challenge-candidates]").innerHTML=challengeCandidatesMarkup(root,task);return;}
     if(d.bjTrackPeriod!==undefined){trackerMonth=Number(t.value);trackerDay="";render();return;}
     if(d.bjMonth!==undefined){wrappedMonth=Number(t.value);awardFeedback="";render();return;}
     if(d.bjCharacterSearch!==undefined){
@@ -1207,7 +1274,7 @@
       if(d.bjSeriesBack!==undefined)return selectSeries("");
       if(d.bjSeriesSave!==undefined)return saveSeries();
     }
-    if(mode==="adventure"&&Object.keys(d).some(key=>key.startsWith("bjAdventure")))return adventureClick(d,b);
+    if(mode==="adventure"&&Object.keys(d).some(key=>key.startsWith("bjChallenge")))return challengeClick(d);
     if(!draft)return;
     if(d.bjTagToggle!==undefined&&own(STARTER_TAGS,d.bjTagToggle)){
       const k=d.bjTagToggle,tag=d.tagValue,current=groupTags(draft,k),has=current.some(t=>t.toLowerCase()===tag.toLowerCase());
@@ -1312,6 +1379,6 @@
     window.addEventListener("beforeunload",e=>{if(dialog.open&&(dirty||retry||seriesDirty)){e.preventDefault();e.returnValue="";}});
   }
   document.addEventListener("click",e=>{const b=e.target.closest?.("[data-open-book-journal]");if(b){e.preventDefault();if(open(b.dataset.openBookJournal||null,b.dataset.journalTab||"memory")&&b.dataset.journalMode)changeMode(b.dataset.journalMode);}});
-  window.LifeRPGBookJournal={open,effort,milestones,skillReceipts,wrap,summary,allTags,prepareImport,mergeCatalogTags,seriesGroups,readingStats,awardCandidates,awardsForBook,parseClippings,mergeClippings,completedReads,tagPool,reviewIndexRows,readingActivity,pageTone};
+  window.LifeRPGBookJournal={open,effort,milestones,skillReceipts,wrap,summary,allTags,prepareImport,mergeCatalogTags,seriesGroups,readingStats,awardCandidates,awardsForBook,parseClippings,mergeClippings,completedReads,tagPool,reviewIndexRows,readingActivity,pageTone,challengeReadRows,challengeLetter,challengeBooks,challengeTasks,challengeProgress,bingoLines};
   if (typeof window.dispatchEvent === "function" && typeof CustomEvent === "function") window.dispatchEvent(new CustomEvent("life-rpg:book-journal-ready"));
 })();
