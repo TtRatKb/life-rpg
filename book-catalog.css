@@ -142,3 +142,38 @@
   .library-map-heading { align-items:flex-start; }
   #libraryBoard.library-overview-mode { grid-template-columns:repeat(auto-fill,minmax(min(130px,100%),1fr)); gap:7px; }
 }
+/* Collection details: real cover art when known, designed cloth spines otherwise. */
+.library-gallery-cover{outline:2px solid var(--status-ink,#b8a99d);outline-offset:1px;transition:box-shadow .16s,transform .16s}
+.library-gallery-cover img[hidden]{display:none}
+.library-cover-placeholder{background:linear-gradient(125deg,#fff1,transparent 55%,#0002),var(--book-cloth);border:1px solid #fff3;box-shadow:inset 4px 0 #0003,inset 0 0 0 5px #fff2,inset 0 0 0 7px #0001}
+.library-cover-placeholder small{max-width:95%;font-family:Georgia,serif;white-space:normal!important;text-align:center;line-height:1.15}
+.library-cover-stickers{position:absolute;bottom:6px;left:5px;right:5px;display:flex;flex-wrap:wrap;gap:3px;z-index:3;align-items:end;pointer-events:none}
+.library-book-sticker{display:inline-grid;place-items:center;flex:none;width:23px;height:23px;border:1px solid #fff8;border-radius:6px;box-shadow:0 1px 3px #20160e50;font-weight:bold;font-size:13px;font-family:Georgia,serif;color:#494130;background:#f8ecd5}
+.sticker-finished{background:#d6e8cc;color:#365b42}.sticker-rated{background:#f9df9c;color:#7a501d}.sticker-journal{background:#d9d4eb;color:#53436c}.sticker-quotes{background:#f3d9d4;color:#884d56}
+.library-list-stickers{display:flex;gap:4px;margin:4px 0}.library-list-stickers:empty{display:none}
+.library-map-book .library-gallery-cover{width:100%;margin-bottom:5px;flex-shrink:0}
+.library-map-book .library-cover-placeholder strong{-webkit-line-clamp:4;display:-webkit-box}
+.library-map-book{padding:7px;gap:5px;border-top-width:2px;background:#fff8ee}
+.library-map-book .library-map-book-rating{margin-top:0}
+.library-shelf-section{background:#a87955;box-shadow:inset 0 0 0 3px #e4b78d65,0 6px 15px #52372520;border:1px solid #795235}
+.library-shelf-section header{color:#fff3dc}
+.library-shelf-wood{background:repeating-linear-gradient(to bottom,#98745a 0,#e1c4a4 183px,#9a693f 183px,#bb8a59 193px,#684927 195px,#795131 204px);border-left-color:#795131;border-right-color:#795131;padding-inline:12px}
+.library-shelf-slot{height:204px;padding-bottom:21px}
+.library-shelf-spine{background:linear-gradient(90deg,#0004 0,#fff3 7%,transparent 14%,#fff1 48%,#0003 94%),var(--book-cloth);border-radius:4px 5px 3px 3px;padding:5px 3px;justify-content:space-between;overflow:hidden;box-shadow:inset 0 0 0 2px #fff2,inset 0 -7px #0002,2px 2px 2px #3b291a55}
+.library-shelf-spine::before,.library-shelf-spine::after{content:"";position:absolute;left:2px;right:2px;height:3px;border-top:1px solid #d5bc8e88;border-bottom:1px solid #d5bc8e88;pointer-events:none}
+.library-shelf-spine::before{top:15px}.library-shelf-spine::after{bottom:15px}
+.shelf-spine-decoration{border:0;padding:0;font-size:12px}
+.shelf-spine-title{flex:1;min-height:0;max-height:none;white-space:normal;overflow:hidden;font-size:.82rem;text-align:center;line-height:1.05}
+.shelf-spine-author{font-family:Georgia,serif;font-size:.58rem;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1}
+.shelf-spine-marks{display:flex;flex-wrap:wrap;gap:2px;justify-content:center;max-width:100%;z-index:1}
+.shelf-spine-marks .library-book-sticker{height:12px;width:12px;border-radius:3px;font-size:8px;box-shadow:none}
+.library-cover-counts{display:grid;gap:5px;margin:9px 0 12px;font-size:.85rem}.library-cover-counts progress{width:100%;height:10px;accent-color:#6b9376}
+.library-cover-counts b{color:#527a56}
+#libraryBoard.collection-list-mode-v291 .library-book-card-v16{border-radius:9px;background:#fff9ee;color:#4f4038;box-shadow:0 2px 5px #362c2214;min-height:0}
+#libraryBoard.collection-list-mode-v291 .library-book-body-v16{padding:.75rem 1rem}
+#libraryBoard.collection-list-mode-v291 .library-book-copy-v16 h3{font-family:Georgia,serif;font-size:1.15rem}
+#libraryBoard.collection-list-mode-v291 .library-book-tags-v16{gap:.3rem}
+#libraryBoard.collection-list-mode-v291 .library-book-meta-v16{margin-top:.25rem}
+#libraryBoard.collection-list-mode-v291 .library-book-actions-v16{margin-top:.4rem}
+.library-mark-legend{display:flex;flex-wrap:wrap;align-items:center;gap:4px 7px;font-size:.78rem;margin:10px 0}
+.library-mark-legend .library-book-sticker{width:19px;height:19px;font-size:11px;box-shadow:none}
