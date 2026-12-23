@@ -98,7 +98,6 @@ class JournalBookBrowserTests(unittest.TestCase):
 
     def test_journal_book_navigation_does_not_erase_prompt(self):
         self.page.evaluate("LifeRPGJournal.openReflection()")
-        self.page.locator(".bj-art-more > summary").click()
         self.page.locator("#bjBookPrompt-smallWin").fill("Synthetic small win")
         self.page.locator("#bjBookText").click()
         self.page.wait_for_function("""day => LifeRPGApp.getState().journal.entries[day]?.smallWin === 'Synthetic small win'""",arg=self.day)
