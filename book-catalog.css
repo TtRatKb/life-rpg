@@ -179,15 +179,40 @@
 .library-mark-legend .library-book-sticker{width:19px;height:19px;font-size:11px;box-shadow:none}
 .library-cover-upload{display:grid;gap:4px;padding:8px 0;color:#685040;font-size:.85rem;font-weight:600}.library-cover-upload input{max-width:100%;font-size:.77rem}
 
-/* Quick library classification — one compact, keyboard-friendly workspace. */
-.library-classification{width:min(1120px,96vw);max-width:96vw;max-height:92vh;}
-.library-classification .rpg-dialog-form{max-height:88vh;display:flex;flex-direction:column;gap:12px;}
-.library-classification-actions{display:grid;grid-template-columns:repeat(3,minmax(120px,1fr)) auto;gap:8px;align-items:end;}
-.library-classification-table{overflow:auto;min-height:120px;max-height:52vh;border:1px solid #cbbfb6;border-radius:8px;}
-.library-classification table{width:100%;border-collapse:collapse;text-align:left;}
-.library-classification th,.library-classification td{padding:9px 10px;border-bottom:1px solid #cbbfb655;}
-.library-classification thead{position:sticky;top:0;background:#eee3dd;color:#493b39;z-index:1;}
-.library-classification tbody th{min-width:180px;font-weight:600;}
-.library-classification tbody small{display:block;font-weight:400;opacity:.8;margin-top:3px;}
-.library-classification select{width:100%;min-width:112px;}
-@media(max-width:700px){.library-classification-actions{grid-template-columns:1fr 1fr;}.library-classification-table{max-height:42vh;}}
+/* Quick classification: a dedicated full-size workspace, not a narrow form. */
+#libraryBulkEditDialog.rpg-dialog{box-sizing:border-box;width:min(1600px,96vw)!important;height:94dvh!important;max-width:96vw!important;max-height:94dvh!important;padding:0!important;overflow:hidden!important;margin:auto}
+#libraryBulkEditDialog.library-edit-compact{width:min(1050px,96vw)!important;height:86dvh!important}
+#libraryBulkEditDialog .library-classification-workspace{display:flex;flex-direction:column;height:100%;min-height:0;padding:16px 22px;gap:12px;box-sizing:border-box}
+#libraryBulkEditDialog .library-edit-header{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+#libraryBulkEditDialog .library-edit-header h2{font-size:clamp(22px,2.1vw,30px);margin:0;text-transform:none;letter-spacing:normal}
+#libraryBulkEditDialog .library-edit-header p{margin:4px 0 0;font-size:13px;opacity:.8}
+#libraryBulkEditDialog .library-edit-header>div:last-child{display:flex;align-items:center;gap:8px}
+#libraryBulkEditDialog .library-edit-header .close-button{position:static;width:38px;height:38px;font-size:24px;flex-shrink:0}
+#libraryBulkEditDialog .library-edit-filters{display:grid;grid-template-columns:minmax(180px,1.65fr) minmax(150px,1.2fr) repeat(4,minmax(115px,1fr));gap:10px}
+#libraryBulkEditDialog .library-classification-actions{display:grid;grid-template-columns:auto repeat(4,minmax(110px,1fr)) auto auto;gap:8px;align-items:end;background:#e8ddd7;border-radius:8px;padding:10px;color:#403332}
+#libraryBulkEditDialog .library-edit-batch-label{font-weight:700;align-self:center;white-space:nowrap}
+#libraryBulkEditDialog label{display:flex;flex-direction:column;gap:4px;margin:0;font-size:12px;font-weight:600;min-width:0}
+#libraryBulkEditDialog select,#libraryBulkEditDialog input[type="search"]{font-size:14px!important;min-height:38px!important;width:100%;min-width:0;margin:0;padding:6px 9px!important;box-sizing:border-box}
+#libraryBulkEditDialog button{min-height:38px;white-space:nowrap;font-size:13px}
+#libraryBulkEditDialog .library-edit-toolbar{display:flex;align-items:center;gap:12px;justify-content:space-between;flex-wrap:wrap}
+#libraryBulkEditDialog .library-edit-toolbar p{margin:0;font-size:13px}
+#libraryBulkEditDialog .library-edit-paging{display:flex;gap:8px;align-items:center;font-size:12px}
+#libraryBulkEditDialog .library-edit-check{display:inline-flex!important;flex-direction:row;align-items:center;justify-content:center;gap:7px;min-width:36px;min-height:36px;cursor:pointer}
+#libraryBulkEditDialog input[type="checkbox"]{appearance:auto!important;-webkit-appearance:checkbox!important;width:25px!important;height:25px!important;min-width:25px!important;min-height:25px!important;max-width:25px!important;padding:0!important;margin:0!important;accent-color:#956f75;cursor:pointer}
+#libraryBulkEditDialog .library-classification-table{flex:1;overflow:auto;min-height:0;border:1px solid #cbbfb6;border-radius:8px;scrollbar-gutter:stable}
+#libraryBulkEditDialog table{width:100%;min-width:880px;border-collapse:collapse;text-align:left;table-layout:fixed}
+#libraryBulkEditDialog th,#libraryBulkEditDialog td{padding:8px 10px;border-bottom:1px solid #cbbfb655;vertical-align:middle}
+#libraryBulkEditDialog thead{position:sticky;top:0;background:#eee3dd;color:#493b39;z-index:1}
+#libraryBulkEditDialog thead th:first-child{width:44px}
+#libraryBulkEditDialog thead th:nth-child(2){width:34%}
+#libraryBulkEditDialog tbody th{font-weight:600;overflow-wrap:anywhere}
+#libraryBulkEditDialog tbody small{display:block;font-weight:400;opacity:.85;margin-top:3px;font-size:12px;white-space:normal}
+#libraryBulkEditDialog .library-edit-group{background:#eee3dd;color:#493b39}
+#libraryBulkEditDialog .library-edit-group-line{display:flex;align-items:center;gap:8px}
+#libraryBulkEditDialog .library-edit-expand{display:flex;align-items:center;gap:10px;flex:1;min-width:0;text-align:left;background:transparent;border:0;padding:5px 0;white-space:normal;color:inherit;font-size:15px}
+#libraryBulkEditDialog .library-edit-expand>span:last-child{min-width:0;overflow-wrap:anywhere}
+#libraryBulkEditDialog .library-edit-group-line>button:not(.library-edit-expand){padding:8px 12px}
+#libraryBulkEditDialog .library-edit-footer{display:flex;gap:12px;align-items:center;justify-content:space-between;padding-top:2px;font-size:12px}
+#libraryBulkEditDialog .library-edit-footer button{font-size:14px;min-height:42px}
+@media(max-width:1100px){#libraryBulkEditDialog .library-edit-filters{grid-template-columns:repeat(3,minmax(100px,1fr))}#libraryBulkEditDialog .library-classification-actions{grid-template-columns:repeat(4,minmax(100px,1fr))}#libraryBulkEditDialog .library-edit-batch-label{display:none}}
+@media(max-width:700px){#libraryBulkEditDialog .library-classification-workspace{padding:10px;gap:6px;overflow:auto}#libraryBulkEditDialog .library-edit-filters,#libraryBulkEditDialog .library-classification-actions{grid-template-columns:repeat(2,minmax(90px,1fr))}#libraryBulkEditDialog .library-classification-table{min-height:220px}#libraryBulkEditDialog .library-edit-footer{align-items:flex-start;flex-direction:column}}
