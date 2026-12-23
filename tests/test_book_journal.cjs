@@ -165,8 +165,8 @@ assert.equal(api.readingStats(historical,2026,6).completedReads,1);
 assert.equal(api.awardCandidates(historical,2026,"book").length,1);
 assert.equal(api.wrap(historical,2025).finished.length,1);
 const html=read("index.html"),sw=read("service-worker.js");
-for(const asset of ["book-journal.js?v=14","book-journal.css?v=9","skills.js?v=0.31.4-book-journal1","library.js?v=0.31.4-readingtracker1","cloud-save.js?v=0.31.4-book-journal1","activity-log.js?v=0.31.4-book-journal1"]) {assert.ok(html.includes(asset),asset);assert.ok(sw.includes(asset),asset);}
-assert.ok(html.indexOf("book-journal.js?v=14")<html.indexOf("skills.js?v="));
+for(const asset of ["book-journal.js?v=15","book-journal.css?v=10","skills.js?v=0.31.4-book-journal1","library.js?v=0.31.4-readingtracker1","cloud-save.js?v=0.31.4-book-journal1","activity-log.js?v=0.31.4-book-journal1"]) {assert.ok(html.includes(asset),asset);assert.ok(sw.includes(asset),asset);}
+assert.ok(html.indexOf("book-journal.js?v=15")<html.indexOf("skills.js?v="));
 assert.ok(read("skills.js").includes("bookJournalRewardIds.has(reward.id)"));
 assert.ok(read("bullet-journal-collections.js").includes("data-open-book-journal"));
 console.log("Book Journal: 12 milestones, 75 XP/coins, 31 distinct Skill XP, receipt recovery, no repeat awards, no quote rewards, Wrapped and PWA wiring passed.");
@@ -201,3 +201,23 @@ assert.equal(tracker.get("2026-02-04").diary.length,1);
 assert.equal(tracker.get("2026-02-05").journal.length,1);
 assert.equal(tracker.get("2026-02-01").added.length,1);
 assert.equal(tracker.has("2026-03-02"),false);
+
+const annual={bookLibrary:{items:[
+  {id:"a",title:"The Amber Book",author:"Writer",status:"finished",finishedAt:"2027-01-03"},
+  {id:"b",title:"Blue Book",author:"Writer",status:"finished",finishedAt:"2026-12-30"},
+  {id:"c",title:"Cedar Book",author:"Writer",status:"finished",finishedAt:"2027-06-02",readingHistory:[{id:"first",finishedAt:"2027-01-05"},{id:"again",reread:true,finishedAt:"2027-06-02"}]},
+  {id:"u",title:"Unknown",status:"finished"}
+]},bookJournalV1:{entries:[{bookId:"a",tags:["Golden Retriever"]}]}};
+const challengeState={custom:[],hidden:[],completed:{}};
+assert.equal(api.challengeReadRows(annual).length,3);
+assert.equal(api.challengeLetter("The Amber Book"),"A");
+assert.equal(api.challengeLetter("Die Ära"),"A");
+assert.equal(api.challengeLetter("123"),"");
+const golden=api.challengeTasks(challengeState,"romance")[0];
+assert.deepEqual(Array.from(api.challengeBooks(annual,"romance",golden),b=>b.id),["a"]);
+assert.deepEqual(Array.from(api.challengeBooks(annual,"romance",golden,"",true),b=>b.id),["a","c"]);
+const letter=api.challengeTasks(challengeState,"alphabet")[0];
+assert.deepEqual(Array.from(api.challengeBooks(annual,"alphabet",letter),b=>b.id),["a"]);
+assert.equal(api.challengeProgress(challengeState,"alphabet").total,26);
+for(const key of ["dragon","cover","heart","short"])challengeState.completed["bingo:"+key]={title:"Read"};
+assert.equal(api.bingoLines(challengeState),1);
