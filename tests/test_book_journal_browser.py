@@ -268,20 +268,22 @@ class BookJournalBrowserTests(unittest.TestCase):
         p.locator(chip).click()
         p.locator("[data-bj-save]").click()
         p.locator("[data-bj-close]").click()
-        p.evaluate("""() => {const s=LifeRPGApp.getState();s.bookLibrary.items[1].author='Example Writer';
+        p.evaluate("""() => {const s=LifeRPGApp.getState();s.bookLibrary.items[1].author='Example Writer';s.bookLibrary.items[0].isbn='9780140328721';
           s.bookLibrary.items.push({id:'missing',title:'Unmatched Novel',author:'Other Writer',kind:'book',status:'want',role:'fun',source:'kindle'});
           LifeRPGApp.saveState();LifeRPGApp.showView('library');LifeRPGApp.renderAll();}""")
+        p.route("https://openlibrary.org/isbn/9780140328721.json",lambda route:route.fulfill(json={"isbn_13":["9780140328721"],"covers":[456],"title":"Synthetic Manga"}))
         p.route("https://openlibrary.org/search.json?**",lambda route:route.fulfill(json={"docs":[{"key":"/works/OL1W","title":"Synthetic Audiobook","author_name":["Example Writer"],"cover_i":123}]}))
         p.route("https://www.googleapis.com/books/v1/volumes?**",lambda route:route.fulfill(json={"items":[]}))
         p.locator("#libraryCoverRecovery summary").click()
         p.locator("#libraryCoverFind").click()
         p.wait_for_selector("[data-cover-row]")
-        self.assertIn("1 matching covers",p.locator("#libraryCoverStatus").inner_text())
+        self.assertIn("2 matching covers",p.locator("#libraryCoverStatus").inner_text())
         self.assertFalse(p.evaluate("Boolean(LifeRPGApp.getState().bookLibrary.items[1].coverUrl)"))
         p.locator("#libraryCoverApply").click()
         p.reload(wait_until="domcontentloaded")
         p.wait_for_function("window.LifeRPGBookJournal")
         self.assertEqual("https://covers.openlibrary.org/b/id/123-M.jpg",p.evaluate("LifeRPGApp.getState().bookLibrary.items[1].coverUrl"))
+        self.assertEqual("https://covers.openlibrary.org/b/id/456-M.jpg",p.evaluate("LifeRPGApp.getState().bookLibrary.items[0].coverUrl"))
         self.assertEqual("finished",p.evaluate("LifeRPGApp.getState().bookLibrary.items[1].status"))
         self.assertIn("0 not searched",p.locator("#libraryCoverCounts").inner_text())
         self.assertIn("1 no match",p.locator("#libraryCoverCounts").inner_text())
@@ -335,7 +337,7 @@ class BookJournalBrowserTests(unittest.TestCase):
         p.locator("[data-bj-tab=characters]").click()
         p.locator("[data-bj-character-prompt]").click()
         prompt=p.locator("[data-bj-copy-source]").input_value()
-        self.assertIn("life-rpg-book-characters-v1",prompt)
+        self.assertIn("life-rpg-book-notes-v1",prompt)
         self.assertIn('"bookId": "m"',prompt)
         payload={"schema":"life-rpg-book-characters-v1","bookId":"m","characters":[
             {"name":"Mira","whyILoveThem":"Her wicked sense of humour.","tags":["Witty"],"favorite":True}
@@ -699,6 +701,35 @@ class BookJournalBrowserTests(unittest.TestCase):
         p.locator("[data-bj-mood-general]").click()
         self.assertEqual(5,p.locator("[data-bj-mood-piece]").count())
         self.assertEqual(0,self.count())
+
+    def test_unified_voice_import_and_date_correction(self):
+        p=self.page
+        p.locator("[data-bj-close]").click()
+        p.evaluate("LifeRPGBookJournal.open('audio','history')")
+        before=p.evaluate("LifeRPGApp.getState().bookLibrary.logs.length")
+        p.locator("[data-bj-date-start]").fill("2025-10-01")
+        p.locator("[data-bj-date-finish]").fill("2025-10-05")
+        p.locator("[data-bj-date-save]").click()
+        self.assertIn("Dates corrected",p.locator("[data-bj-date-feedback]").inner_text())
+        self.assertEqual(before,p.evaluate("LifeRPGApp.getState().bookLibrary.logs.length"))
+        p.locator("[data-bj-tab=import]").click()
+        prompt=p.locator("[data-bj-copy-source]").input_value()
+        self.assertIn("EXPORT",prompt)
+        self.assertIn("Existing tag vocabulary",prompt)
+        payload={"schema":"life-rpg-book-notes-v1","bookId":"audio","prompts":{"review":"I enjoyed this story","moments":"The ending"},"tagGroups":{"character":["Grumpy MMC","Grumpy (MMC)"]},"characters":[{"name":"Example","whyILoveThem":"Kind and loyal"}]}
+        p.locator("[data-bj-import-text]").fill("Here is your export:\n```json\n"+json.dumps(payload)+"\n```")
+        p.locator("[data-bj-preview]").click()
+        p.locator("[data-bj-apply]").click()
+        p.locator("[data-bj-save]").click()
+        p.locator("[data-bj-tab=tags]").click()
+        self.assertEqual(1,p.locator('[data-tag-value="Grumpy (MMC)"]').count())
+        p.locator("[data-bj-tag-role=FMC]").click()
+        p.locator("[data-bj-tag-search=character]").fill("sunshine")
+        self.assertTrue(p.locator('[data-tag-value="Sunshine (FMC)"]').is_visible())
+        p.locator("[data-bj-tab=characters]").click()
+        self.assertEqual("Example",p.locator('[data-bj-character="0:name"]').input_value())
+        p.locator("[data-bj-tab=history]").click()
+        self.assertEqual("2025-10-05",p.locator("[data-bj-date-finish]").input_value())
 
 if __name__=="__main__":
     unittest.main()

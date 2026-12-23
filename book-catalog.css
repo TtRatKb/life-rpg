@@ -216,3 +216,20 @@
 #libraryBulkEditDialog .library-edit-footer button{font-size:14px;min-height:42px}
 @media(max-width:1100px){#libraryBulkEditDialog .library-edit-filters{grid-template-columns:repeat(3,minmax(100px,1fr))}#libraryBulkEditDialog .library-classification-actions{grid-template-columns:repeat(4,minmax(100px,1fr))}#libraryBulkEditDialog .library-edit-batch-label{display:none}}
 @media(max-width:700px){#libraryBulkEditDialog .library-classification-workspace{padding:10px;gap:6px;overflow:auto}#libraryBulkEditDialog .library-edit-filters,#libraryBulkEditDialog .library-classification-actions{grid-template-columns:repeat(2,minmax(90px,1fr))}#libraryBulkEditDialog .library-classification-table{min-height:220px}#libraryBulkEditDialog .library-edit-footer{align-items:flex-start;flex-direction:column}}
+
+/* Media silhouettes and consistent series spines. All volumes share dimensions. */
+.library-shelf-spine{display:grid;grid-template-rows:13px minmax(0,1fr) 15px 13px;gap:3px;padding:4px 2px;justify-items:center;align-items:center}
+.library-shelf-spine::before,.library-shelf-spine::after{display:none}
+.shelf-spine-title{display:flex;flex-direction:row;align-items:center;justify-content:center;writing-mode:horizontal-tb;min-height:0;max-height:100%;height:100%;overflow:visible;font-family:inherit;font-weight:600;letter-spacing:0;font-size:var(--spine-font);line-height:1.04;gap:2px}
+.shelf-spine-title>span{display:block;writing-mode:vertical-rl;white-space:nowrap;max-height:100%;text-align:center}
+.shelf-spine-label{display:grid;place-items:center;max-width:100%;min-width:0;height:15px;line-height:1}
+.shelf-spine-number{font:700 11px/1 system-ui,sans-serif;letter-spacing:.02em;max-width:100%;overflow:hidden}
+.shelf-spine-author{font-family:inherit;font-size:8px;max-width:100%;text-overflow:clip}
+.shelf-spine-marks{flex-wrap:nowrap;gap:1px;max-width:100%;overflow:hidden}
+.shelf-spine-marks .library-book-sticker{width:9px;height:9px;min-width:0;font-size:7px}
+.library-shelf-spine[data-spine-kind=manga],.library-shelf-spine[data-spine-kind=manhwa]{border-radius:1px 2px 2px 1px;background:linear-gradient(90deg,#241a182e 0,#fff4 9%,transparent 15%,#0002 97%),var(--book-cloth);box-shadow:inset 0 0 0 1px #fff3,1px 1px 3px #3b291a55}
+.library-shelf-spine[data-spine-kind=manga] .shelf-spine-label,.library-shelf-spine[data-spine-kind=manhwa] .shelf-spine-label{background:#fffcf1;color:#453735;width:100%;border-radius:1px}
+.library-shelf-spine[data-spine-kind=fanfiction]{border-radius:2px 5px 5px 2px;border:1px dashed #e2d6c6;background:linear-gradient(90deg,#7b5554 0 4px,transparent 4px),repeating-linear-gradient(0deg,#ffece2 0 8px,#eed5cf 9px 10px);color:#67434d}
+.library-shelf-spine[data-spine-kind=webtoon]{border:2px solid #294434;border-radius:6px;background:linear-gradient(145deg,#e1efda,#b1c9a8);color:#345841}
+.library-shelf-spine[data-spine-kind=book] .shelf-spine-decoration{border-bottom:1px solid currentColor;width:65%;padding:0 0 2px}
+.library-shelf-spine[data-spine-kind=book] .shelf-spine-title{font-family:Georgia,serif}

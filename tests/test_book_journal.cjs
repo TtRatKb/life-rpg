@@ -165,8 +165,8 @@ assert.equal(api.readingStats(historical,2026,6).completedReads,1);
 assert.equal(api.awardCandidates(historical,2026,"book").length,1);
 assert.equal(api.wrap(historical,2025).finished.length,1);
 const html=read("index.html"),sw=read("service-worker.js");
-for(const asset of ["book-journal.js?v=17","book-journal.css?v=12","skills.js?v=0.31.4-book-journal1","library.js?v=0.31.4-readingtracker1","cloud-save.js?v=0.31.4-book-journal1","activity-log.js?v=0.31.4-book-journal1"]) {assert.ok(html.includes(asset),asset);assert.ok(sw.includes(asset),asset);}
-assert.ok(html.indexOf("book-journal.js?v=17")<html.indexOf("skills.js?v="));
+for(const asset of ["book-journal.js?v=18","book-journal.css?v=13","skills.js?v=0.31.4-book-journal1","library.js?v=0.31.4-readingpolish1","cloud-save.js?v=0.31.4-book-journal1","activity-log.js?v=0.31.4-book-journal1"]) {assert.ok(html.includes(asset),asset);assert.ok(sw.includes(asset),asset);}
+assert.ok(html.indexOf("book-journal.js?v=18")<html.indexOf("skills.js?v="));
 assert.ok(read("skills.js").includes("bookJournalRewardIds.has(reward.id)"));
 assert.ok(read("bullet-journal-collections.js").includes("data-open-book-journal"));
 console.log("Book Journal: 12 milestones, 75 XP/coins, 31 distinct Skill XP, receipt recovery, no repeat awards, no quote rewards, Wrapped and PWA wiring passed.");
@@ -245,3 +245,12 @@ assert.equal(api.moodBoard(moodFixture,"unknown").items.length,0);
 assert.equal(api.moodBoard({}).paper,"linen");
 assert.equal(api.moodGeometry({x:-10,y:110,width:300,angle:500}).width,85);
 assert.equal(api.moodGeometry({x:-10,y:110,width:300,angle:500}).angle,180);
+
+const combined={schema:"life-rpg-book-notes-v1",bookId:normal.bookId,prompts:{review:"My review",loved:"The setting"},tagGroups:{character:["Grumpy MMC","Grumpy (MMC)","grumpy"]},characters:[{name:"Example",whyILoveThem:"Kind"}]};
+const unified=api.prepareImport("Here is your export:\n```json\n"+JSON.stringify(combined)+"\n```",{...normal,prompts:{},tags:[],tagGroups:{},characters:[]},b);
+assert.equal(unified.next.prompts.review,"My review");
+assert.equal(unified.next.characters[0].whyILoveThem,"Kind");
+assert.deepEqual(Array.from(unified.next.tagGroups.character),["Grumpy (MMC)","Grumpy"]);
+assert.equal(api.prepareImport(JSON.stringify(combined),unified.next,b).changes.length,0);
+assert.equal(api.canonicalTag("MMC Grumpy","character"),"Grumpy (MMC)");
+assert.equal(api.canonicalTag("slow-burn","relationship"),"Slow Burn");
