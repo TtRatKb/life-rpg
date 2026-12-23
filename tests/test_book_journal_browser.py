@@ -184,6 +184,7 @@ class BookJournalBrowserTests(unittest.TestCase):
         # A tracker removal neither erases nor rewards the journal archive.
         p.evaluate("LifeRPGApp.getState().bookLibrary.items=LifeRPGApp.getState().bookLibrary.items.filter(b=>b.id!=='m');LifeRPGApp.saveState();LifeRPGBookJournal.open()")
         p.locator("[data-bj-open=m]").click()
+        p.locator("[data-bj-nav] [data-bj-tab=ratings]").click()
         self.assertEqual("4.5",p.locator("[data-bj-rating=overall]").input_value())
         self.assertEqual(4,self.count())
 
