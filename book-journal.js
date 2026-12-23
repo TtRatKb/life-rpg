@@ -43,11 +43,11 @@
   const feel = x => x!==null && x!=="" && x!==undefined && Number.isInteger(Number(x)) && Number(x)>=0 && Number(x)<=5 ? Number(x) : null;
   const snapshot = book => ({title:String(book?.title||"Untitled"),author:String(book?.author||""),kind:String(book?.kind||"book"),source:String(book?.source||""),coverUrl:String(book?.coverUrl||""),status:String(book?.status||""),startedAt:book?.startedAt||null,finishedAt:book?.finishedAt||null});
   function blank(bookId,book) {
-    return {bookId,book:snapshot(book),ratings:{},feels:{},prompts:{},tags:[],tagGroups:{},notes:[],quotes:[],decorations:[],theme:"parchment",receipts:{},createdAt:Date.now()};
+    return {bookId,book:snapshot(book),ratings:{},feels:{},prompts:{},tags:[],tagGroups:{},notes:[],quotes:[],characters:[],decorations:[],theme:"parchment",receipts:{},createdAt:Date.now()};
   }
   function normalized(base,bookId,book) {
     const data = copy(obj(base));
-    return {...blank(bookId,book),...data,bookId,book:book?snapshot(book):{...snapshot(data.book),...obj(data.book)},ratings:obj(data.ratings),feels:obj(data.feels),prompts:obj(data.prompts),notes:arr(data.notes),quotes:arr(data.quotes),tags:arr(data.tags),tagGroups:obj(data.tagGroups),decorations:arr(data.decorations),receipts:obj(data.receipts),theme:own(THEMES,data.theme)?data.theme:"parchment"};
+    return {...blank(bookId,book),...data,bookId,book:book?snapshot(book):{...snapshot(data.book),...obj(data.book)},ratings:obj(data.ratings),feels:obj(data.feels),prompts:obj(data.prompts),notes:arr(data.notes),quotes:arr(data.quotes),characters:arr(data.characters),tags:arr(data.tags),tagGroups:obj(data.tagGroups),decorations:arr(data.decorations),receipts:obj(data.receipts),theme:own(THEMES,data.theme)?data.theme:"parchment"};
   }
   // Count user-authored text only. Exact repeated passages and isolated whitespace
   // are not rewarded twice; no NLP/quality judgement or sending text elsewhere.
@@ -167,6 +167,12 @@
       updateFeedback("Save changed elsewhere. Copy this draft before closing; no stored journal was overwritten.");
       return false;
     }
+    if(draft.characters.some(character => !character.name?.trim())) {
+      tab="characters";
+      render(false);
+      updateFeedback("Give each character a name before saving.");
+      return false;
+    }
     const book=bookFor(draft.bookId,root)||draft.book;
     const next=normalized(draft,draft.bookId,book);
     next.updatedAt=Date.now();
@@ -219,6 +225,121 @@
   function thoughts() {
     return `<section class="bj-thoughts"><h3>Between the pages</h3><p>Write freely or pick any of these prompts. Nothing is required. Each reflection of 50+ characters counts towards the variety milestones.</p><div class="bj-paper-grid">${PROMPTS.map(([key,label,hint])=>`<label class="bj-prompt ${key==="review"?"bj-wide":""}"><strong>${label}</strong><small>${hint}</small><textarea data-bj-prompt="${key}" rows="${key==="review"?7:5}" placeholder="Your thoughts…">${esc(draft.prompts[key]||"")}</textarea></label>`).join("")}</div></section>`;
   }
+  const CHARACTER_FIELDS = {
+    personality: "Personality",
+    whyILoveThem: "Why I love them",
+    moments: "Favourite moments",
+    quotes: "Favourite quotes"
+  };
+
+  function characterPrompt(record, book) {
+    return [
+      "I’m going to talk freely about characters from this book. Wait for my voice note, then turn my reactions into character profiles in my language. Use first person for why I love them and preserve my enthusiasm and phrasing. Use only what I actually say. Do not invent details, quotes, tags, or spoilers. Leave optional fields out when I don’t mention them. Include a rating from 0.5 to 5 in half-star steps only if I explicitly give one. Mark favorite as true only if I call them a favourite. Return one JSON object with the exact schema and bookId below.",
+      JSON.stringify({
+        schema: "life-rpg-book-characters-v1",
+        bookId: record.bookId,
+        book: { title: book.title, author: book.author },
+        characters: [{ name: "", personality: "", whyILoveThem: "", moments: "", quotes: "", tags: [], rating: null, favorite: false }]
+      }, null, 2)
+    ].join("\n\n");
+  }
+
+  function prepareCharacterImport(data, record) {
+    if (!Array.isArray(data.characters) || !data.characters.length || data.characters.length > 30) {
+      throw Error("Include between 1 and 30 characters in the JSON.");
+    }
+    const next = copy(record);
+    next.characters = arr(next.characters);
+    const changes = [], skipped = [];
+    const keyOf = name => String(name || "").trim().normalize("NFKC").replace(/\s+/gu, " ").toLowerCase();
+    for (const row of data.characters) {
+      const name = typeof row?.name === "string" ? row.name.trim() : "";
+      if (!name || name.length > 120) throw Error("Every character needs a name of at most 120 characters.");
+      let character = next.characters.find(item => keyOf(item?.name) === keyOf(name));
+      if (!character) {
+        character = { id: id(), name, tags: [], favorite: false };
+        next.characters.push(character);
+        changes.push(name);
+      }
+      for (const [field, label] of Object.entries(CHARACTER_FIELDS)) {
+        const value = typeof row[field] === "string" ? row[field].trim() : "";
+        if (!value) continue;
+        if (value.length > 12000) throw Error(name + " · " + label + " exceeds 12,000 characters.");
+        if (!String(character[field] || "").trim()) {
+          character[field] = value;
+          changes.push(name + " · " + label + ": " + value);
+        } else if (character[field] !== value) {
+          skipped.push(name + " · " + label + " (existing text kept)");
+        }
+      }
+      const existing = tagList(character.tags);
+      const known = new Set(existing.map(tag => tag.toLowerCase()));
+      const added = tagList(arr(row.tags).slice(0, 30).filter(tag => typeof tag === "string" && tag.length <= 100))
+        .filter(tag => !known.has(tag.toLowerCase()));
+      if (added.length) {
+        character.tags = [...existing, ...added];
+        changes.push(name + " · Tags: " + added.join(", "));
+      }
+      const rating = typeof row.rating === "number" ? val(row.rating) : null;
+      if (rating !== null && val(character.rating) === null) {
+        character.rating = rating;
+        changes.push(name + " · Rating: " + rating + "/5");
+      } else if (rating !== null && rating !== val(character.rating)) {
+        skipped.push(name + " · Rating (existing rating kept)");
+      }
+      if (row.favorite === true && !character.favorite) {
+        character.favorite = true;
+        changes.push(name + " · Favourite");
+      }
+    }
+    return { next, changes, skipped };
+  }
+
+  function characterEditor() {
+    return `<div class="bj-section-heading"><h3>Characters</h3><div>
+      <button type="button" data-bj-character-prompt>ChatGPT character prompt</button>
+      <button type="button" data-bj-add-character>Add character</button>
+    </div></div><div class="bj-entry-list">${draft.characters.map((character, i) => `
+      <article class="bj-entry">
+        <div class="bj-entry-header">
+          <label>Name<input maxlength="120" data-bj-character="${i}:name" value="${esc(character.name)}"></label>
+          <button type="button" data-bj-remove-character="${i}">Remove character</button>
+        </div>
+        <label><input type="checkbox" style="width:auto" data-bj-character="${i}:favorite" ${character.favorite ? "checked" : ""}> Favourite</label>
+        <label>Rating<select data-bj-character="${i}:rating">${choices(val(character.rating),"rating")}</select></label>
+        <label>Tags, separated by commas<input data-bj-character="${i}:tags" value="${esc(arr(character.tags).join(", "))}"></label>
+        <div class="bj-paper-grid">${Object.entries(CHARACTER_FIELDS).map(([field, label]) => `
+          <label class="bj-prompt">${label}<textarea maxlength="12000" rows="4" data-bj-character="${i}:${field}">${esc(character[field])}</textarea></label>
+        `).join("")}</div>
+      </article>`).join("") || '<p class="bj-empty">Save a favourite character, a scene you keep thinking about, or your thoughts about their personality.</p>'}</div>`;
+  }
+
+  let characterQuery = "";
+  function characterCards() {
+    const search = characterQuery.trim().toLowerCase();
+    const profiles = bookList().flatMap(({book, bookId, record}) =>
+      arr(record?.characters).filter(character => character?.name?.trim()).map(character => ({book, bookId, character}))
+    ).filter(({book, character}) =>
+      [book.title, book.author, character.name, ...arr(character.tags)].some(value => String(value || "").toLowerCase().includes(search))
+    ).sort((a,b) => Number(Boolean(b.character.favorite)) - Number(Boolean(a.character.favorite))
+      || a.character.name.localeCompare(b.character.name));
+
+    return profiles.map(({book, bookId, character}) => `<article class="bj-entry">
+      <h3>${character.favorite ? "♥ " : ""}${esc(character.name)}</h3>
+      ${val(character.rating)!==null ? `<p>★ ${val(character.rating)} / 5</p>` : ""}
+      <button type="button" data-bj-open-characters="${esc(bookId)}">${esc(book.title)} ↗</button>
+      ${arr(character.tags).length ? `<p>${esc(character.tags.join(" · "))}</p>` : ""}
+      ${Object.entries(CHARACTER_FIELDS).map(([field, label]) => character[field] ?
+        `<h4>${label}</h4><p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(character[field])}</p>` : "").join("")}
+    </article>`).join("") || `<p>${search ? "No matching characters." : "Open a book and use its Characters tab to start your collection."}</p>`;
+  }
+
+  function characterCollection() {
+    return `<h2>Character Collection</h2>
+      <label class="bj-prompt">Find a character<input type="search" data-bj-character-search value="${esc(characterQuery)}" placeholder="Name, book, author or tag…"></label>
+      <div class="bj-entry-list" data-bj-character-cards>${characterCards()}</div>`;
+  }
+
   function importPrompt(record,book) {
     return [
       "I will dictate my thoughts about this book in a voice message. Listen until I have finished. Turn only my own opinions into a natural, first-person journal entry in my language. Do not invent details, ratings, quotes, tags or pad the text. If I only want to tag a TBR book, omit the journal entry. Output one JSON object, without commentary, using the following schema. Omit unknown fields. Keep bookId exactly as supplied.",
@@ -230,7 +351,8 @@
     if(typeof raw!=="string"||raw.length>200000)throw Error("Paste a JSON object of at most 200,000 characters.");
     let data;
     try{data=JSON.parse(raw.trim().replace(/^```(?:json)?\s*/i,"").replace(/\s*```$/,""));}catch{throw Error("Invalid JSON. Copy the complete ChatGPT response.");}
-    if(!data||data.schema!=="life-rpg-book-notes-v1"||data.bookId!==record.bookId)throw Error("This import belongs to another book or uses an unsupported format.");
+    if(!data||!["life-rpg-book-notes-v1","life-rpg-book-characters-v1"].includes(data.schema)||data.bookId!==record.bookId)throw Error("This import belongs to another book or uses an unsupported format.");
+    if (data.schema === "life-rpg-book-characters-v1") return prepareCharacterImport(data, record);
     const next=copy(record), changes=[], skipped=[];
     const textValue=(value,max=20000)=>typeof value==="string"&&value.trim()&&value.length<=max?value.trim():null;
     const setMissing=(field,key,value)=>{
@@ -260,9 +382,9 @@
     }
     return {next,changes,skipped};
   }
-  let importText="",importError="",importPreview=null;
+  let importText="",importError="",importPreview=null,importingCharacters=false;
   function importPage(){
-    return `<section class="bj-thoughts"><h3>Voice notes & ChatGPT</h3><p>Copy a book-specific prompt into ChatGPT, dictate your thoughts, then paste the JSON here. Existing ratings and reflections stay intact; new notes and tags are added. Nothing is saved until you choose Save journal.</p><label class="bj-prompt"><strong>Copy this prompt</strong><textarea data-bj-copy-source readonly rows="4">${esc(importPrompt(draft,currentBook()))}</textarea></label><button type="button" data-bj-copy-prompt>Copy ChatGPT prompt</button><label class="bj-prompt"><strong>Paste JSON</strong><textarea data-bj-import-text rows="6" placeholder="Paste the complete JSON…">${esc(importText)}</textarea></label><button type="button" data-bj-preview>Preview import</button><p role="status">${esc(importError)}</p>${importPreview?`<div class="bj-paper-grid"><section><h3>New content</h3>${importPreview.changes.length?importPreview.changes.map(x=>`<p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(x)}</p>`).join(""):"<p>No new content.</p>"}</section><section><h3>Preserved content</h3>${importPreview.skipped.map(x=>`<p>${esc(x)}</p>`).join("")||"<p>No conflicts.</p>"}</section></div><button type="button" data-bj-apply ${importPreview.changes.length?"":"disabled"}>Add to journal draft</button>`:""}</section>`;
+    return `<section class="bj-thoughts"><h3>${importingCharacters ? "Talk about your favourite characters" : "Voice notes & ChatGPT"}</h3><p>Copy the prompt into ChatGPT, dictate your thoughts, then paste the JSON here. Preview the changes, add them to your draft, and choose Save journal.</p><label class="bj-prompt"><strong>Copy this prompt</strong><textarea data-bj-copy-source readonly rows="4">${esc((importingCharacters ? characterPrompt : importPrompt)(draft,currentBook()))}</textarea></label><button type="button" data-bj-copy-prompt>Copy ChatGPT prompt</button><label class="bj-prompt"><strong>Paste JSON</strong><textarea data-bj-import-text rows="6" placeholder="Paste the complete JSON…">${esc(importText)}</textarea></label><button type="button" data-bj-preview>Preview import</button><p role="status" data-bj-import-feedback>${esc(importError)}</p>${importPreview?`<div class="bj-paper-grid"><section><h3>New content</h3>${importPreview.changes.length?importPreview.changes.map(x=>`<p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(x)}</p>`).join(""):"<p>No new content.</p>"}</section><section><h3>Preserved content</h3>${importPreview.skipped.map(x=>`<p>${esc(x)}</p>`).join("")||"<p>No conflicts.</p>"}</section></div><button type="button" data-bj-apply ${importPreview.changes.length?"":"disabled"}>Add to journal draft</button>`:""}</section>`;
   }
   function position(book) {
     if(["fanfiction","manga","manhwa","webtoon"].includes(book?.kind))return book.progressUnit==="volumes"?`Volume ${book.currentVolume||""}`:`Chapter ${book.currentChapter||""}`;
@@ -295,16 +417,16 @@
     for(const b of books(root))if(b.finishedAt){const d=new Date(b.finishedAt);if(Number.isFinite(d.getTime()))years.add(d.getFullYear());}
     return `<div class="bj-section-heading"><h2>${year} in stories</h2><label>Year<select data-bj-year>${[...years].sort((a,b)=>b-a).map(y=>`<option ${y===year?"selected":""}>${y}</option>`).join("")}</select></label></div><div class="bj-wrapped-stats">${[[w.finished.length,"Finished reads"],[w.pages,"Pages logged"],[w.chapters,"Chapters logged"],[w.volumes,"Volumes logged"],[w.minutes,"Listening minutes"],[w.logs,"Reading sessions"]].map(([n,label])=>`<div><strong>${n.toLocaleString("en")}</strong><span>${label}</span></div>`).join("")}</div><p>Based on your retained Library logs and current finished dates. Older or deleted logs may not be included. Ratings reflect your current journal.</p><h3>Highest rated finished reads</h3><div class="bj-shelf">${w.scored.length?w.scored.slice(0,10).map(({book,score})=>`<button class="bj-shelf-card" data-bj-open="${esc(book.id)}">${cover(book)}<span><strong>${esc(book.title)}</strong><small>★ ${score} / 5</small></span></button>`).join(""):"<p>No rated finished reads for this year yet.</p>"}</div>${w.average!==null?`<p>Average overall rating: ${w.average.toFixed(2)} / 5</p>`:""}<h3>Most-read tags</h3><div class="bj-tag-cloud">${w.tags.length?w.tags.map(([t,n])=>`<span>${esc(t)} · ${n}</span>`).join(""):"No tags on finished reads yet."}</div>`;
   }
-  const tabs=[["ratings","Ratings"],["thoughts","Reflections"],["import","ChatGPT import"],["notes","Reading diary"],["quotes","Quotes"],["scrapbook","Scrapbook"],["rewards","Rewards"]];
+  const tabs=[["ratings","Ratings"],["thoughts","Reflections"],["import","ChatGPT import"],["notes","Reading diary"],["quotes","Quotes"],["characters","Characters"],["scrapbook","Scrapbook"],["rewards","Rewards"]];
   function render(resetScroll=true) {
     if(!dialog)return;
     const main=content();
     const prevScroll=main.scrollTop;
-    dialog.querySelector("[data-bj-nav]").innerHTML=mode==="detail"?`<button type="button" data-bj-mode="shelf">← Bookshelf</button>${tabs.map(([k,label])=>`<button type="button" data-bj-tab="${k}" aria-pressed="${tab===k}">${label}</button>`).join("")}`:[["shelf","Bookshelf"],["collection","Quote collection"],["wrapped","Reading Wrapped"]].map(([k,label])=>`<button type="button" data-bj-mode="${k}" aria-pressed="${mode===k}">${label}</button>`).join("");
+    dialog.querySelector("[data-bj-nav]").innerHTML=mode==="detail"?`<button type="button" data-bj-mode="shelf">← Bookshelf</button>${tabs.map(([k,label])=>`<button type="button" data-bj-tab="${k}" aria-pressed="${tab===k}">${label}</button>`).join("")}`:[["shelf","Bookshelf"],["collection","Quote collection"],["characters","Character Collection"],["wrapped","Reading Wrapped"]].map(([k,label])=>`<button type="button" data-bj-mode="${k}" aria-pressed="${mode===k}">${label}</button>`).join("");
     if(mode==="detail"&&draft) {
       const book=currentBook();
-      main.innerHTML=`<header class="bj-book-header" data-theme="${draft.theme}">${cover(book)}<div><span class="bj-kicker">${esc(book.kind||"book")} · ${esc(book.status||"archived")}</span><h2>${esc(book.title)}</h2><p>${esc(book.author||"")}</p>${book.startedAt||book.finishedAt?`<small>${[book.startedAt,book.finishedAt].filter(Boolean).map(d=>new Date(d).toLocaleDateString()).join(" – ")}</small>`:""}</div></header><div class="bj-page">${({ratings,thoughts,import:importPage,notes:()=>entries("notes"),quotes:()=>entries("quotes"),scrapbook,rewards:rewardPage})[tab]()}</div>`;
-    }else main.innerHTML=mode==="collection"?quoteCollection():mode==="wrapped"?wrapped():shelf();
+      main.innerHTML=`<header class="bj-book-header" data-theme="${draft.theme}">${cover(book)}<div><span class="bj-kicker">${esc(book.kind||"book")} · ${esc(book.status||"archived")}</span><h2>${esc(book.title)}</h2><p>${esc(book.author||"")}</p>${book.startedAt||book.finishedAt?`<small>${[book.startedAt,book.finishedAt].filter(Boolean).map(d=>new Date(d).toLocaleDateString()).join(" – ")}</small>`:""}</div></header><div class="bj-page">${({ratings,thoughts,import:importPage,notes:()=>entries("notes"),quotes:()=>entries("quotes"),characters:characterEditor,scrapbook,rewards:rewardPage})[tab]()}</div>`;
+    }else main.innerHTML=mode==="collection"?quoteCollection():mode==="wrapped"?wrapped():mode==="characters"?characterCollection():shelf();
     dialog.querySelector("[data-bj-footer]").hidden=mode!=="detail";
     updateFeedback();
     main.scrollTop=resetScroll?0:prevScroll;
@@ -320,13 +442,13 @@
       rootAtOpen=app.getState();baseJSON=JSON.stringify(record||null);
       draft=normalized(record,bookId,book);mode="detail";tab="ratings";selectedDeco=null;
     }else{mode="shelf";draft=null;}
-    dirty=false;retry=false;importText="";importError="";importPreview=null;
+    dirty=false;retry=false;importText="";importError="";importPreview=null;importingCharacters=false;
     if(!dialog.open) { if(window.LifeRPGModalManager?.show) window.LifeRPGModalManager.show(dialog); else dialog.showModal(); }
     render();return true;
   }
   function changeMode(next) {
     if(mode==="detail"&&!canLeave())return;
-    if(!["shelf","collection","wrapped"].includes(next))return;
+    if(!["shelf","collection","characters","wrapped"].includes(next))return;
     mode=next;draft=null;dirty=false;retry=false;render();
   }
   function close() {if(!canLeave())return;dialog.close();draft=null;dirty=false;retry=false;}
@@ -335,7 +457,23 @@
     if(d.bjSearch!==undefined){query=t.value;dialog.querySelector("[data-bj-shelf]").innerHTML=shelfCards();return;}
     if(d.bjFilter!==undefined){tagFilter=t.value;dialog.querySelector("[data-bj-shelf]").innerHTML=shelfCards();return;}
     if(d.bjYear!==undefined){year=Number(t.value);render();return;}
+    if(d.bjCharacterSearch!==undefined){
+      characterQuery=t.value;
+      dialog.querySelector("[data-bj-character-cards]").innerHTML=characterCards();
+      return;
+    }
     if(!draft)return;
+    if(d.bjCharacter){
+      const [index,field]=d.bjCharacter.split(":");
+      const character=draft.characters[Number(index)];
+      if(!character)return;
+      if(field==="favorite")character.favorite=t.checked;
+      else if(field==="rating")character.rating=val(t.value);
+      else if(field==="tags")character.tags=tagList(t.value.split(","));
+      else if(field==="name"||own(CHARACTER_FIELDS,field))character[field]=t.value;
+      touch();
+      return;
+    }
     if(d.bjImportText!==undefined){importText=t.value;importPreview=null;importError="";const apply=dialog.querySelector("[data-bj-apply]");if(apply)apply.disabled=true;return;}
     if(own(TITLES,d.bjRating)){const v=val(t.value);if(v===null)delete draft.ratings[d.bjRating];else draft.ratings[d.bjRating]=v;}
     else if(own(FEELS,d.bjFeel)){const v=feel(t.value);if(v===null)delete draft.feels[d.bjFeel];else draft.feels[d.bjFeel]=v;}
@@ -353,15 +491,45 @@
     const d=b.dataset;
     if(d.bjClose!==undefined)return close();
     if(d.bjOpen!==undefined)return open(d.bjOpen);
+    if(d.bjOpenCharacters!==undefined){
+      if(open(d.bjOpenCharacters)){tab="characters";render();}
+      return;
+    }
     if(d.bjMode!==undefined)return changeMode(d.bjMode);
     if(d.bjSave!==undefined)return save();
     if(!draft)return;
-    if(tabs.some(([k])=>k===d.bjTab)){tab=d.bjTab;importPreview=null;importError="";render();return;}
+    if(tabs.some(([k])=>k===d.bjTab)){
+      tab=d.bjTab;importPreview=null;importError="";
+      if(tab==="import")importingCharacters=false;
+      render();return;
+    }
+    if(d.bjCharacterPrompt!==undefined){
+      tab="import";importingCharacters=true;importPreview=null;importError="";
+      render();return;
+    }
+    if(d.bjAddCharacter!==undefined){
+      draft.characters.push({id:id(),name:"",tags:[],favorite:false});
+      touch();render(false);
+      const fields=dialog.querySelectorAll('[data-bj-character$=":name"]');
+      fields[fields.length-1]?.focus();
+      return;
+    }
+    if(d.bjRemoveCharacter!==undefined){
+      if(!window.confirm("Remove this character from the journal draft?"))return;
+      draft.characters.splice(Number(d.bjRemoveCharacter),1);
+      touch();render(false);return;
+    }
     if(d.bjCopyPrompt!==undefined){
       const field=dialog.querySelector("[data-bj-copy-source]"), copyingBook=draft.bookId;field.focus();field.select();
-      const feedback=message=>{if(draft?.bookId===copyingBook&&tab==="import"){importError=message;render(false);}};
+      const feedback=message=>{
+        if(draft?.bookId!==copyingBook||tab!=="import")return;
+        importError=message;
+        const status=dialog.querySelector("[data-bj-import-feedback]");
+        if(status)status.textContent=message;
+      };
       if(navigator.clipboard?.writeText)navigator.clipboard.writeText(field.value).then(()=>feedback("Prompt copied.")).catch(()=>feedback("Select and copy the prompt manually."));
-      else {importError="Select and copy the prompt manually.";render(false);}return;
+      else feedback("Select and copy the prompt manually.");
+      return;
     }
     if(d.bjPreview!==undefined){try{importPreview=prepareImport(importText,draft,currentBook());importError="";}catch(e){importPreview=null;importError=e.message;}render(false);return;}
     if(d.bjApply!==undefined){if(!importPreview||!importPreview.changes.length)return;draft=importPreview.next;importPreview=null;importText="";importError="Added to draft. Save journal when ready.";touch();render(false);return;}
