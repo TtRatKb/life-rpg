@@ -456,3 +456,62 @@
 .bj-fav-candidate button.bj-fav-toggle{font-size:18px;min-width:38px;min-height:38px}
 .bj-fav-shell .bj-reading-turn [role=status]{font-size:12px}
 @media(max-width:700px){.bj-fav-shell .bj-reading-page{padding:18px;min-height:380px}.bj-fav-book-card{padding:7px}.bj-fav-book-card .bj-cover{width:65%}}
+
+/* Mood boards are a single real paper canvas, not two artificial half-pages. */
+.book-journal-dialog.bj-mood-mode{--paper:#f8f2ed;--ink:#463c3c;--muted:#7d6a69;--line:#d8cbc5;--accent:#8d686e;--soft:#efe2de}
+.bj-mood-shell{max-width:1450px;margin:auto;font-family:Quicksand,system-ui,sans-serif}
+.bj-mood-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;margin:0 0 16px}
+.bj-mood-heading h2{font-family:"DM Serif Display",Georgia,serif;font-weight:400;font-size:clamp(25px,3vw,40px);margin:0 0 6px}
+.bj-mood-heading label{width:160px;flex-shrink:0}
+.bj-mood-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(210px,250px);gap:20px;align-items:start}
+.bj-mood-canvas{position:relative;container-type:inline-size;aspect-ratio:1.28;min-width:0;isolation:isolate;overflow:hidden;border:1px solid #d5c6bb;background:radial-gradient(ellipse at 30% 20%,#fff9f1,#f3e7d9);box-shadow:0 5px 16px #674e3926,inset 0 0 45px #a3816b10;border-radius:4px}
+.bj-mood-canvas[data-paper=rose]{background:radial-gradient(ellipse at 30% 20%,#fdf3ef,#ebd6d5)}
+.bj-mood-canvas[data-paper=sage]{background:radial-gradient(ellipse at 30% 20%,#f5f6ea,#dce5d2)}
+.bj-mood-canvas[data-paper=lilac]{background:radial-gradient(ellipse at 30% 20%,#f8f3fa,#e6dce9)}
+.bj-mood-empty{position:absolute;inset:30% 10%;text-align:center;pointer-events:none}
+.bj-mood-empty>span{display:block;color:#9e757d;font-size:clamp(24px,6cqw,52px);margin-bottom:8px}
+.bj-mood-empty p{font-size:clamp(12px,3cqw,20px)}
+.bj-mood-piece{position:absolute;touch-action:none;user-select:none;cursor:grab;min-width:0;display:grid;gap:4px;padding:1.1cqw;background:var(--mood-color,#fdf7ed);color:#4b3b39;box-shadow:1px 3px 8px #51413e38;outline:1px solid #bca79855;overflow-wrap:anywhere;line-height:1.2;font-family:Quicksand,system-ui,sans-serif;font-size:clamp(8px,2.1cqw,17px)}
+.bj-mood-piece[aria-pressed=true]{outline:2px dashed #956f7c;outline-offset:3px}
+.bj-mood-piece:focus-visible{outline:2px solid #79586b;outline-offset:3px}
+.bj-mood-piece:active{cursor:grabbing}
+.bj-mood-piece .bj-cover{display:block;width:100%;height:auto;aspect-ratio:2/3;min-height:0;max-height:none;pointer-events:none}
+.bj-mood-piece[data-kind=cover] strong{font-weight:600;text-align:center;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.bj-mood-piece[data-kind=photo]{padding:1.6cqw 1.6cqw 3cqw}
+.bj-mood-piece img{display:block;width:100%;height:auto;max-height:52cqw;object-fit:contain;pointer-events:none}
+.bj-mood-piece small{font-size:clamp(8px,1.7cqw,13px);line-height:1.15;color:#6b5957;white-space:normal}
+.bj-mood-piece[data-kind=quote],.bj-mood-piece[data-kind=note]{padding:2cqw;max-height:60cqw;overflow:hidden}
+.bj-mood-quote{font-family:"DM Serif Display",Georgia,serif;font-size:clamp(10px,2.5cqw,20px);line-height:1.3}
+.bj-mood-note{white-space:pre-wrap;line-height:1.35}
+.bj-mood-piece[data-kind=sticker]{padding:0;text-align:center;display:block;aspect-ratio:1;align-content:center;background:transparent;outline-color:transparent;box-shadow:none;font-size:10cqw;line-height:1;color:#9d6979}
+.bj-mood-piece[data-kind=sticker][aria-pressed=true]{outline-color:#956f7c}
+.bj-mood-piece[data-sticker=leaf]{color:#668764}.bj-mood-piece[data-sticker=star]{color:#b18f51}
+.bj-mood-piece[data-sticker=tape]{aspect-ratio:4;opacity:.78;background:repeating-linear-gradient(45deg,#cb9eaa 0 5px,#dfb8bd 5px 10px);box-shadow:0 1px 2px #987a7a22}
+.bj-mood-piece[data-color=rose],.bj-mood-swatches [data-color=rose]{--mood-color:#ebd4d7}
+.bj-mood-piece[data-color=sage],.bj-mood-swatches [data-color=sage]{--mood-color:#dbe5d2}
+.bj-mood-piece[data-color=lilac],.bj-mood-swatches [data-color=lilac]{--mood-color:#e8dced}
+.bj-mood-piece[data-color=blue],.bj-mood-swatches [data-color=blue]{--mood-color:#dae6ec}
+.bj-mood-sidebar{min-width:0;display:grid;gap:12px;padding:12px 0}
+.bj-mood-sidebar h3{font-family:Quicksand,system-ui,sans-serif;font-weight:600;font-size:16px;margin:6px 0 0}
+.bj-mood-sidebar button,.bj-mood-heading button,.bj-mood-status button{font-size:13px;min-height:34px;padding:6px 9px;border-radius:5px}
+.bj-mood-tabs,.bj-mood-actions{display:flex;flex-wrap:wrap;gap:5px}
+.bj-mood-tabs button[aria-pressed=true]{background:#e8cfd2;color:#684951;border-color:#c8a9b0}
+.bj-mood-inspector{display:grid;gap:9px;padding-bottom:14px;border-bottom:1px solid var(--line)}
+.bj-mood-inspector textarea,.bj-mood-sidebar textarea{min-height:74px}
+.bj-mood-inspector input[type=range]{padding:0;min-height:24px}
+.bj-mood-swatches{display:flex;gap:5px}
+.bj-mood-swatches button{width:28px;height:28px;min-height:28px;padding:0;background:var(--mood-color,#fdf7ed);border:1px solid #bfaeac}
+.bj-mood-swatches button[aria-pressed=true]{outline:2px solid #8d686e}
+.bj-mood-candidates{display:grid;max-height:270px;overflow:auto;gap:4px}
+.bj-mood-candidates button{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px;text-align:left;overflow-wrap:anywhere;padding:7px 8px;background:#fffcf8}
+.bj-mood-candidates button strong,.bj-mood-candidates button small{grid-column:1;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.bj-mood-candidates button span{grid-column:2;grid-row:1/3;align-self:center}
+.bj-mood-stickers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.bj-mood-stickers button{font-size:23px;background:#f8eeeb;color:#946d78}
+.bj-mood-stickers button:last-child{font-size:11px}
+.bj-mood-status{min-height:30px;margin-top:8px;font-size:12px;color:#745861}
+@media(max-width:850px){.bj-mood-layout{grid-template-columns:minmax(0,1fr)}.bj-mood-sidebar{padding-top:0}.bj-mood-heading{align-items:flex-start}.bj-mood-heading label{width:112px}.bj-mood-canvas{aspect-ratio:1.1}}
+
+.bj-mood-piece[data-kind=sticker]{container-type:inline-size}
+.bj-mood-piece[data-kind=sticker] span{font-size:90cqw;line-height:1;display:block}
+.bj-mood-piece[data-sticker=tape] span{display:none}
