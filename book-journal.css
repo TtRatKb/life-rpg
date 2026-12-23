@@ -323,3 +323,47 @@
 .bj-index-review strong{font-size:clamp(13px,4cqw,18px);font-weight:600;overflow-wrap:anywhere}
 .bj-index-review small{font-size:clamp(11px,3.2cqw,14px);color:var(--muted);overflow-wrap:anywhere}
 @media(max-width:700px){.bj-index-shell .bj-reading-page{padding:20px;min-height:360px}.bj-index-title{padding:24px 12px}.bj-index-covers{max-width:320px}}
+
+/* Annual tracker and monthly calendar: equal paper pages, fixed pastel bands. */
+.bj-track-shell{gap:7px;justify-content:center}
+.bj-track-shell .bj-reading-book{width:min(100%,calc((100cqh - 115px)*1.516))}
+.bj-track-shell .bj-reading-page{padding:5% 6% 6%}
+.bj-track-controls{display:flex;align-items:end;justify-content:center;gap:12px;flex-wrap:wrap}
+.bj-track-controls label{font-size:12px;display:grid;gap:3px}
+.bj-track-controls select{min-width:100px;padding:4px 8px;min-height:32px}
+.bj-reading-mode .bj-track-controls button{min-height:32px;padding:5px 12px}
+.bj-track-mini-months{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 12px}
+.bj-track-mini{min-width:0}
+.bj-reading-mode .bj-track-mini>button{width:100%;margin-bottom:3px;min-height:0;padding:4px 0;background:transparent;border:0;border-bottom:1px solid var(--line);border-radius:0;text-align:left;font-size:clamp(12px,3.8cqw,17px);font-weight:600;color:#79575d}
+.bj-track-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px}
+.bj-track-weekday{text-align:center;font-size:clamp(10px,2.7cqw,13px);color:var(--muted);font-weight:600}
+.bj-reading-mode button.bj-track-day{position:relative;display:flex;flex-direction:column;justify-content:space-between;align-items:center;width:100%;min-width:0;min-height:0;aspect-ratio:1.04;padding:5px 1px;border:1px solid #d5c7c055;border-radius:4px;color:#403334;font-size:clamp(12px,3.5cqw,17px);font-weight:600}
+.bj-track-day small{font-size:clamp(9px,2.5cqw,13px);font-weight:500;line-height:1}
+.bj-reading-mode .bj-track-mini button.bj-track-day{aspect-ratio:1.12;padding:0;justify-content:center;border-radius:2px;font-size:clamp(8px,2.45cqw,12px);font-weight:500}
+.bj-track-day i{position:absolute;font-style:normal;font-size:9px;right:1px;bottom:1px;color:#855e70;line-height:1}
+.bj-track-mini .bj-track-day i{font-size:8px;right:0;bottom:0}
+.bj-reading-mode [data-page-tone="0"]{background:#f1ebe7}
+.bj-reading-mode [data-page-tone="1"]{background:#e5efdc}
+.bj-reading-mode [data-page-tone="2"]{background:#dce7ef}
+.bj-reading-mode [data-page-tone="3"]{background:#e9d8e7}
+.bj-reading-mode [data-page-tone="4"]{background:#dfb7c5}
+.bj-reading-mode button.bj-track-day[aria-pressed=true]{outline:2px solid #956f75;outline-offset:1px;z-index:1}
+.bj-reading-mode button.bj-track-day:hover{border-color:#956f75}
+.bj-track-legend{display:flex;gap:5px 9px;flex-wrap:wrap;align-items:center;margin-top:12px;font-size:clamp(10px,2.7cqw,13px)}
+.bj-track-legend span{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.bj-track-legend i{width:14px;height:14px;border:1px solid #cbb6b3;border-radius:3px}
+.bj-track-totals{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px 8px;padding:10px 0;margin-top:8px;border-block:1px solid var(--line)}
+.bj-track-totals div{display:grid;text-align:center;gap:3px}
+.bj-track-totals strong{font:400 clamp(18px,5.4cqw,28px)/1 var(--reading-title);color:#79575d}
+.bj-track-totals small{font-size:clamp(10px,2.8cqw,14px)}
+.bj-track-day-detail{margin:12px 0;border:1px solid var(--line);background:#f0e5e2;padding:10px 12px}
+.bj-reading-mode .bj-track-day-detail h3{margin:0 0 7px}
+.bj-track-day-detail p{margin:5px 0}
+.bj-track-day-detail p small,.bj-track-day-detail div span{display:block;font-size:12px;overflow-wrap:anywhere}
+.bj-track-day-detail div{margin:6px 0;font-size:13px}
+.bj-track-covers{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
+.bj-reading-mode .bj-track-covers button{width:100%;min-width:0;min-height:0;padding:0;background:transparent;border:0;text-align:center}
+.bj-track-covers .bj-cover{display:block;width:100%;height:auto;aspect-ratio:2/3}
+.bj-track-covers small{font-size:11px;display:block;overflow-wrap:anywhere}
+.bj-reading-mode .bj-track-hint{font-size:12px;margin:12px 0 0}
+@media(max-width:700px){.bj-track-shell .bj-reading-book{width:100%}.bj-track-shell .bj-reading-page{padding:18px;min-height:380px}.bj-track-controls{gap:5px}.bj-track-mini-months{gap:8px}}
