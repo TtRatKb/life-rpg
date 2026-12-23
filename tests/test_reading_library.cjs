@@ -35,7 +35,7 @@ const document = { getElementById() { return null; }, addEventListener() {} };
 const storage = { getItem: () => null, setItem() {}, removeItem() {} };
 const injected = librarySource.replace(/\n\}\)\(\);\s*$/, `
   window.__readingTest = { beginReread, archiveReread, logBook, bookProgress, progressUnitFor, safeExternalUrl, bookCardMarkup, epubMetadata,
-    captureAo3Bookmarklet, makeAo3BookmarkletUrl, parseAo3ImportHash, ao3WorkId, mapMangaResult, mapGoogleBook, mapLookupDoc, mergeCatalogResults, mapSeriesMembers, exactPageMatch, normalizeIsbn, safeCoverUrl, exactCoverMatch, coverReviewMatch, coverCounts, coverKey, sameCatalogWork, authorMatches, relevance:relevantMatch, extractBookSeries, parseBulkText, applyClassification, fillMissingBookDetails, shelfMarkup, galleryMarkup, duplicateCandidates, importOwnership, dnfSeries, groupedDnfMarkup, compareBooks, overviewBookMarkup, overviewSummaryMarkup, bookSpreadMarkup };
+    captureAo3Bookmarklet, makeAo3BookmarkletUrl, parseAo3ImportHash, ao3WorkId, mapMangaResult, mapGoogleBook, mapLookupDoc, mergeCatalogResults, mapSeriesMembers, exactPageMatch, normalizeIsbn, safeCoverUrl, exactCoverMatch, coverReviewMatch, coverCounts, coverKey, sameCatalogWork, authorMatches, relevance:relevantMatch, extractBookSeries, parseBulkText, applyClassification, classificationGroups, fillMissingBookDetails, shelfMarkup, galleryMarkup, duplicateCandidates, importOwnership, dnfSeries, groupedDnfMarkup, compareBooks, overviewBookMarkup, overviewSummaryMarkup, bookSpreadMarkup };
 })();`);
 assert.notEqual(injected, librarySource, "test-only exports inserted");
 class FakeXmlParser {
@@ -111,7 +111,7 @@ assert.equal(members[0].title,"First");
 assert.equal(members[0].totalPages,null,"conflicting metadata stays unknown");
 assert.equal(members[1].seriesNumber,"2");
 assert.match(html,/id="bookCatalogEnrich"/);
-assert.ok(worker.includes("book-catalog.css?v=7"));
+assert.ok(worker.includes("book-catalog.css?v=8"));
 
 assert.ok(api.authorMatches("Kathryn Moon","Catherine Moon"));
 assert.ok(!api.authorMatches("Kathryn Jones","Catherine Moon"));
@@ -307,7 +307,7 @@ for (const id of ["bookKind", "libraryKindFilters", "bookCurrentChapter", "bookT
   assert.match(html, new RegExp(`id="${id}"`));
 }
 for (const name of ["library.js", "daily.js", "shop.js"]) {
-  const version = name === "library.js" ? "0.31.4-bulkclass1" : name === "shop.js" ? "0.31.4-kindle1" : "0.31.4-journalpaper2";
+  const version = name === "library.js" ? "0.31.4-quickreview1" : name === "shop.js" ? "0.31.4-kindle1" : "0.31.4-journalpaper2";
   assert.ok(html.includes(`${name}?v=${version}`));
   assert.ok(worker.includes(`${name}?v=${version}`));
 }
@@ -374,3 +374,25 @@ assert.ok(api.applyClassification(preserved,{kind:"manga",status:"finished"},123
 assert.deepEqual([preserved.id,preserved.kind,preserved.status,preserved.currentPage,preserved.notes,preserved.finishedAt,preserved.readingHistory[0].id],["stable","manga","finished",32,"Keep",null,"past"]);
 assert.equal(api.coverCounts([preserved]).untried,0); // No author or ISBN.
 assert.equal(api.coverCounts([{...preserved,title:"Black Example 1",author:"Writer"}]).untried,1);
+
+const seriesFixture=[
+  {id:"a1",title:"Example Cycle 1",author:"Writer",kind:"book"},
+  {id:"a2",title:"Example Cycle 2",author:"Writer",kind:"book"},
+  {id:"a10",title:"Example Cycle 10",author:"Writer",kind:"book"},
+  {id:"other",title:"Example Cycle 3",author:"Other Writer",kind:"book"},
+  {id:"s1",title:"Novel One",series:"Novel Series",seriesNumber:"1",author:"Author"},
+  {id:"s2",title:"Novel Two",series:"Novel Series",seriesNumber:"2",author:"Author"},
+  {id:"n1",title:"Unrelated",author:"Writer"},
+  {id:"j1",title:"日本語 1",author:"作者"},{id:"j2",title:"日本語 2",author:"作者"}
+];
+const grouped=api.classificationGroups(seriesFixture);
+assert.equal(grouped.groups.length,3);
+const guessed=grouped.groups.find(g=>g.name==="Example Cycle");
+assert.equal(guessed.explicit,false);
+assert.deepEqual(Array.from(guessed.members,m=>m.book.id),["a1","a2","a10"]);
+assert.deepEqual(Array.from(grouped.singles,b=>b.id).sort(),["n1","other"]);
+assert.equal(seriesFixture[0].series,undefined,"inference does not mutate books");
+assert.ok(api.applyClassification(preserved,{role:"knowledge",series:"Example Cycle",seriesNumber:"1",reviewed:true},456));
+assert.equal(preserved.role,"knowledge");assert.equal(preserved.series,"Example Cycle");assert.equal(preserved.classificationReviewedAt,456);
+api.applyClassification(preserved,{series:"Other",seriesNumber:"9"},789);
+assert.equal(preserved.series,"Example Cycle");assert.equal(preserved.seriesNumber,"1");
