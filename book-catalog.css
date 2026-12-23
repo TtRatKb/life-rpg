@@ -178,3 +178,16 @@
 .library-mark-legend{display:flex;flex-wrap:wrap;align-items:center;gap:4px 7px;font-size:.78rem;margin:10px 0}
 .library-mark-legend .library-book-sticker{width:19px;height:19px;font-size:11px;box-shadow:none}
 .library-cover-upload{display:grid;gap:4px;padding:8px 0;color:#685040;font-size:.85rem;font-weight:600}.library-cover-upload input{max-width:100%;font-size:.77rem}
+
+/* Quick library classification — one compact, keyboard-friendly workspace. */
+.library-classification{width:min(1120px,96vw);max-width:96vw;max-height:92vh;}
+.library-classification .rpg-dialog-form{max-height:88vh;display:flex;flex-direction:column;gap:12px;}
+.library-classification-actions{display:grid;grid-template-columns:repeat(3,minmax(120px,1fr)) auto;gap:8px;align-items:end;}
+.library-classification-table{overflow:auto;min-height:120px;max-height:52vh;border:1px solid #cbbfb6;border-radius:8px;}
+.library-classification table{width:100%;border-collapse:collapse;text-align:left;}
+.library-classification th,.library-classification td{padding:9px 10px;border-bottom:1px solid #cbbfb655;}
+.library-classification thead{position:sticky;top:0;background:#eee3dd;color:#493b39;z-index:1;}
+.library-classification tbody th{min-width:180px;font-weight:600;}
+.library-classification tbody small{display:block;font-weight:400;opacity:.8;margin-top:3px;}
+.library-classification select{width:100%;min-width:112px;}
+@media(max-width:700px){.library-classification-actions{grid-template-columns:1fr 1fr;}.library-classification-table{max-height:42vh;}}
