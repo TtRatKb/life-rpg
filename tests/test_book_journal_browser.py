@@ -339,7 +339,7 @@ class BookJournalBrowserTests(unittest.TestCase):
         p.locator("[data-bj-run-note]").last.fill("A new reading memory.")
         p.locator("[data-bj-run-rating]").last.select_option("4.5")
         p.locator("[data-bj-save]").click()
-        p.locator("[data-bj-tab=quotes]").click()
+        p.locator("[data-bj-nav] [data-bj-tab=quotes]").click()
         self.assertEqual("A favourite passage.",p.locator('[data-bj-entry="quotes:0:text"]').input_value())
         p.locator("[data-bj-close]").click()
         p.locator("#libraryStatusFilter").select_option("reading")
