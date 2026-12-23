@@ -165,8 +165,21 @@ assert.equal(api.readingStats(historical,2026,6).completedReads,1);
 assert.equal(api.awardCandidates(historical,2026,"book").length,1);
 assert.equal(api.wrap(historical,2025).finished.length,1);
 const html=read("index.html"),sw=read("service-worker.js");
-for(const asset of ["book-journal.js?v=12","book-journal.css?v=7","skills.js?v=0.31.4-book-journal1","library.js?v=0.31.4-bulkclass1","cloud-save.js?v=0.31.4-book-journal1","activity-log.js?v=0.31.4-book-journal1"]) {assert.ok(html.includes(asset),asset);assert.ok(sw.includes(asset),asset);}
-assert.ok(html.indexOf("book-journal.js?v=12")<html.indexOf("skills.js?v="));
+for(const asset of ["book-journal.js?v=13","book-journal.css?v=8","skills.js?v=0.31.4-book-journal1","library.js?v=0.31.4-bulkclass1","cloud-save.js?v=0.31.4-book-journal1","activity-log.js?v=0.31.4-book-journal1"]) {assert.ok(html.includes(asset),asset);assert.ok(sw.includes(asset),asset);}
+assert.ok(html.indexOf("book-journal.js?v=13")<html.indexOf("skills.js?v="));
 assert.ok(read("skills.js").includes("bookJournalRewardIds.has(reward.id)"));
 assert.ok(read("bullet-journal-collections.js").includes("data-open-book-journal"));
 console.log("Book Journal: 12 milestones, 75 XP/coins, 31 distinct Skill XP, receipt recovery, no repeat awards, no quote rewards, Wrapped and PWA wiring passed.");
+
+// The collected journal includes real reviews and completed/DNF entries, not a tags-only TBR.
+const collected={bookLibrary:{items:[
+  {id:"done",title:"A finished book",status:"finished"},
+  {id:"dnf",title:"A DNF",status:"dnf"},
+  {id:"tbr",title:"Tagged only",status:"want"},
+  {id:"rated",title:"In progress",status:"reading"},
+  {id:"blank",title:"No journal",status:"want"}
+]},bookJournalV1:{entries:[
+  {bookId:"tbr",tags:["Fantasy"]},{bookId:"rated",ratings:{overall:4}},
+  {bookId:"archived",book:{title:"Archived",status:"finished"},prompts:{review:"Keep"}}
+]}};
+assert.deepEqual(Array.from(api.reviewIndexRows(collected),r=>r.bookId).sort(),["archived","dnf","done","rated"]);
