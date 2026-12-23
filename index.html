@@ -46,7 +46,7 @@
   <link rel="stylesheet" href="bullet-journal-book.css?v=0.31.4-journal-ink1" />
   <link rel="stylesheet" href="bullet-journal-monthly.css?v=0.31.4-monthly-preview1" />
   <link rel="stylesheet" href="bullet-journal-collections.css?v=0.31.4-collection-shelves2" />
-  <link rel="stylesheet" href="book-journal.css?v=4" />
+  <link rel="stylesheet" href="book-journal.css?v=5" />
   <link rel="stylesheet" href="book-catalog.css?v=4" />
   <link rel="stylesheet" href="bullet-journal-habit-tracker.css?v=0.31.4-journalux2b" />
   <link rel="stylesheet" href="bullet-journal-daily-tracker.css?v=0.31.4-atelier-preview1" />
@@ -515,6 +515,7 @@
               <p class="eyebrow">YOUR SHELVES</p>
               <h2>What is actually in rotation?</h2>
               <button type="button" class="secondary-button" data-open-book-journal="">✦ Book Journal</button>
+              <button type="button" class="secondary-button" data-open-book-journal="" data-journal-mode="adventure">✧ Reading Challenges</button>
               <p class="panel-subcopy">“Reading” books can enter Today's Picks. Want-to-read books stay safely on the shelf until you deliberately start them.</p>
             </div>
             <div class="library-controls-v16">
@@ -548,6 +549,15 @@
             </div>
           </div>
 
+          <details class="library-advanced-details-v16 library-cover-recovery" id="libraryCoverRecovery">
+            <summary>Find missing book covers</summary>
+            <p class="muted">Search up to 12 novels or audiobooks per batch by ISBN or exact title and author. Review matches before saving; existing covers stay untouched.</p>
+            <button type="button" class="secondary-button" id="libraryCoverFind">Find missing covers</button>
+            <button type="button" class="secondary-button" id="libraryCoverCancel" hidden>Stop</button>
+            <button type="button" class="text-button" id="libraryCoverRetry">Discard batch &amp; retry skipped</button>
+            <p id="libraryCoverStatus" role="status"></p><div id="libraryCoverResults" class="library-cover-results"></div>
+            <button type="button" class="primary-button" id="libraryCoverApply" hidden>Save selected covers</button>
+          </details>
           <details class="library-advanced-details-v16" id="libraryTasteFilters">
             <summary>Trope &amp; mood filters <span id="libraryTasteCount"></span></summary>
             <div class="form-grid">
@@ -3609,8 +3619,8 @@ League of Legends — PC" required></textarea></label>
   <script src="habits.js?v=0.31.4-realhabits1"></script>
   <script src="adventures.js?v=0.31.4ag"></script>
   <script src="adventure-workspace.js?v=0.31.4c"></script>
-  <script src="library.js?v=0.31.4-rereads1"></script>
-  <script src="book-journal.js?v=9"></script>
+  <script src="library.js?v=0.31.4-journalux1"></script>
+  <script src="book-journal.js?v=10"></script>
   <script src="games.js?v=0.31.4dz43"></script>
   <script src="series-library.js?v=0.31.4-series10"></script>
   <script src="time.js?v=0.31.4-task-time2"></script>
@@ -3685,7 +3695,7 @@ League of Legends — PC" required></textarea></label>
   <script type="module" src="cloud-save.js?v=0.31.4-book-journal1"></script>
   <script src="health-import-core.js?v=0.31.4-healthbatch1"></script>
   <script type="module" src="health-bridge-dz44.js?v=0.31.4-health-echo1"></script>
-  <script src="pwa.js?v=0.31.4-rereads1"></script>
+  <script src="pwa.js?v=0.31.4-journalux1"></script>
   <script src="life-hub-v314dk.js?v=0.31.4-renewal-chapter1"></script>
   <script src="creative-hub-v314dl.js?v=0.31.4dz50c"></script>
   <script src="knowledge-workshop.js?v=0.31.4do"></script>

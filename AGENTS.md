@@ -2,6 +2,10 @@
 
 Cozy HTML/CSS/JavaScript PWA with an English romance/life-sim story. Seven Realms reward real-life effort, including rest and hobbies; never add guilt, FOMO or punitive mechanics.
 
+## UX — effortless, rewarding input
+
+- Make input as simple and rewarding as possible: prioritize one-tap choices, reusable and extensible suggestions, sensible defaults, direct shortcuts and batch operations over repeated navigation, typing or comma-separated lists. Preserve optional free-form expression and review; never make extra effort mandatory for basic tracking. Favor inviting book/game-like visual feedback over administrative forms, without adding artificial reward farming or pressure.
+
 ## Engineering
 
 - Current `main` is the code baseline. Preserve script initialization, `window.LifeRPG*` interfaces, PWA cache/versioning and integration boundaries.

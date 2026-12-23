@@ -219,7 +219,7 @@ class ReadingLibraryBrowserTests(unittest.TestCase):
         p.wait_for_function("!document.documentElement.classList.contains('rpg-modal-open')")
         self.assertLessEqual(abs(p.evaluate("window.scrollY")-before),3)
         card.click()
-        p.locator('#libraryBookDetail [data-open-book-journal="map-78"]').click()
+        p.locator('#libraryBookDetail [data-open-book-journal="map-78"]:not([data-journal-tab])').click()
         p.wait_for_selector("#bookJournalDialog[open]")
         p.locator('[data-bj-rating="overall"]').select_option("5")
         p.locator("[data-bj-save]").click()
