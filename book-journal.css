@@ -1,4 +1,3 @@
-@import url("https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Quicksand:wght@300;400;500;600;700&display=swap");
 /* A self-contained paper journal, not a second dashboard. Scoped to its dialog. */
 .book-journal-dialog{--paper:#fbf5e9;--ink:#40362f;--muted:#77695c;--line:#ded1bc;--accent:#507365;--soft:#ece3d1;position:fixed;inset:0;margin:auto;width:min(1080px,96vw);height:min(900px,92dvh);max-width:96vw;max-height:92dvh;padding:0;border:1px solid #c8b79c;border-radius:20px;background:var(--paper);color:var(--ink);box-shadow:0 24px 80px #231d3270;font-family:inherit;overflow:hidden}
 .book-journal-dialog:not([open]){display:none}
