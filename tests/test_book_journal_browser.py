@@ -604,5 +604,39 @@ class BookJournalBrowserTests(unittest.TestCase):
         self.assertIn("Save changed elsewhere",p.locator("[data-bj-status]").inner_text())
         self.assertEqual(3,p.evaluate("LifeRPGApp.getState().bookJournalV1.entries[0].ratings.overall"))
 
+    def test_favourites_reuse_existing_notes(self):
+        p=self.page
+        p.locator("[data-bj-close]").click()
+        p.evaluate("""() => {
+          const s=LifeRPGApp.getState();
+          s.bookLibrary.items[0].author="Example Author";
+          s.bookJournalV1={...s.bookJournalV1,entries:[{bookId:"m",book:{title:"Synthetic Manga"},characters:[{id:"hero",name:"Favourite hero",whyILoveThem:"Kind and loyal"}],quotes:[{id:"q1",text:"A saved highlight",comment:"A personal note",favorite:true},{id:"q2",text:"Another quote",favorite:false}]}]};
+          LifeRPGApp.saveState();LifeRPGBookJournal.open("m","memory");
+        }""")
+        p.locator(".bj-fav-controls [data-bj-favorite-kind=books]").click()
+        p.locator(".bj-fav-controls [data-bj-favorite-kind=authors]").click()
+        p.locator("[data-bj-mode=index]").click()
+        p.locator(".bj-index-contents [data-bj-chapter=favorites]").click()
+        p.locator(".bj-reading-register [data-bj-favorite-tab=authors]").click()
+        self.assertIn("Example Author",p.locator(".bj-fav-author-card").inner_text())
+        p.locator(".bj-reading-register [data-bj-favorite-tab=boyfriends]").click()
+        p.locator("[data-bj-favorite-pick]").click()
+        p.locator("[data-bj-favorite-search]").fill("hero")
+        p.locator(".bj-fav-candidate button").click()
+        self.assertIn("Kind and loyal",p.locator(".bj-fav-character-card").inner_text())
+        p.locator(".bj-reading-register [data-bj-favorite-tab=quotes]").click()
+        self.assertIn("A personal note",p.locator(".bj-fav-quote-card").inner_text())
+        p.locator("[data-bj-favorite-pick]").click()
+        p.locator("[data-bj-favorite-search]").fill("Another quote")
+        p.locator(".bj-fav-candidate button").click()
+        self.assertEqual([True,True],p.evaluate("LifeRPGApp.getState().bookJournalV1.entries[0].quotes.map(q=>q.favorite)"))
+        self.assertEqual(0,self.count())
+        p.reload(wait_until="domcontentloaded")
+        p.wait_for_function("window.LifeRPGBookJournal")
+        p.evaluate("LifeRPGBookJournal.open()")
+        p.locator(".bj-index-contents [data-bj-chapter=favorites]").click()
+        self.assertIn("Synthetic Manga",p.locator(".bj-fav-book-card").inner_text())
+        self.assertEqual(0,self.count())
+
 if __name__=="__main__":
     unittest.main()

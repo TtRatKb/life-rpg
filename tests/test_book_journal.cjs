@@ -165,8 +165,8 @@ assert.equal(api.readingStats(historical,2026,6).completedReads,1);
 assert.equal(api.awardCandidates(historical,2026,"book").length,1);
 assert.equal(api.wrap(historical,2025).finished.length,1);
 const html=read("index.html"),sw=read("service-worker.js");
-for(const asset of ["book-journal.js?v=15","book-journal.css?v=10","skills.js?v=0.31.4-book-journal1","library.js?v=0.31.4-readingtracker1","cloud-save.js?v=0.31.4-book-journal1","activity-log.js?v=0.31.4-book-journal1"]) {assert.ok(html.includes(asset),asset);assert.ok(sw.includes(asset),asset);}
-assert.ok(html.indexOf("book-journal.js?v=15")<html.indexOf("skills.js?v="));
+for(const asset of ["book-journal.js?v=16","book-journal.css?v=11","skills.js?v=0.31.4-book-journal1","library.js?v=0.31.4-readingtracker1","cloud-save.js?v=0.31.4-book-journal1","activity-log.js?v=0.31.4-book-journal1"]) {assert.ok(html.includes(asset),asset);assert.ok(sw.includes(asset),asset);}
+assert.ok(html.indexOf("book-journal.js?v=16")<html.indexOf("skills.js?v="));
 assert.ok(read("skills.js").includes("bookJournalRewardIds.has(reward.id)"));
 assert.ok(read("bullet-journal-collections.js").includes("data-open-book-journal"));
 console.log("Book Journal: 12 milestones, 75 XP/coins, 31 distinct Skill XP, receipt recovery, no repeat awards, no quote rewards, Wrapped and PWA wiring passed.");
@@ -221,3 +221,19 @@ assert.deepEqual(Array.from(api.challengeBooks(annual,"alphabet",letter),b=>b.id
 assert.equal(api.challengeProgress(challengeState,"alphabet").total,26);
 for(const key of ["dragon","cover","heart","short"])challengeState.completed["bingo:"+key]={title:"Read"};
 assert.equal(api.bingoLines(challengeState),1);
+
+const favoritesFixture={bookLibrary:{items:[
+  {id:"a",title:"A book",author:"Writer A",status:"finished"},
+  {id:"b",title:"B book",author:" writer  a ",status:"want"}
+]},bookJournalV1:{entries:[
+  {bookId:"a",characters:[{id:"hero",name:"Hero A"}],quotes:[{id:"q1",text:"A quote",favorite:true},{id:"q2",text:"Another quote"}]},
+  {bookId:"b",characters:[{id:"hero",name:"Hero B",favorite:true}]}
+],personalFavorites:{books:[{bookId:"a"},{bookId:"missing",title:"Lost book"}],authors:[{key:"writer a",name:"Writer A"}],boyfriends:[{bookId:"a",characterId:"hero",name:"Hero A"}]}}};
+const selectedFavorites=kind=>Array.from(api.favoriteRows(favoritesFixture,kind).filter(r=>r.selected),r=>r.title);
+assert.deepEqual(selectedFavorites("books"),["A book","Lost book"]);
+assert.equal(api.favoriteRows(favoritesFixture,"authors").length,1);
+assert.equal(api.favoriteRows(favoritesFixture,"authors")[0].books.length,2);
+assert.deepEqual(selectedFavorites("boyfriends"),["Hero A"]);
+assert.deepEqual(selectedFavorites("quotes"),["A quote"]);
+assert.notEqual(api.characterKey("a","hero"),api.characterKey("b","hero"));
+assert.equal(api.personalFavorites({}).books.length,0);

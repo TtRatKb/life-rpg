@@ -410,3 +410,49 @@
 .bj-challenge-custom label{margin:6px 0}
 .bj-challenge-shell .bj-reading-turn [role="status"]{font-size:12px}
 @media(max-width:700px){.bj-challenge-shell .bj-reading-page{padding:18px;min-height:400px}.bj-challenge-candidates{max-height:240px}}
+
+/* Personal keepsake collection. Covers and text come from the user's saved data. */
+.bj-fav-shell .bj-reading-page{padding:5.5% 7% 7%}
+.bj-fav-controls{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.book-journal-dialog button.bj-fav-toggle{border:1px solid #cbb6b3;background:#f6eeeb;color:#79575d;padding:5px 8px;min-height:30px;font-size:12px;border-radius:4px}
+.book-journal-dialog button.bj-fav-toggle[aria-pressed=true]{background:#e8cfd2;color:#70424b}
+.bj-reading-mode .bj-fav-controls button{font-size:12px;min-height:28px}
+.bj-fav-home-links{display:grid;gap:4px}
+.bj-fav-page-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:6px}
+.bj-fav-page-heading h2{flex:1}
+.bj-reading-mode .bj-fav-page-heading>button{padding:5px 8px;font-size:12px;min-height:32px;white-space:nowrap}
+.bj-reading-mode .bj-fav-count{font-size:12px;color:#79575d;margin:0 0 8px}
+.bj-fav-grid{display:grid;gap:13px;align-items:start}
+.bj-fav-grid[data-fav-board="books"]{grid-template-columns:repeat(2,minmax(0,1fr))}
+.bj-fav-book-card,.bj-fav-author-card,.bj-fav-character-card,.bj-fav-quote-card{position:relative;min-width:0;background:#f8eddf;border:1px solid #d5c2b5;border-radius:2px;box-shadow:1px 3px 7px #5843371c;padding:10px;overflow-wrap:anywhere;box-sizing:border-box}
+.bj-fav-book-card::before,.bj-fav-author-card::before,.bj-fav-character-card::before,.bj-fav-quote-card::before{content:"";position:absolute;top:-6px;left:calc(50% - 23px);width:46px;height:12px;background:#d9afbbad;transform:rotate(-4deg);pointer-events:none}
+.bj-fav-book-card:nth-child(even)::before,.bj-fav-character-card:nth-child(even)::before{background:#bacea9b5;transform:rotate(5deg)}
+.bj-fav-book-card{display:flex;flex-direction:column;align-items:center;text-align:center;gap:4px}
+.bj-reading-mode .bj-fav-book-card>button:not(.bj-fav-toggle),.bj-reading-mode .bj-fav-author-covers>button{border:0;background:transparent;padding:0;min-height:0;min-width:0}
+.bj-fav-book-card>button:not(.bj-fav-toggle){width:68%}
+.bj-fav-book-card .bj-cover{display:block;width:68%;height:auto;aspect-ratio:2/3}
+.bj-fav-book-card button .bj-cover{width:100%}
+.bj-fav-book-card strong{font-size:clamp(12px,3.8cqw,17px);font-weight:600;line-height:1.2}
+.bj-fav-book-card small,.bj-fav-author-card small,.bj-fav-character-card small{font-size:clamp(10px,2.9cqw,13px);color:var(--muted)}
+.bj-fav-book-card button.bj-fav-toggle,.bj-fav-author-card button.bj-fav-toggle,.bj-fav-character-card button.bj-fav-toggle,.bj-fav-quote-card button.bj-fav-toggle{font-size:11px;min-height:26px;margin-top:3px}
+.bj-reading-mode .bj-fav-author-card h3,.bj-reading-mode .bj-fav-character-card h3{margin:0 0 5px}
+.bj-fav-author-covers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:8px 0}
+.bj-fav-author-covers .bj-cover{display:block;width:100%;height:auto;aspect-ratio:2/3}
+.bj-fav-character-card{background:#eee3e1}
+.bj-fav-character-head{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.bj-fav-character-head .bj-cover{width:22%;height:auto;aspect-ratio:2/3;flex-shrink:0}
+.bj-reading-mode .bj-fav-character-head p{margin:3px 0;font-size:13px}
+.bj-reading-mode .bj-fav-excerpt{white-space:pre-wrap;font-size:13px;line-height:1.45;margin:8px 0}
+.bj-fav-character-card>button,.bj-fav-quote-card>button{margin:3px 4px 3px 0;min-height:30px;font-size:12px}
+.bj-fav-quote-card{padding:15px 14px;min-height:160px}
+.bj-fav-quote-card blockquote{font-family:var(--reading-title);font-size:clamp(19px,5.3cqw,28px);font-weight:400;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 14px;color:#493b3b}
+.bj-fav-quote-card .bj-margin-preview{white-space:pre-wrap}
+.bj-fav-candidates{display:grid;gap:5px;margin-top:8px}
+.bj-fav-candidate{display:flex;align-items:center;gap:9px;padding:8px 0;border-bottom:1px solid var(--line);min-width:0}
+.bj-fav-candidate .bj-cover{width:34px;height:auto;aspect-ratio:2/3;flex-shrink:0}
+.bj-fav-candidate>span:not(.bj-cover){flex:1;min-width:0;display:grid;gap:3px}
+.bj-fav-candidate strong{font-size:13px;font-weight:600;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.bj-fav-candidate small{font-size:11px;color:var(--muted)}
+.bj-fav-candidate button.bj-fav-toggle{font-size:18px;min-width:38px;min-height:38px}
+.bj-fav-shell .bj-reading-turn [role=status]{font-size:12px}
+@media(max-width:700px){.bj-fav-shell .bj-reading-page{padding:18px;min-height:380px}.bj-fav-book-card{padding:7px}.bj-fav-book-card .bj-cover{width:65%}}
