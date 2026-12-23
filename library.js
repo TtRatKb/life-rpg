@@ -2029,6 +2029,17 @@
     return ({ openlibrary: "Open Library", googlebooks: "Google Books", wikidata: "Wikidata", jikan: "Manga catalog" })[provider] || "Catalog";
   }
 
+  function bulkImportPrompt() {
+    return [
+      "Help me prepare multiple books for my Life RPG Library. I may give you book recommendations, a list, screenshots, ISBNs, or series names. If I ask for a complete series, research all its published volumes in the correct reading order.",
+      "Verify title, author, matching edition page count, series name, volume number and ISBN using reliable publisher or author sources and book catalogs. Leave uncertain fields blank. Never invent books, ISBNs or page counts. Preserve each book’s original title. Do not infer ownership: use owned or unowned only when I say so. Use kindle, physical, ku, borrowed, audio, online or other for format only if known.",
+      "Add spoiler-free genre/trope tags and character types if reliably supported. Use English tags, separated by commas within each column. Leave uncertain tags blank.",
+      "Return only raw pipe-separated lines, one book per line. No headings, Markdown table, code fences, bullets, citations or explanations. Keep empty columns in place. Use these exact 13 columns:",
+      "Title | Author | Pages | Series | Volume | ISBN | Ownership | Format | Tags | Character types | Relationship dynamics | World & setting | Reading experience",
+      "If I have not supplied the list yet, ask me for it first. Status and purpose are selected for the whole batch in Life RPG."
+    ].join("\n\n");
+  }
+
   function bindCatalogImport() {
     byId("bookCatalogTab")?.addEventListener("click", () => setBulkMode("catalog"));
     byId("bookPasteTab")?.addEventListener("click", () => setBulkMode("paste"));
@@ -2065,6 +2076,20 @@
       renderBulkPreview();
     });
     byId("bookBulkFillMissing")?.addEventListener("change",()=>{renderBulkRows();renderBulkPreview();});
+    byId("bookBulkCopyPrompt")?.addEventListener("click", async () => {
+      setBulkMode("paste");
+      const details=byId("bookBulkPromptDetails"), field=byId("bookBulkPromptText"), message=byId("bookPasteStatus");
+      details.open=true;
+      field.value=bulkImportPrompt();
+      field.focus();
+      field.select();
+      try {
+        await navigator.clipboard.writeText(field.value);
+        message.textContent="Prompt copied. Paste it into any ChatGPT chat, then paste the resulting book list here.";
+      } catch {
+        message.textContent="Select and copy the prompt manually.";
+      }
+    });
     byId("bookCatalogCopyPrompt")?.addEventListener("click",async()=>{
       const query=String(byId("bookCatalogQuery")?.value||"").trim(),author=String(byId("bookCatalogAuthor")?.value||"").trim();
       const prompt="Research the following books or series using reliable author/publisher sources and edition metadata: "+[query,author].filter(Boolean).join(" by ")+". Find all published volumes of the intended series, not unrelated series. Output ONLY one line per book, with six pipe-separated columns: Title | Author | Pages | Series | Volume number | ISBN. Leave unknown fields blank. Do not invent page counts or volumes; use matching editions.";
@@ -2364,6 +2389,12 @@
   function openBulkDialog() {
     if (!els.bulkDialog || !els.bulkForm) return;
     els.bulkForm.reset();
+    const promptField=byId("bookBulkPromptText");
+    if(promptField)promptField.value=bulkImportPrompt();
+    const promptDetails=byId("bookBulkPromptDetails");
+    if(promptDetails)promptDetails.open=false;
+    const pasteStatus=byId("bookPasteStatus");
+    if(pasteStatus)pasteStatus.textContent="";
     if (els.bulkStatus) els.bulkStatus.value = "want";
     if (els.bulkRole) els.bulkRole.value = "fun";
     if (els.bulkSource) els.bulkSource.value = "physical";
@@ -2395,10 +2426,12 @@
         const parts=line.split(/\s+—\s+/);
         p=[parts[0]?.trim(),parts.slice(1).join(" — ").trim()];
       }
-      if(!p[0]||/^:?-{2,}:?$/.test(p[0])||(/^(?:title|titel)$/i.test(p[0])&&/^(?:author|autor(?:in)?)$/i.test(p[1]||""))) return [];
+      if(!p[0]||/^```/.test(p[0])||/^:?-{2,}:?$/.test(p[0])||(/^(?:title|titel)$/i.test(p[0])&&/^(?:author|autor(?:in)?)$/i.test(p[1]||""))) return [];
       const meta=extractBookSeries(p[0],"",p[3]||"");
       const pages=safePositive(String(p[2]||"").replace(/\s*(?:pages|seiten)$/i,""));
-      return [{title:meta.title,author:p[1]||"",totalPages:pages&&Number.isInteger(pages)?pages:null,series:meta.name,seriesNumber:String(p[4]||meta.number||"").slice(0,12),isbn:normalizeIsbn(p[5]),ownership:Object.hasOwn(OWNERSHIP,String(p[6]||"").toLowerCase())?String(p[6]).toLowerCase():"",source:Object.hasOwn(SOURCES,String(p[7]||"").toLowerCase())?String(p[7]).toLowerCase():"",pageCountApprox:Boolean(pages),coverUrl:normalizeIsbn(p[5])?"https://covers.openlibrary.org/b/isbn/"+normalizeIsbn(p[5])+"-M.jpg":""}];
+      const tagsAt=index=>String(p[index]||"").split(",").map(tag=>tag.trim()).filter(tag=>tag&&tag.length<=100).slice(0,30);
+      const journalTags={tags:tagsAt(8),tagGroups:{character:tagsAt(9),relationship:tagsAt(10),setting:tagsAt(11),experience:tagsAt(12)}};
+      return [{journalTags,title:meta.title,author:p[1]||"",totalPages:pages&&Number.isInteger(pages)?pages:null,series:meta.name,seriesNumber:String(p[4]||meta.number||"").slice(0,12),isbn:normalizeIsbn(p[5]),ownership:Object.hasOwn(OWNERSHIP,String(p[6]||"").toLowerCase())?String(p[6]).toLowerCase():"",source:Object.hasOwn(SOURCES,String(p[7]||"").toLowerCase())?String(p[7]).toLowerCase():"",pageCountApprox:Boolean(pages),coverUrl:normalizeIsbn(p[5])?"https://covers.openlibrary.org/b/isbn/"+normalizeIsbn(p[5])+"-M.jpg":""}];
     });
   }
 
@@ -2479,7 +2512,7 @@
     byId("bookBulkSubmit").textContent = "Add all books";
     byId("bookBulkSubmit").disabled = !entries.length || Boolean(unresolved);
     els.bulkPreview.innerHTML = entries.length
-      ? `<strong>${entries.length} book${entries.length === 1 ? "" : "s"} ready</strong><span>${status.icon} ${status.label} · ${role.icon} ${role.label} · ${source.icon} ${source.label}</span><small>Title · Author · Pages · Series · Volume · ISBN · Ownership · Format (optional fields stay empty).</small>`
+      ? `<strong>${entries.length} book${entries.length === 1 ? "" : "s"} ready</strong><span>${status.icon} ${status.label} · ${role.icon} ${role.label} · ${source.icon} ${source.label}</span><small>Title · Author · Pages · Series · Volume · ISBN · Ownership · Format · Optional journal tags.</small>`
       : `<strong>Paste one title per line.</strong><span>You can categorize the whole batch once instead of filling out a database row by row.</span>`;
   }
 
@@ -2509,7 +2542,8 @@
       if (existing) {
         const details = maySelectExisting() && fillMissingBookDetails(existing,entry);
         const possession = importOwnership(existing,entry,defaultOwnership,source);
-        if (details || possession) enriched++; else skipped++;
+        const tags=maySelectExisting() && window.LifeRPGBookJournal?.mergeCatalogTags?.(app.getState(),existing,entry.journalTags);
+        if (details || possession || tags) enriched++; else skipped++;
         return;
       }
       const book = {
@@ -2523,6 +2557,7 @@
       };
       importOwnership(book,entry,defaultOwnership,source);
       library.items.push(book);
+      window.LifeRPGBookJournal?.mergeCatalogTags?.(app.getState(),book,entry.journalTags);
       addedBooks.push(book);
       added += 1;
     });
