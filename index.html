@@ -47,7 +47,7 @@
   <link rel="stylesheet" href="bullet-journal-monthly.css?v=0.31.4-monthly-preview1" />
   <link rel="stylesheet" href="bullet-journal-collections.css?v=0.31.4-collection-shelves2" />
   <link rel="stylesheet" href="book-journal.css?v=8" />
-  <link rel="stylesheet" href="book-catalog.css?v=7" />
+  <link rel="stylesheet" href="book-catalog.css?v=8" />
   <link rel="stylesheet" href="bullet-journal-habit-tracker.css?v=0.31.4-journalux2b" />
   <link rel="stylesheet" href="bullet-journal-daily-tracker.css?v=0.31.4-atelier-preview1" />
   <link rel="stylesheet" href="bullet-journal-atelier.css?v=0.31.4-atelier-direct-handles1" />
@@ -2288,19 +2288,27 @@ Project Hail Mary | Andy Weir | 496
 
   <!-- QUICK CLASSIFICATION -->
   <dialog id="libraryBulkEditDialog" class="rpg-dialog library-classification">
-    <div class="rpg-dialog-form">
-      <div class="dialog-heading"><h2>Quick edit library</h2><button class="close-button" id="libraryBulkEditClose" type="button" aria-label="Close">×</button></div>
-      <p class="muted">Search a series or author, select matching entries, and change them together. Or edit each row with Tab and arrow keys. No new reading sessions or completion dates are recorded.</p>
-      <label>Find entries<input id="libraryBulkEditSearch" type="search" placeholder="Title, author or series"></label>
+    <div class="library-classification-workspace">
+      <header class="library-edit-header"><div><h2>Quick edit library</h2><p>Review series together, then mark them done. Save whenever you want to take a break.</p></div><div><button id="libraryBulkEditSize" type="button" class="secondary-button">Compact</button><button class="close-button" id="libraryBulkEditClose" type="button" aria-label="Close">×</button></div></header>
+      <div class="library-edit-filters">
+        <label>Find entries<input id="libraryBulkEditSearch" type="search" placeholder="Title, author or series"></label>
+        <label>Show<select id="libraryBulkFilter-structure"><option value="all">Series first &amp; singles</option><option value="series">Series only</option><option value="single">Single entries only</option></select></label>
+        <label>Media type<select id="libraryBulkFilter-kind"></select></label>
+        <label>Reading status<select id="libraryBulkFilter-status"></select></label>
+        <label>Purpose<select id="libraryBulkFilter-role"></select></label>
+        <label>Review<select id="libraryBulkFilter-review"><option value="pending">Not reviewed</option><option value="all">All entries</option><option value="reviewed">Reviewed</option></select></label>
+      </div>
       <div class="library-classification-actions">
+        <div class="library-edit-batch-label">Edit selected</div>
         <label>Media type<select id="libraryBulkEdit-kind"></select></label>
         <label>Reading status<select id="libraryBulkEdit-status"></select></label>
         <label>Ownership<select id="libraryBulkEdit-ownership"></select></label>
-        <button id="libraryBulkEditApply" class="secondary-button" type="button">Apply to selected</button>
+        <label>Purpose<select id="libraryBulkEdit-role"></select></label>
+        <button id="libraryBulkEditApply" class="secondary-button" type="button">Apply</button><button id="libraryBulkEditDone" class="secondary-button" type="button">✓ Mark done</button>
       </div>
-      <p id="libraryBulkEditCount" role="status"></p>
-      <div class="library-classification-table"><table><thead><tr><th><input type="checkbox" id="libraryBulkEditAll" aria-label="Select all shown"></th><th>Title</th><th>Media type</th><th>Reading status</th><th>Ownership</th></tr></thead><tbody id="libraryBulkEditRows"></tbody></table></div>
-      <menu><button class="primary-button" id="libraryBulkEditSave" type="button">Save changes</button></menu>
+      <div class="library-edit-toolbar"><label class="library-edit-check"><input type="checkbox" id="libraryBulkEditAll" aria-label="Select all matching entries"> Select all matching</label><p id="libraryBulkEditCount" role="status"></p><div class="library-edit-paging"><button type="button" id="libraryBulkEditPrev" aria-label="Previous page">‹</button><span id="libraryBulkEditPage"></span><button type="button" id="libraryBulkEditNext" aria-label="Next page">›</button></div></div>
+      <div class="library-classification-table"><table><thead><tr><th></th><th>Title / Series</th><th>Media type</th><th>Reading status</th><th>Ownership</th><th>Purpose</th></tr></thead><tbody id="libraryBulkEditRows"></tbody></table></div>
+      <footer class="library-edit-footer"><span>Suggested series use matching numbered titles and authors. Confirm with Set Manga; existing series and reading history stay intact.</span><button class="primary-button" id="libraryBulkEditSave" type="button">Save &amp; continue</button></footer>
     </div>
   </dialog>
 
@@ -3643,7 +3651,7 @@ League of Legends — PC" required></textarea></label>
   <script src="habits.js?v=0.31.4-realhabits1"></script>
   <script src="adventures.js?v=0.31.4ag"></script>
   <script src="adventure-workspace.js?v=0.31.4c"></script>
-  <script src="library.js?v=0.31.4-bulkclass1"></script>
+  <script src="library.js?v=0.31.4-quickreview1"></script>
   <script src="book-journal.js?v=13"></script>
   <script src="games.js?v=0.31.4dz43"></script>
   <script src="series-library.js?v=0.31.4-series10"></script>
@@ -3719,7 +3727,7 @@ League of Legends — PC" required></textarea></label>
   <script type="module" src="cloud-save.js?v=0.31.4-book-journal1"></script>
   <script src="health-import-core.js?v=0.31.4-healthbatch1"></script>
   <script type="module" src="health-bridge-dz44.js?v=0.31.4-health-echo1"></script>
-  <script src="pwa.js?v=0.31.4-readingindex1"></script>
+  <script src="pwa.js?v=0.31.4-quickreview1"></script>
   <script src="life-hub-v314dk.js?v=0.31.4-renewal-chapter1"></script>
   <script src="creative-hub-v314dl.js?v=0.31.4dz50c"></script>
   <script src="knowledge-workshop.js?v=0.31.4do"></script>
