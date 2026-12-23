@@ -289,7 +289,7 @@
     const link=(key,label)=>`<button type="button" class="bj-reading-link" data-bj-tab="${key}">${label} ↗</button>`;
     const pages=[
       `<h2>Book Review</h2><div class="bj-reading-portrait">${cover(book)}<div><h3>${esc(book.title)}</h3><p>${esc(book.author||"")}</p><p>${esc(book.status||"")}</p></div></div><h3>My rating</h3><p class="bj-reading-stars">${rating===null?"Not rated":esc(String(rating))+" / 5 ★"}</p>${link("ratings","Edit ratings")}<h3>My tags</h3><p>${esc(allTags(draft).join(" · ")||"No tags yet")}</p>${link("tags","Choose tags")}`,
-      `<h2>My Reading Journal</h2><h3>Between the pages</h3><div class="bj-reading-index">${[["thoughts","Reflections"],["import","Import reflection"],["notes","Reading diary"],["quotes","Highlights"],["history","Reading history"],["characters","Character notes"],["scrapbook","Scrapbook"],["rewards","Rewards"]].map(([k,l])=>link(k,l)).join("")}</div>`,
+      `<h2>My Reading Journal</h2><h3>My thoughts</h3><p style="white-space:pre-wrap">${esc(draft.prompts.review||"No reflection yet.")}</p>${link("thoughts","Edit reflection")}<h3>Between the pages</h3><div class="bj-reading-index">${[["thoughts","Reflections"],["import","Import reflection"],["notes","Reading diary"],["quotes","Highlights"],["history","Reading history"],["characters","Character notes"],["scrapbook","Scrapbook"],["rewards","Rewards"]].map(([k,l])=>link(k,l)).join("")}</div>`,
       `<h2>My Ratings</h2>${Object.entries(TITLES).filter(([k])=>val(draft.ratings[k])!==null).map(([k,l])=>`<p class="bj-reading-rating"><span>${esc(l)}</span><strong>${esc(String(draft.ratings[k]))} / 5</strong></p>`).join("")}${link("ratings","All ratings & reading vibes")}`,
       `<h2>Character Notes</h2>${arr(draft.characters).map(c=>`<p>${esc(c.name||"")}</p>`).join("")||"<p>No character notes yet.</p>"}${link("characters","Open character notes")}<h3>Highlights</h3><p>${arr(draft.quotes).length} saved</p>${link("quotes","Open highlights")}`
     ];
@@ -1067,6 +1067,7 @@
     dialog=document.createElement("dialog");dialog.className="book-journal-dialog";dialog.id="bookJournalDialog";dialog.setAttribute("aria-label","Book Journal");
     dialog.innerHTML='<header class="bj-dialog-header"><div><span>✦</span> <strong>Book Journal</strong></div><button type="button" data-bj-close aria-label="Close book journal">✕</button></header><nav class="bj-nav" data-bj-nav aria-label="Journal navigation"></nav><main class="bj-content" data-bj-content></main><footer class="bj-footer" data-bj-footer hidden><div><span data-bj-effort></span><progress data-bj-meter value="0" max="12" aria-label="Earned optional journal milestones"></progress><small data-bj-status role="status"></small></div><button type="button" data-bj-save>Save journal</button></footer>';
     document.body.append(dialog);
+    if(!document.getElementById("bj-reading-fonts")){const fonts=document.createElement("link");fonts.id="bj-reading-fonts";fonts.rel="stylesheet";fonts.href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Quicksand:wght@300;400;500;600;700&display=swap";document.head.append(fonts);}
     dialog.addEventListener("click",click);dialog.addEventListener("input",input);
     dialog.addEventListener("change",async e=>{
       if(e.target.dataset.bjClippingFile===undefined||!draft)return;
