@@ -57,7 +57,7 @@ class BookJournalBrowserTests(unittest.TestCase):
           LifeRPGApp.saveState();LifeRPGApp.showView("library");LifeRPGApp.renderAll();
         }""")
         self.page.locator('[data-library-detail="m"]').click()
-        self.page.locator('#libraryBookDetail [data-open-book-journal="m"]').click()
+        self.page.locator('#libraryBookDetail [data-open-book-journal="m"]:not([data-journal-tab])').click()
         self.page.wait_for_selector("#bookJournalDialog[open]")
 
     def tearDown(self):
@@ -83,7 +83,9 @@ class BookJournalBrowserTests(unittest.TestCase):
         p.locator("[data-bj-rating=plot]").select_option("4")
         p.locator("[data-bj-rating=art]").select_option("5")
         p.locator("[data-bj-feel=spice]").select_option("0")
-        p.locator("[data-bj-tags]").fill("Fantasy, Found Family")
+        p.locator("[data-bj-nav] [data-bj-tab=tags]").click()
+        p.locator('[data-bj-tag-toggle=general][data-tag-value="Fantasy"]').click()
+        p.locator('[data-bj-tag-toggle=general][data-tag-value="Found Family"]').click()
         p.locator("[data-bj-tab=thoughts]").click()
         p.locator("[data-bj-prompt=review]").fill("a"*151)
         p.locator("[data-bj-tab=quotes]").click()
@@ -141,6 +143,40 @@ class BookJournalBrowserTests(unittest.TestCase):
         self.assertEqual("4.5",p.locator("[data-bj-rating=overall]").input_value())
         self.assertEqual(4,self.count())
 
+    def test_quick_tags_and_cover_recovery(self):
+        p=self.page
+        p.locator('[data-bj-score="rating:overall:5"]').click()
+        self.assertEqual("5",p.locator("[data-bj-rating=overall]").input_value())
+        p.locator("[data-bj-nav] [data-bj-tab=tags]").click()
+        p.locator("[data-bj-tag-search=character]").fill("Clockwork Hero")
+        p.locator("[data-bj-tag-create=character]").click()
+        chip='[data-bj-tag-toggle=character][data-tag-value="Clockwork Hero"]'
+        self.assertEqual("true",p.locator(chip).get_attribute("aria-pressed"))
+        p.locator("[data-bj-save]").click()
+        p.locator(chip).click()
+        p.locator("[data-bj-save]").click()
+        p.locator("[data-bj-close]").click()
+        p.evaluate("LifeRPGBookJournal.open('audio','tags')")
+        self.assertEqual("false",p.locator(chip).get_attribute("aria-pressed"))
+        p.locator(chip).click()
+        p.locator("[data-bj-save]").click()
+        p.locator("[data-bj-close]").click()
+        p.evaluate("LifeRPGApp.getState().bookLibrary.items[1].author='Example Writer';LifeRPGApp.saveState();LifeRPGApp.showView('library');LifeRPGApp.renderAll()")
+        p.route("https://openlibrary.org/search.json?**",lambda route:route.fulfill(json={"docs":[{"key":"/works/OL1W","title":"Synthetic Audiobook","author_name":["Example Writer"],"cover_i":123}]}))
+        p.route("https://www.googleapis.com/books/v1/volumes?**",lambda route:route.fulfill(json={"items":[]}))
+        p.locator("#libraryCoverRecovery summary").click()
+        p.locator("#libraryCoverFind").click()
+        p.wait_for_selector("[data-cover-row]")
+        self.assertIn("1 matching covers",p.locator("#libraryCoverStatus").inner_text())
+        self.assertFalse(p.evaluate("Boolean(LifeRPGApp.getState().bookLibrary.items[1].coverUrl)"))
+        p.locator("#libraryCoverApply").click()
+        p.reload(wait_until="domcontentloaded")
+        p.wait_for_function("window.LifeRPGBookJournal")
+        self.assertEqual("https://covers.openlibrary.org/b/id/123-M.jpg",p.evaluate("LifeRPGApp.getState().bookLibrary.items[1].coverUrl"))
+        self.assertEqual("finished",p.evaluate("LifeRPGApp.getState().bookLibrary.items[1].status"))
+        p.evaluate("LifeRPGBookJournal.open('audio','tags')")
+        self.assertEqual("true",p.locator(chip).get_attribute("aria-pressed"))
+
     def test_chatgpt_import_preview_and_library_tag_search(self):
         p=self.page
         p.locator("[data-bj-rating=overall]").select_option("4.5")
@@ -157,7 +193,8 @@ class BookJournalBrowserTests(unittest.TestCase):
         p.locator("[data-bj-save]").click()
         p.locator("[data-bj-tab=ratings]").click()
         self.assertEqual("4.5",p.locator("[data-bj-rating=overall]").input_value())
-        self.assertEqual("Golden Retriever",p.locator("[data-bj-tag-group=character]").input_value())
+        p.locator("[data-bj-nav] [data-bj-tab=tags]").click()
+        self.assertEqual("true",p.locator('[data-bj-tag-toggle=character][data-tag-value="Golden Retriever"]').get_attribute("aria-pressed"))
         p.locator("[data-bj-tab=notes]").click()
         self.assertEqual("Synthetic personal voice note",p.locator('[data-bj-entry="notes:0:text"]').input_value())
         p.locator("[data-bj-close]").click()
