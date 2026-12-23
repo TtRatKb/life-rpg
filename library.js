@@ -195,6 +195,7 @@
   let lookupDetailController = null;
   let lookupResultsCollapsed = false;
 
+  const quickCoverPending=new Set(),quickCoverMessages=new Map();
   let recoveryRoot=null,recoveryRows=[],recoveryController=null;
 
   init();
@@ -215,6 +216,7 @@
     bindBulkEdit();
     byId("libraryCoverFind")?.addEventListener("click",()=>findMissingCovers());
     byId("libraryCoverAll")?.addEventListener("click",()=>findMissingCovers(true));
+    byId("libraryMissingCovers")?.addEventListener("change",renderBoard);
     byId("libraryCoverCancel")?.addEventListener("click",()=>recoveryController?.abort());
     byId("libraryCoverApply")?.addEventListener("click",applyMissingCovers);
     byId("libraryCoverRetry")?.addEventListener("click",()=>findMissingCovers(true,true));
@@ -646,6 +648,7 @@
     let items = [...allBooks];
 
     if (status !== "all") items = items.filter(book => book.status === status || status === "want" && book.status === "owned");
+    if(byId("libraryMissingCovers")?.checked) items=items.filter(book=>!safeCoverUrl(book.coverUrl));
     const ownershipFilter = byId("libraryOwnershipFilter")?.value;
     if (ownershipFilter && ownershipFilter !== "all") items = items.filter(book => ownershipFilter === "kindle" ? book.ownership === "owned" && book.ownedSource === "kindle" : book.ownership === ownershipFilter);
     if (selectedRole !== "all") items = items.filter(book => book.role === selectedRole);
@@ -1967,7 +1970,7 @@
     renderRecoveryCounts();
   }
   function recoveryStatus(message){byId("libraryCoverStatus").textContent=message;}
-  const quickCoverPending=new Set(),quickCoverMessages=new Map();
+  
   let quickCoverChain=Promise.resolve();
   async function lookupCover(book,signal,scan){
     const detail={title:book.title,author:book.author,bypassCache:true,coverScan:scan};
