@@ -35,7 +35,7 @@ const document = { getElementById() { return null; }, addEventListener() {} };
 const storage = { getItem: () => null, setItem() {}, removeItem() {} };
 const injected = librarySource.replace(/\n\}\)\(\);\s*$/, `
   window.__readingTest = { beginReread, archiveReread, logBook, bookProgress, progressUnitFor, safeExternalUrl, bookCardMarkup, epubMetadata,
-    captureAo3Bookmarklet, makeAo3BookmarkletUrl, parseAo3ImportHash, ao3WorkId, mapMangaResult, mapGoogleBook, mapLookupDoc, mergeCatalogResults, mapSeriesMembers, exactPageMatch, normalizeIsbn, safeCoverUrl, exactCoverMatch, coverReviewMatch, coverCounts, coverKey, sameCatalogWork, authorMatches, relevance:relevantMatch, extractBookSeries, parseBulkText, fillMissingBookDetails, shelfMarkup, galleryMarkup, duplicateCandidates, importOwnership, dnfSeries, groupedDnfMarkup, compareBooks, overviewBookMarkup, overviewSummaryMarkup, bookSpreadMarkup };
+    captureAo3Bookmarklet, makeAo3BookmarkletUrl, parseAo3ImportHash, ao3WorkId, mapMangaResult, mapGoogleBook, mapLookupDoc, mergeCatalogResults, mapSeriesMembers, exactPageMatch, normalizeIsbn, safeCoverUrl, exactCoverMatch, coverReviewMatch, coverCounts, coverKey, sameCatalogWork, authorMatches, relevance:relevantMatch, extractBookSeries, parseBulkText, applyClassification, fillMissingBookDetails, shelfMarkup, galleryMarkup, duplicateCandidates, importOwnership, dnfSeries, groupedDnfMarkup, compareBooks, overviewBookMarkup, overviewSummaryMarkup, bookSpreadMarkup };
 })();`);
 assert.notEqual(injected, librarySource, "test-only exports inserted");
 class FakeXmlParser {
@@ -111,7 +111,7 @@ assert.equal(members[0].title,"First");
 assert.equal(members[0].totalPages,null,"conflicting metadata stays unknown");
 assert.equal(members[1].seriesNumber,"2");
 assert.match(html,/id="bookCatalogEnrich"/);
-assert.ok(worker.includes("book-catalog.css?v=6"));
+assert.ok(worker.includes("book-catalog.css?v=7"));
 
 assert.ok(api.authorMatches("Kathryn Moon","Catherine Moon"));
 assert.ok(!api.authorMatches("Kathryn Jones","Catherine Moon"));
@@ -307,7 +307,7 @@ for (const id of ["bookKind", "libraryKindFilters", "bookCurrentChapter", "bookT
   assert.match(html, new RegExp(`id="${id}"`));
 }
 for (const name of ["library.js", "daily.js", "shop.js"]) {
-  const version = name === "library.js" ? "0.31.4-journalpaper2" : name === "shop.js" ? "0.31.4-kindle1" : "0.31.4-journalpaper2";
+  const version = name === "library.js" ? "0.31.4-bulkclass1" : name === "shop.js" ? "0.31.4-kindle1" : "0.31.4-journalpaper2";
   assert.ok(html.includes(`${name}?v=${version}`));
   assert.ok(worker.includes(`${name}?v=${version}`));
 }
@@ -364,3 +364,13 @@ testEpub().then(info => {
   assert.equal(info.url, "https://archiveofourown.org/works/123");
   console.log("Reading Library synthetic regression passed: legacy, WIP, complete, volumes, shop, URL, EPUB and PWA.");
 }).catch(error => { console.error(error); process.exitCode = 1; });
+
+// New format is backwards compatible and classifies each row independently.
+const mixed=api.parseBulkText("Black Example 1 | Writer | 190 | Black Example | 1 | | owned | physical | Manga | | | | | manga | finished\nNovel | Writer | 300 | | | | owned | physical | Romance | | | | | book | want\nOld manga | Writer | 190 | | | | | physical | Manga");
+assert.deepEqual(Array.from(mixed,r=>[r.kind,r.status,r.ownership]),[["manga","finished","owned"],["book","want","owned"],["manga","",""]]);
+assert.equal(api.duplicateCandidates(mixed[0],[{id:"old",kind:"book",title:"Black Example 1",author:"Writer"}]).exact.id,"old");
+const preserved={id:"stable",kind:"book",status:"want",ownership:"owned",source:"physical",currentPage:32,totalPages:190,notes:"Keep",readingHistory:[{id:"past"}],finishedAt:null};
+assert.ok(api.applyClassification(preserved,{kind:"manga",status:"finished"},123));
+assert.deepEqual([preserved.id,preserved.kind,preserved.status,preserved.currentPage,preserved.notes,preserved.finishedAt,preserved.readingHistory[0].id],["stable","manga","finished",32,"Keep",null,"past"]);
+assert.equal(api.coverCounts([preserved]).untried,0); // No author or ISBN.
+assert.equal(api.coverCounts([{...preserved,title:"Black Example 1",author:"Writer"}]).untried,1);
