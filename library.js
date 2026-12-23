@@ -3062,6 +3062,7 @@
     els.logForm.reset();
     populateLogPicker(book.id);
     configureLogForm(book, logSuggestion);
+    const date=byId("bookLogDate");if(date){date.max=dateKey(new Date());date.value=validReadingLogDate(logSuggestion?.date)?logSuggestion.date:date.max;}
     setChainLogStatus("");
     showLibraryDialog(els.logDialog);
   }
@@ -3233,7 +3234,9 @@
     const minutes = book.source === "audio" ? Math.max(0, Number(els.logMinutes?.value || 0)) : 0;
     const chapter = Boolean(els.logChapter?.checked);
     const addAnother = event.submitter?.dataset.logAnother === "true";
-    logBook(book, { pages, minutes, chapter: !serial && chapter, chapters, volumes, source: "dialog" });
+    const date=byId("bookLogDate")?.value||dateKey(new Date());
+    const result=logBook(book, { pages, minutes, chapter: !serial && chapter, chapters, volumes, source: "dialog", date });
+    if(result?.skipped)return;
     if (addAnother) {
       populateLogPicker(book.id);
       const nextBook = findBook(els.logPicker?.value || book.id) || book;
@@ -3254,7 +3257,8 @@
       return;
     }
     const remaining = Math.max(0, total - Math.max(0, Number(book.currentPage || 0)));
-    const result = logBook(book, { pages: remaining, minutes: 0, chapter: false, source: "finish-book" });
+    const result = logBook(book, { pages: remaining, minutes: 0, chapter: false, source: "finish-book", date:byId("bookLogDate")?.value||dateKey(new Date()) });
+    if(result?.skipped)return;
     populateLogPicker(book.id);
     configureLogForm(book);
     const reward = result?.reward || {};
@@ -3305,8 +3309,19 @@
     };
   }
 
-  function logBook(book, { pages = 0, minutes = 0, chapter = false, chapters = 0, volumes = 0, source = "manual" } = {}) {
-    const now = Date.now();
+  function validReadingLogDate(value, now=Date.now()) {
+    if(typeof value!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;
+    const d=new Date(value+"T12:00:00");
+    return Number.isFinite(d.getTime())&&dateKey(d)===value&&value<=dateKey(new Date(now));
+  }
+
+  function logBook(book, { pages = 0, minutes = 0, chapter = false, chapters = 0, volumes = 0, source = "manual", date = "" } = {}) {
+    const now = Date.now(),localToday=dateKey(new Date(now));
+    if(date&&!validReadingLogDate(date,now)){setChainLogStatus("Choose today or a valid past date.");return {skipped:true};}
+    const logDate=date||localToday,readAt=logDate===localToday?now:new Date(logDate+"T12:00:00").getTime();
+    if(book.activeReread?.startedAt&&logDate<dateKey(new Date(book.activeReread.startedAt))){
+      setChainLogStatus("This date is before your current reread. Choose a date within this reading round.");return {skipped:true};
+    }
     const wasFinished = book.status === "finished";
     const readId = book.activeReread?.id || null;
     if (isSerial(book)) {
@@ -3324,7 +3339,7 @@
     }
     if (book.status !== "reading" && !wasFinished) {
       book.status = "reading";
-      book.startedAt ||= now;
+      book.startedAt ||= readAt;
     }
 
     const beforePage = Math.max(0, Number(book.currentPage || 0));
@@ -3334,7 +3349,9 @@
     }
     const actualPages = Math.max(0, Number(book.currentPage || 0) - beforePage);
 
-    book.lastReadAt = now;
+    if(!wasFinished&&!book.startedAt)book.startedAt=readAt;
+    if(!wasFinished&&book.startedAt&&readAt<Number(book.startedAt)&&!book.activeReread)book.startedAt=readAt;
+    book.lastReadAt = Math.max(Number(book.lastReadAt)||0,readAt,Number(book.activeReread?.startedAt)||0);
     book.updatedAt = now;
     book.sessions = Number(book.sessions || 0) + 1;
     const unit = progressUnitFor(book);
@@ -3343,7 +3360,7 @@
     if ((!isSerial(book) && book.totalPages && book.currentPage >= book.totalPages) ||
         (isSerial(book) && book.publicationStatus === "complete" && totalSerial && currentSerial >= totalSerial)) {
       book.status = "finished";
-      if (!wasFinished || !book.finishedAt) book.finishedAt = now;
+      if (!wasFinished || !book.finishedAt) book.finishedAt = book.lastReadAt;
     }
 
     const reward = app.awardActivity?.(readingRewardSpec(book, {
@@ -3378,7 +3395,7 @@
     archiveReread(book);
     model().logs.push({
       ...(readId?{readId}:{}),
-      id: makeId("read"), bookId: book.id, at: now, date: dateKey(new Date(now)),
+      id: makeId("read"), bookId: book.id, at: now, date: logDate,
       pages: actualPages, minutes: Number(minutes || 0), chapter: Boolean(chapter || chapters || volumes), chapters, volumes, source,
       xp: Number(reward.xp || 0), realmXP: Number(reward.realmXP || 0), statXP: Number(reward.statXP || 0),
       storyEnergy: Number(reward.storyEnergy || 0), rawStoryEnergy: Number(reward.rawStoryEnergy || 0), coins: Number(reward.coins || 0),
