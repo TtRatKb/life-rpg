@@ -283,10 +283,18 @@
     const row=dialog.querySelector(`[data-bj-score-row="${kind}:${k}"]`);if(!row)return;
     [...row.querySelectorAll("button")].forEach(b=>{const n=Number(b.dataset.bjScore.split(":")[2]);b.classList.toggle("filled",kind==="rating"&&v!==null&&v>=n);b.setAttribute("aria-pressed",String(v===n));});
   }
+  let readingSpread=0;
   function memoryPage(){
     const book=currentBook(),rating=val(draft.ratings.overall);
-    const tags=allTags(draft),quote=arr(draft.quotes).find(q=>q.favorite&&String(q.text||"").trim())||arr(draft.quotes).find(q=>String(q.text||"").trim());
-    return `<div class="bj-personal-spread" data-theme="${draft.theme}"><section class="bj-personal-left"><div class="bj-memory-book">${cover(book)}<div><small>${esc(book.status||"Book")}</small><h2>${esc(book.title)}</h2><p>${esc(book.author||"")}</p></div></div><div class="bj-memory-rating"><label><span>My rating</span><select data-bj-rating="overall" aria-label="Overall enjoyment exact rating">${choices(rating,"rating")}</select></label>${scoreButtons("overall",rating,"rating")}<button class="bj-page-link" type="button" data-bj-tab="ratings">All ratings &amp; reading vibes ↗</button></div><div class="bj-memory-tags"><h3>The feel of this story</h3><div>${tags.map(t=>`<span>${esc(t)}</span>`).join("")}</div><button class="bj-page-link" type="button" data-bj-tab="tags">＋ Choose tags</button></div>${quote?`<blockquote class="bj-memory-quote">“${esc(String(quote.text).slice(0,250))}${String(quote.text).length>250?"…":""}”</blockquote>`:""}<div class="bj-memory-shortcuts"><button type="button" data-bj-tab="quotes">❞ Highlights · ${arr(draft.quotes).length}</button><button type="button" data-bj-tab="characters">♡ Characters · ${arr(draft.characters).length}</button><button type="button" data-bj-tab="notes">✎ Reading diary · ${arr(draft.notes).length}</button><button type="button" data-bj-tab="scrapbook">✿ Scrapbook</button></div></section><section class="bj-personal-right"><div class="bj-personal-heading"><h3>Dear reading journal…</h3><button type="button" data-bj-tab="import">Import my ChatGPT notes</button></div><label for="bjMemoryReview">My thoughts</label><textarea id="bjMemoryReview" data-bj-prompt="review" placeholder="The characters, the feelings, the moments I want to remember…">${esc(draft.prompts.review||"")}</textarea><button class="bj-page-link" type="button" data-bj-tab="thoughts">More reflection prompts ↗</button></section></div>`;
+    const link=(key,label)=>`<button type="button" class="bj-reading-link" data-bj-tab="${key}">${label} ↗</button>`;
+    const pages=[
+      `<h2>Book Review</h2><div class="bj-reading-portrait">${cover(book)}<div><h3>${esc(book.title)}</h3><p>${esc(book.author||"")}</p><p>${esc(book.status||"")}</p></div></div><h3>My rating</h3><p class="bj-reading-stars">${rating===null?"Not rated":esc(String(rating))+" / 5 ★"}</p>${link("ratings","Edit ratings")}<h3>My tags</h3><p>${esc(allTags(draft).join(" · ")||"No tags yet")}</p>${link("tags","Choose tags")}`,
+      `<h2>My Reading Journal</h2><h3>My thoughts</h3><p style="white-space:pre-wrap">${esc(draft.prompts.review||"No reflection yet.")}</p>${link("thoughts","Edit reflection")}<h3>Between the pages</h3><div class="bj-reading-index">${[["thoughts","Reflections"],["import","Import reflection"],["notes","Reading diary"],["quotes","Highlights"],["history","Reading history"],["characters","Character notes"],["scrapbook","Scrapbook"],["rewards","Rewards"]].map(([k,l])=>link(k,l)).join("")}</div>`,
+      `<h2>My Ratings</h2>${Object.entries(TITLES).filter(([k])=>val(draft.ratings[k])!==null).map(([k,l])=>`<p class="bj-reading-rating"><span>${esc(l)}</span><strong>${esc(String(draft.ratings[k]))} / 5</strong></p>`).join("")}${link("ratings","All ratings & reading vibes")}`,
+      `<h2>Character Notes</h2>${arr(draft.characters).map(c=>`<p>${esc(c.name||"")}</p>`).join("")||"<p>No character notes yet.</p>"}${link("characters","Open character notes")}<h3>Highlights</h3><p>${arr(draft.quotes).length} saved</p>${link("quotes","Open highlights")}`
+    ];
+    readingSpread=Math.max(0,Math.min(1,readingSpread));
+    return `<div class="bj-reading-shell"><div class="bj-reading-book">${pages.slice(readingSpread*2,readingSpread*2+2).map((p,i)=>`<section class="bj-reading-page"><div class="bj-reading-paper-content">${p}</div><span class="bj-reading-number">${readingSpread*2+i+1}</span></section>`).join("")}<nav class="bj-reading-register" aria-label="Book registers"><button type="button" data-bj-spread="0">Review</button><button type="button" data-bj-spread="1">Details</button></nav></div><div class="bj-reading-turn"><button type="button" data-bj-spread="0" ${readingSpread===0?"disabled":""}>‹ Previous</button><span>${readingSpread*2+1}–${readingSpread*2+2} / 4</span><button type="button" data-bj-spread="1" ${readingSpread===1?"disabled":""}>Next ›</button></div></div>`;
   }
   function ratings() {
     const book=currentBook();
@@ -874,6 +882,7 @@
     if(!dialog)return;
     const main=content();
     const prevScroll=main.scrollTop;
+    dialog.classList.toggle("bj-reading-mode",mode==="detail"&&tab==="memory");
     dialog.querySelector("[data-bj-nav]").innerHTML=mode==="detail"?`<button type="button" data-bj-mode="shelf">← Bookshelf</button>${tabs.map(([k,label])=>`<button type="button" data-bj-tab="${k}" aria-pressed="${tab===k}">${label}</button>`).join("")}`:[["shelf","Bookshelf"],["collection","Quote collection"],["characters","Character Collection"],["series","Series Journal"],["adventure","Reading Challenges"],["wrapped","Reading Wrapped"],["awards","Book Awards"]].map(([k,label])=>`<button type="button" data-bj-mode="${k}" aria-pressed="${mode===k}">${label}</button>`).join("");
     if(mode==="detail"&&draft) {
       const book=currentBook();
@@ -887,7 +896,7 @@
     mount();
     if(!dialog)return false;
     if(dialog.open && (draft||seriesDirty) && !canLeave())return false;
-    seriesDirty=false;
+    seriesDirty=false;readingSpread=0;
     if(bookId!==null) {
       bookId=String(bookId);
       const book=bookFor(bookId),record=find(bookId);
@@ -956,6 +965,7 @@
   function click(e) {
     const b=e.target.closest("button");if(!b)return;
     const d=b.dataset;
+    if(d.bjSpread!==undefined&&mode==="detail"&&tab==="memory"){readingSpread=Number(d.bjSpread);render();return;}
     if(d.bjClose!==undefined)return close();
     if(d.bjOpen!==undefined)return open(d.bjOpen,"memory");
     if(d.bjOpenQuotes!==undefined){if(open(d.bjOpenQuotes)){tab="quotes";render();}return;}
@@ -1057,6 +1067,7 @@
     dialog=document.createElement("dialog");dialog.className="book-journal-dialog";dialog.id="bookJournalDialog";dialog.setAttribute("aria-label","Book Journal");
     dialog.innerHTML='<header class="bj-dialog-header"><div><span>✦</span> <strong>Book Journal</strong></div><button type="button" data-bj-close aria-label="Close book journal">✕</button></header><nav class="bj-nav" data-bj-nav aria-label="Journal navigation"></nav><main class="bj-content" data-bj-content></main><footer class="bj-footer" data-bj-footer hidden><div><span data-bj-effort></span><progress data-bj-meter value="0" max="12" aria-label="Earned optional journal milestones"></progress><small data-bj-status role="status"></small></div><button type="button" data-bj-save>Save journal</button></footer>';
     document.body.append(dialog);
+    if(!document.getElementById("bj-reading-fonts")){const fonts=document.createElement("link");fonts.id="bj-reading-fonts";fonts.rel="stylesheet";fonts.href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Quicksand:wght@300;400;500;600;700&display=swap";document.head.append(fonts);}
     dialog.addEventListener("click",click);dialog.addEventListener("input",input);
     dialog.addEventListener("change",async e=>{
       if(e.target.dataset.bjClippingFile===undefined||!draft)return;

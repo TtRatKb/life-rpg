@@ -223,3 +223,29 @@
 .bj-personal-heading{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:18px}.bj-personal-heading h3{font-family:Georgia,serif;font-style:italic;font-size:clamp(1.35rem,2.5vw,2.1rem);margin:0}
 .book-journal-dialog #bjMemoryReview{border:0;border-radius:0;background:repeating-linear-gradient(transparent 0,transparent 31px,#c5b69a55 31px,#c5b69a55 32px);line-height:32px;font-family:Georgia,serif;font-size:17px;padding:0 8px;min-height:385px;flex:1;resize:vertical;color:#44372e}
 @media(max-width:819px){.bj-personal-spread{grid-template-columns:1fr;padding:5px;min-height:0}.bj-personal-left,.bj-personal-right{border-radius:5px;padding:18px}.bj-personal-right{margin-top:5px}.book-journal-dialog #bjMemoryReview{min-height:300px}}
+
+/* Reading Journal phase 1: independent portrait pages, shared theme tokens. */
+.book-journal-dialog.bj-reading-mode{--paper:#f8f5f2;--ink:#393334;--muted:#655b59;--line:#cbb6b3;--accent:#956f75;--soft:#e8dcda;--reading-title:"DM Serif Display",Georgia,serif;--reading-body:Quicksand,system-ui,sans-serif;width:98vw;height:96dvh;max-width:98vw;max-height:96dvh;border-radius:8px;background:#e8dfd9;font-family:var(--reading-body)}
+.bj-reading-mode .bj-dialog-header,.bj-reading-mode .bj-nav,.bj-reading-mode .bj-footer{background:#e8dcda}
+.bj-reading-mode .bj-dialog-header strong{font-family:var(--reading-title)}
+.bj-reading-mode .bj-content{padding:10px 32px;container-type:size}
+.bj-reading-shell{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px}
+.bj-reading-book{position:relative;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:min(100%,calc((100cqh - 54px)*1.516));background:#cbb6b3;padding:4px;box-shadow:0 5px 16px #39333422}
+.bj-reading-page{aspect-ratio:.758;min-width:0;min-height:0;background:#f8f5f2;position:relative;display:flex;flex-direction:column;padding:7% 7% 9%;overflow:hidden}
+.bj-reading-page:first-child{box-shadow:inset -12px 0 15px -15px #8b7774}
+.bj-reading-page:nth-child(2){box-shadow:inset 12px 0 15px -15px #8b7774}
+.bj-reading-paper-content{min-height:0;flex:1;overflow:auto;overflow-wrap:anywhere;scrollbar-width:thin}
+.bj-reading-mode .bj-reading-page h2{font-family:var(--reading-title);font-weight:400;font-size:clamp(20px,3cqw,38px);margin:0 0 16px}
+.bj-reading-mode .bj-reading-page h3{font-family:var(--reading-body);font-weight:500;font-size:clamp(16px,1.8cqw,23px);margin:14px 0 8px}
+.bj-reading-mode .bj-reading-page p{font-weight:300;font-size:clamp(14px,1.4cqw,18px);color:var(--ink);line-height:1.55}
+.bj-reading-portrait{display:flex;gap:12px;align-items:start}
+.bj-reading-portrait .bj-cover{width:30%;flex:none;max-width:120px}
+.bj-reading-number{position:absolute;bottom:2%;left:0;width:100%;text-align:center;font-size:12px}
+.bj-reading-mode button.bj-reading-link{background:transparent;border:0;border-bottom:1px solid var(--line);border-radius:0;text-align:left;padding:6px 0;color:var(--ink)}
+.bj-reading-index{display:grid;gap:4px}
+.bj-reading-rating{display:flex;justify-content:space-between;gap:8px;border-bottom:1px solid var(--line)}
+.bj-reading-register{position:absolute;left:100%;top:8%;display:grid;gap:4px}
+.bj-reading-mode .bj-reading-register button{writing-mode:vertical-rl;background:#cbb6b3;border-radius:0 5px 5px 0;padding:9px 3px;min-height:0;font-size:12px}
+.bj-reading-turn{display:flex;align-items:center;gap:16px}
+.bj-reading-mode .bj-reading-turn button{background:#f8f5f2;border-radius:4px}
+@media(max-width:700px){.bj-reading-mode .bj-content{container-type:normal;padding:10px 26px 10px 10px}.bj-reading-shell{height:auto}.bj-reading-book{width:100%;grid-template-columns:1fr}.bj-reading-page{aspect-ratio:auto;min-height:420px}.bj-reading-paper-content{overflow:visible}}
