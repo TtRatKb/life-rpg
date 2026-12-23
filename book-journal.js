@@ -174,6 +174,7 @@
   }
   const touch=()=>{dirty=true;updateFeedback();};
   function canLeave() {
+    if(moodRetry&&!window.confirm("Mood board could not be saved locally. Leave anyway? Retry or export progress first."))return false;
     if(favoriteRetry&&!window.confirm("Favourites were not saved locally. Leave anyway? Retry or export your progress first."))return false;
     if(seriesDirty)return window.confirm("Leave without saving your series notes?");
     if(!dirty&&!retry)return true;
@@ -258,7 +259,7 @@
         ${indexChapter("reviews","Book Reviews",rows.length+" entries")}
         ${indexChapter("series","Series Journal","")}${indexChapter("tracker","Monthly & yearly reading","")}
         ${indexChapter("adventure","Reading Challenges","")}${indexChapter("awards","Book Awards","")}
-        ${indexChapter("favorites","My Favourites","Books, authors, boyfriends & quotes")}${indexChapter("characters","Character Collection","")}
+        ${indexChapter("favorites","My Favourites","Books, authors, boyfriends & quotes")}${indexChapter("characters","Character Collection","")}${indexChapter("mood","Mood Board","")}
       </div>`;
     }else{
       const start=(journalSpread-1)*REVIEWS_PER_PAGE*2;
@@ -733,7 +734,7 @@
     const fav=personalFavorites(app.getState()),bookOn=fav.books.some(b=>b.bookId===bookId),aKey=authorKey(book.author),authorOn=fav.authors.some(a=>a.key===aKey);
     return '<div class="bj-fav-controls">'+favoriteToggleButton("books",bookId,bookOn,bookOn?"♥ Favourite book":"♡ Favourite book")+
       (aKey?favoriteToggleButton("authors",aKey,authorOn,authorOn?"♥ Favourite author":"♡ Favourite author"):"")+
-      (favoriteRetry?'<button type="button" data-bj-favorite-retry>Retry favourites save</button>':"")+'</div>';
+      '<button type="button" data-bj-mood-book="'+esc(bookId)+'">Mood board ↗</button>'+(favoriteRetry?'<button type="button" data-bj-favorite-retry>Retry favourites save</button>':"")+'</div>';
   }
   function favoriteBoyfriendControl(character){
     const stored=find(draft.bookId),saved=arr(stored?.characters).find(c=>c.id===character.id&&String(c.name||"").trim());if(!saved)return "";
@@ -794,6 +795,155 @@
     }
     const nav=`<nav class="bj-reading-register" aria-label="Favourites registers">${FAVORITE_TABS.map(([k,l])=>`<button type="button" data-bj-favorite-tab="${k}" aria-pressed="${favoriteTab===k}">${k==="home"?"Contents":k==="boyfriends"?"Boyfriends":k==="quotes"?"Quotes":k==="authors"?"Authors":"Books"}</button>`).join("")}</nav>`;
     return `<div class="bj-reading-shell bj-fav-shell"><div class="bj-reading-book">${page(left,favoritePage*2+1)}${page(right,favoritePage*2+2)}${nav}</div><div class="bj-reading-turn"><button type="button" data-bj-favorite-tab="home">‹ Contents</button><button type="button" data-bj-favorite-page="-1" ${favoritePage===0?"disabled":""}>Previous</button><span>${favoritePage+1} / ${max+1}</span><button type="button" data-bj-favorite-page="1" ${favoritePage===max?"disabled":""}>Next</button><span role="status">${esc(favoriteFeedback)}</span>${favoriteRetry?'<button type="button" data-bj-favorite-retry>Retry save</button>':""}</div></div>`;
+  }
+
+
+  // A mood board stores small layout records, not another copy of Library/Journal content.
+  const MOOD_PAPERS={linen:"Warm linen",rose:"Dusty rose",sage:"Soft sage",lilac:"Lavender"};
+  const MOOD_STICKERS={heart:"♡",star:"✦",moon:"☾",flower:"✿",leaf:"❧",tape:""};
+  const MOOD_KINDS=["cover","quote","photo","note","sticker"];
+  const MOOD_COLORS={cream:"Cream",rose:"Rose",sage:"Sage",lilac:"Lilac",blue:"Blue"};
+  let moodBookId=null,moodSelected="",moodPicker="cover",moodQuery="",moodFeedback="",moodRetry=false,moodRoot=null,moodDrag=null,moodLoading=false;
+  const moodBoards=root=>arr(root.bookJournalV1?.moodBoards);
+  function moodBoard(root,bookId=null){
+    return moodBoards(root).find(b=>b?.bookId===bookId)||{bookId,paper:"linen",items:[]};
+  }
+  function moodGeometry(item){
+    return {x:clamp(item.x,0,100,50),y:clamp(item.y,0,100,50),width:clamp(item.width,5,85,24),angle:clamp(item.angle,-180,180,0)};
+  }
+  function moodItem(root,kind,fields={}){
+    const board=moodBoard(root,moodBookId),n=arr(board.items).length;
+    return {id:id(),kind,x:24+(n%3)*24,y:23+(Math.floor(n/3)%3)*25,width:kind==="sticker"?10:kind==="cover"?19:30,angle:n%2?4:-4,color:"cream",...fields};
+  }
+  function moodCard(root,item){
+    if(!MOOD_KINDS.includes(item?.kind))return "";
+    const g=moodGeometry(item),color=own(MOOD_COLORS,item.color)?item.color:"cream";
+    let body="",label="";
+    if(item.kind==="cover"){
+      const book=bookFor(item.bookId,root)||find(item.bookId,root)?.book||{title:item.title,author:item.author};
+      label=book.title;body=cover(book)+"<strong>"+esc(book.title)+"</strong>";
+    }else if(item.kind==="quote"){
+      const r=find(item.bookId,root),q=arr(r?.quotes).find(q=>q.id===item.quoteId),book=bookFor(item.bookId,root)||r?.book;
+      const text=String(q?.text||item.text||"");
+      label="Quote from "+(book?.title||item.title||"a book");body='<span class="bj-mood-quote">“'+esc(text.length>360?text.slice(0,360)+"…":text)+'”</span><small>'+esc(book?.title||item.title||"")+'</small>';
+    }else if(item.kind==="photo"){
+      label=item.caption||"Photo";const safe=typeof item.src==="string"&&item.src.length<=36000&&/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(item.src);
+      body=(safe?'<img draggable="false" alt="" src="'+esc(item.src)+'">':"")+(item.caption?'<small>'+esc(item.caption)+'</small>':"");
+    }else if(item.kind==="note"){
+      label="Note: "+String(item.text||"").slice(0,60);body='<span class="bj-mood-note">'+esc(item.text||"")+'</span>';
+    }else{label=item.sticker==="tape"?"Washi tape":String(item.sticker||"Sticker");body="<span>"+esc(MOOD_STICKERS[item.sticker]||"")+"</span>";}
+    return '<div role="button" tabindex="0" aria-label="'+esc(label)+'" aria-pressed="'+(moodSelected===item.id)+'" class="bj-mood-piece" data-bj-mood-piece="'+esc(item.id)+'" data-kind="'+item.kind+'" data-color="'+color+'" data-sticker="'+esc(item.sticker||"")+'" style="left:'+g.x+'%;top:'+g.y+'%;width:'+g.width+'%;transform:translate(-50%,-50%) rotate('+g.angle+'deg)">'+body+'</div>';
+  }
+  function moodCandidates(root){
+    const query=moodQuery.trim().toLowerCase();
+    const rows=moodPicker==="quote"?favoriteRows(root,"quotes").filter(r=>r.key).map(r=>({key:r.key,title:r.title,subtitle:r.subtitle,bookId:r.bookId,selected:r.selected})):bookList(root).map(r=>({key:r.bookId,title:r.book.title,subtitle:r.book.author,bookId:r.bookId}));
+    const matches=rows.filter(r=>[r.title,r.subtitle].join(" ").toLowerCase().includes(query)).sort((a,b)=>Number(b.bookId===moodBookId)-Number(a.bookId===moodBookId)||Number(Boolean(b.selected))-Number(Boolean(a.selected)));
+    return matches.slice(0,12).map(r=>'<button type="button" data-bj-mood-add-ref="'+esc(r.key)+'"><strong>'+esc(r.title)+'</strong><small>'+esc(r.subtitle||"")+'</small><span aria-hidden="true">＋</span></button>').join("")+(matches.length>12?"<small>Search to find more.</small>":matches.length?"":"<p>No matching entries.</p>");
+  }
+  function moodTools(board){
+    const selected=arr(board.items).find(i=>i.id===moodSelected),g=selected?moodGeometry(selected):null;
+    return selected?'<div class="bj-mood-inspector">'+(selected.kind==="note"?'<label>Edit note<textarea data-bj-mood-edit maxlength="400">'+esc(selected.text||"")+'</textarea></label><button type="button" data-bj-mood-update-note>Update note</button>':selected.kind==="photo"?'<label>Caption<input maxlength="120" data-bj-mood-caption value="'+esc(selected.caption||"")+'"></label><button type="button" data-bj-mood-update-caption>Update caption</button>':"")+'<label>Size<input type="range" min="5" max="85" value="'+g.width+'" data-bj-mood-range="width"></label><label>Rotation<input type="range" min="-180" max="180" value="'+g.angle+'" data-bj-mood-range="angle"></label><div class="bj-mood-swatches" aria-label="Paper colour">'+Object.entries(MOOD_COLORS).map(([k,label])=>'<button type="button" data-bj-mood-color="'+k+'" data-color="'+k+'" aria-label="'+label+'" aria-pressed="'+(selected.color===k)+'"></button>').join("")+'</div><div class="bj-mood-actions"><button type="button" data-bj-mood-layer="back">Send back</button><button type="button" data-bj-mood-layer="front">Bring forward</button><button type="button" data-bj-mood-delete>Remove</button></div>'+(selected.bookId&&selected.kind==="quote"?'<button type="button" data-bj-open-quotes="'+esc(selected.bookId)+'">Open original highlight ↗</button>':selected.bookId&&selected.kind==="cover"?'<button type="button" data-bj-open="'+esc(selected.bookId)+'">Open book journal ↗</button>':"")+'</div>':'<small>Drag an element to arrange it, or select it to change its size, rotation and layer.</small>';
+  }
+  function moodPage(){
+    const root=app.getState(),board=moodBoard(root,moodBookId),book=moodBookId&&(bookFor(moodBookId,root)||find(moodBookId,root)?.book),items=arr(board.items);
+    const tabs=[["cover","Covers"],["quote","Highlights"],["photo","Photos"],["note","Notes"],["sticker","Stickers"]];
+    let picker="";
+    if(moodPicker==="cover"||moodPicker==="quote")picker='<label>Search '+(moodPicker==="cover"?"your library":"saved highlights")+'<input type="search" value="'+esc(moodQuery)+'" data-bj-mood-search placeholder="Title, author or quote"></label><div class="bj-mood-candidates" data-bj-mood-candidates>'+moodCandidates(root)+'</div>';
+    else if(moodPicker==="photo")picker='<label>Choose an image from your device<input data-bj-mood-file type="file" accept="image/png,image/jpeg,image/webp,image/gif"></label><small>Photos are compressed for your existing save. The original file is untouched.</small>';
+    else if(moodPicker==="note")picker='<label>Your note<textarea data-bj-mood-note maxlength="400" placeholder="A thought, a vibe, a little memory…"></textarea></label><button type="button" data-bj-mood-add-note>Add note</button>';
+    else picker='<div class="bj-mood-stickers">'+Object.keys(MOOD_STICKERS).map(k=>'<button type="button" data-bj-mood-sticker="'+k+'" aria-label="'+k+'">'+(MOOD_STICKERS[k]||"Washi")+'</button>').join("")+'</div>';
+    return '<div class="bj-mood-shell"><header class="bj-mood-heading"><div><h2>'+esc(book?book.title+" · Mood Board":"My Reading Mood Board")+'</h2>'+(moodBookId?'<button type="button" data-bj-mood-general>All books mood board ↗</button>':"")+'</div><label>Paper<select data-bj-mood-paper>'+Object.entries(MOOD_PAPERS).map(([k,l])=>'<option value="'+k+'" '+(board.paper===k?"selected":"")+'>'+l+'</option>').join("")+'</select></label></header><div class="bj-mood-layout"><div class="bj-mood-canvas" data-bj-mood-stage data-paper="'+(own(MOOD_PAPERS,board.paper)?board.paper:"linen")+'">'+(items.length?"":'<div class="bj-mood-empty"><span>✦</span><p>A little space for the stories you love.</p><small>Add your first cover, photo or quote.</small></div>')+items.map(i=>moodCard(root,i)).join("")+'</div><aside class="bj-mood-sidebar"><div data-bj-mood-tools>'+moodTools(board)+'</div><h3>Add to board</h3><div class="bj-mood-tabs">'+tabs.map(([k,l])=>'<button type="button" data-bj-mood-picker="'+k+'" aria-pressed="'+(moodPicker===k)+'">'+l+'</button>').join("")+'</div>'+picker+'</aside></div><div class="bj-mood-status" role="status">'+esc(moodFeedback)+(moodLoading?" Preparing photo…":"")+(moodRetry?' <button type="button" data-bj-mood-retry>Retry save</button>':"")+'</div></div>';
+  }
+  function moodEnter(bookId=null){
+    if(!canLeave())return;
+    moodBookId=bookId;moodRoot=app.getState();moodSelected="";moodPicker="cover";moodQuery="";moodFeedback="";moodDrag=null;
+    mode="mood";draft=null;dirty=false;retry=false;seriesDirty=false;reviewBrowse=false;render();
+  }
+  function moodSave(next){
+    const root=app.getState();
+    if(root!==moodRoot){moodFeedback="Your save/account changed. Reopen this board before editing.";render(false);return false;}
+    if(next)root.bookJournalV1={...obj(root.bookJournalV1),schemaVersion:Math.max(1,Number(root.bookJournalV1?.schemaVersion)||1),entries:records(root),moodBoards:[...moodBoards(root).filter(b=>b?.bookId!==moodBookId),next]};
+    moodRetry=app.saveState({source:"book-journal-mood-board"})===false;
+    moodFeedback=moodRetry?"Local save failed. Retry or export your progress.":"Saved locally.";
+    render(false);return !moodRetry;
+  }
+  function moodAdd(kind,fields){
+    const root=app.getState(),board=moodBoard(root,moodBookId);
+    if(arr(board.items).length>=40){moodFeedback="This page is full (40 elements). Remove an element or use a book's own mood board.";render(false);return;}
+    const item=moodItem(root,kind,fields);moodSelected=item.id;moodSave({...board,items:[...arr(board.items),item]});
+  }
+  function moodUpdate(patch){
+    const board=moodBoard(app.getState(),moodBookId);
+    if(!arr(board.items).some(i=>i.id===moodSelected))return;
+    moodSave({...board,items:arr(board.items).map(i=>i.id===moodSelected?{...i,...patch}:i)});
+  }
+  function moodClick(d){
+    const root=app.getState(),board=moodBoard(root,moodBookId);
+    if(d.bjMoodGeneral!==undefined)return moodEnter();
+    if(d.bjMoodPicker!==undefined){moodPicker=d.bjMoodPicker;moodQuery="";render(false);return;}
+    if(d.bjMoodRetry!==undefined)return moodSave();
+    if(d.bjMoodUpdateNote!==undefined){const t=dialog.querySelector("[data-bj-mood-edit]")?.value.trim();if(t)return moodUpdate({text:t.slice(0,400)});return;}
+    if(d.bjMoodUpdateCaption!==undefined)return moodUpdate({caption:(dialog.querySelector("[data-bj-mood-caption]")?.value||"").slice(0,120)});
+    if(d.bjMoodColor!==undefined&&own(MOOD_COLORS,d.bjMoodColor))return moodUpdate({color:d.bjMoodColor});
+    if(d.bjMoodLayer!==undefined){const items=arr(board.items),item=items.find(i=>i.id===moodSelected);if(item){const rest=items.filter(i=>i!==item);moodSave({...board,items:d.bjMoodLayer==="front"?[...rest,item]:[item,...rest]});}return;}
+    if(d.bjMoodDelete!==undefined){const selected=moodSelected;if(!selected||!window.confirm("Remove this element from the mood board? Your original book or note will stay."))return;moodSelected="";return moodSave({...board,items:arr(board.items).filter(i=>i.id!==selected)});}
+    if(d.bjMoodSticker!==undefined&&own(MOOD_STICKERS,d.bjMoodSticker))return moodAdd("sticker",{sticker:d.bjMoodSticker});
+    if(d.bjMoodAddNote!==undefined){const value=dialog.querySelector("[data-bj-mood-note]")?.value.trim();if(value)return moodAdd("note",{text:value.slice(0,400)});return;}
+    if(d.bjMoodAddRef!==undefined){
+      if(moodPicker==="quote"){const row=favoriteRows(root,"quotes").find(r=>r.key===d.bjMoodAddRef);if(row)return moodAdd("quote",{bookId:row.bookId,quoteId:row.q.id,title:row.subtitle,text:String(row.q.text).slice(0,360)});}
+      else{const row=bookList(root).find(r=>r.bookId===d.bjMoodAddRef);if(row)return moodAdd("cover",{bookId:row.bookId,title:row.book.title,author:row.book.author});}
+    }
+  }
+  function moodSelect(key){
+    moodSelected=key;
+    dialog.querySelectorAll("[data-bj-mood-piece]").forEach(n=>n.setAttribute("aria-pressed",String(n.dataset.bjMoodPiece===key)));
+    const tools=dialog.querySelector("[data-bj-mood-tools]");if(tools)tools.innerHTML=moodTools(moodBoard(app.getState(),moodBookId));
+  }
+  function moodPointerDown(e){
+    const node=e.target.closest("[data-bj-mood-piece]");
+    if(mode!=="mood"||!node||e.button!==0)return false;
+    const item=arr(moodBoard(app.getState(),moodBookId).items).find(i=>i.id===node.dataset.bjMoodPiece);if(!item)return false;
+    moodSelect(item.id);node.focus();node.setPointerCapture?.(e.pointerId);
+    moodDrag={node,pointer:e.pointerId,box:node.parentElement.getBoundingClientRect(),startX:e.clientX,startY:e.clientY,...moodGeometry(item),moved:false};e.preventDefault();return true;
+  }
+  function moodPointerMove(e){
+    const d=moodDrag;if(!d||d.pointer!==e.pointerId)return false;
+    const dx=e.clientX-d.startX,dy=e.clientY-d.startY;if(Math.abs(dx)+Math.abs(dy)<4&&!d.moved)return true;
+    d.moved=true;d.nextX=clamp(d.x+dx/d.box.width*100,5,95,50);d.nextY=clamp(d.y+dy/d.box.height*100,5,95,50);d.node.style.left=d.nextX+"%";d.node.style.top=d.nextY+"%";return true;
+  }
+  function moodPointerEnd(e){
+    const d=moodDrag;if(!d||d.pointer!==e.pointerId)return false;moodDrag=null;
+    if(d.moved&&e.type!=="pointercancel")moodUpdate({x:d.nextX,y:d.nextY});else if(d.moved)render(false);return true;
+  }
+  function moodKeyboard(e){
+    const node=e.target.closest("[data-bj-mood-piece]");if(mode!=="mood"||!node)return false;
+    if(!["ArrowLeft","ArrowRight","ArrowUp","ArrowDown","Enter"," "].includes(e.key))return false;
+    e.preventDefault();moodSelect(node.dataset.bjMoodPiece);
+    if(e.key==="Enter"||e.key===" ")return true;
+    const item=arr(moodBoard(app.getState(),moodBookId).items).find(i=>i.id===moodSelected),g=moodGeometry(item);
+    const step=e.shiftKey?5:1;moodUpdate({x:clamp(g.x+(e.key==="ArrowLeft"?-step:e.key==="ArrowRight"?step:0),5,95,50),y:clamp(g.y+(e.key==="ArrowUp"?-step:e.key==="ArrowDown"?step:0),5,95,50)});
+    [...dialog.querySelectorAll("[data-bj-mood-piece]")].find(n=>n.dataset.bjMoodPiece===moodSelected)?.focus();return true;
+  }
+  async function moodPhoto(file){
+    if(!file||moodLoading)return;
+    const root=app.getState(),scope=moodBookId;
+    if(!/^image\/(png|jpeg|webp|gif)$/.test(file.type)||file.size>15000000){moodFeedback="Choose a PNG, JPEG, WebP or GIF under 15 MB.";render(false);return;}
+    moodLoading=true;moodFeedback="";render(false);
+    let bitmap,src;
+    try{
+      bitmap=await createImageBitmap(file);
+      if(!bitmap.width||!bitmap.height)throw Error("Invalid image.");
+      const canvas=document.createElement("canvas"),ctx=canvas.getContext("2d");
+      for(const size of [600,440,320,240,160]){
+        const scale=Math.min(1,size/Math.max(bitmap.width,bitmap.height));canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));ctx.fillStyle="#fbf5ee";ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
+        src=canvas.toDataURL("image/jpeg",.65);if(src.length<=36000)break;
+      }
+      if(src.length>36000)throw Error("Photo is too large for the save.");
+      const total=moodBoards(root).flatMap(b=>arr(b.items)).reduce((n,i)=>n+(i.kind==="photo"?String(i.src||"").length:0),0);
+      if(total+src.length>320000)throw Error("Photo storage is full. Remove a mood-board photo first.");
+    }catch(error){moodFeedback=error.message||"Unable to read the photo.";src=null;}finally{bitmap?.close?.();moodLoading=false;}
+    if(mode!=="mood"||!dialog.open||root!==app.getState()||scope!==moodBookId)return;
+    if(src)moodAdd("photo",{src,caption:""});else render(false);
   }
 
   // Calendar-based views use retained logs; no estimates or synthetic reading history.
@@ -1264,14 +1414,15 @@
     if(!dialog)return;
     const main=content();
     const prevScroll=main.scrollTop;
+    dialog.classList.toggle("bj-mood-mode",mode==="mood");
     dialog.classList.toggle("bj-reading-mode",mode==="index"||mode==="tracker"||mode==="adventure"||mode==="favorites"||mode==="detail"&&tab==="memory");
     const reviewRows=mode==="detail"&&reviewBrowse?reviewIndexRows():[],reviewI=reviewRows.findIndex(r=>r.bookId===draft?.bookId);
     const reviewNav=reviewI<0?"":`<button type="button" data-bj-review-step="-1" ${reviewI===0?"disabled":""}>‹ Previous review</button><button type="button" data-bj-review-step="1" ${reviewI===reviewRows.length-1?"disabled":""}>Next review ›</button>`;
-    dialog.querySelector("[data-bj-nav]").innerHTML=mode==="detail"?`<button type="button" data-bj-mode="index">← Reading Journal</button>${reviewNav}<button type="button" data-bj-mode="shelf">Bookshelf</button>${tabs.map(([k,label])=>`<button type="button" data-bj-tab="${k}" aria-pressed="${tab===k}">${label}</button>`).join("")}` :[["index","Reading Journal"],["shelf","All journal entries"],["favorites","My Favourites"],["collection","Quote collection"],["characters","Character Collection"],["series","Series Journal"],["adventure","Reading Challenges"],["tracker","Reading Tracker"],["wrapped","Reading Wrapped"],["awards","Book Awards"]].map(([k,label])=>`<button type="button" data-bj-mode="${k}" aria-pressed="${mode===k}">${label}</button>`).join("");
+    dialog.querySelector("[data-bj-nav]").innerHTML=mode==="detail"?`<button type="button" data-bj-mode="index">← Reading Journal</button>${reviewNav}<button type="button" data-bj-mode="shelf">Bookshelf</button>${tabs.map(([k,label])=>`<button type="button" data-bj-tab="${k}" aria-pressed="${tab===k}">${label}</button>`).join("")}` :[["index","Reading Journal"],["shelf","All journal entries"],["favorites","My Favourites"],["mood","Mood Board"],["collection","Quote collection"],["characters","Character Collection"],["series","Series Journal"],["adventure","Reading Challenges"],["tracker","Reading Tracker"],["wrapped","Reading Wrapped"],["awards","Book Awards"]].map(([k,label])=>`<button type="button" data-bj-mode="${k}" aria-pressed="${mode===k}">${label}</button>`).join("");
     if(mode==="detail"&&draft) {
       const book=currentBook();
       main.innerHTML=tab==="memory"?memoryPage():`<header class="bj-book-header" data-theme="${draft.theme}">${cover(book)}<div><span class="bj-kicker">${esc(book.kind||"book")} · ${esc(book.status||"archived")}</span><h2>${esc(book.title)}</h2><p>${esc(book.author||"")}</p>${favoriteControls(book,draft.bookId)}${book.startedAt||book.finishedAt?`<small>${[book.startedAt,book.finishedAt].filter(Boolean).map(d=>new Date(d).toLocaleDateString()).join(" – ")}</small>`:""}</div></header><div class="bj-page">${({ratings,tags:tagPage,thoughts,import:importPage,notes:()=>entries("notes"),quotes:()=>entries("quotes"),history:readingHistoryPage,characters:characterEditor,scrapbook,rewards:rewardPage})[tab]()}</div>`;
-    }else main.innerHTML=mode==="index"?readingIndex():mode==="tracker"?readingTracker():mode==="favorites"?favoritesPage():mode==="collection"?quoteCollection():mode==="wrapped"?wrapped():mode==="awards"?awardsPage():mode==="characters"?characterCollection():mode==="adventure"?adventurePage():mode==="series"?seriesPage():shelf();
+    }else main.innerHTML=mode==="index"?readingIndex():mode==="tracker"?readingTracker():mode==="favorites"?favoritesPage():mode==="mood"?moodPage():mode==="collection"?quoteCollection():mode==="wrapped"?wrapped():mode==="awards"?awardsPage():mode==="characters"?characterCollection():mode==="adventure"?adventurePage():mode==="series"?seriesPage():shelf();
     dialog.querySelector("[data-bj-footer]").hidden=mode!=="detail";
     if(mode==="detail"&&tab==="memory")layoutReadingBook();
     updateFeedback();
@@ -1280,7 +1431,7 @@
   function open(bookId=null,initialTab="ratings",browse=false) {
     mount();
     if(!dialog)return false;
-    if(dialog.open && (draft||seriesDirty) && !canLeave())return false;
+    if(dialog.open && (draft||seriesDirty||moodRetry) && !canLeave())return false;
     seriesDirty=false;readingSpread=0;reviewBrowse=browse;
     if(bookId!==null) {
       bookId=String(bookId);
@@ -1294,7 +1445,8 @@
     render();return true;
   }
   function changeMode(next) {
-    if((mode==="detail"||seriesDirty)&&!canLeave())return;
+    if(next==="mood")return moodEnter();
+    if((mode==="detail"||seriesDirty||moodRetry)&&!canLeave())return;
     if(!["index","shelf","collection","characters","series","adventure","tracker","wrapped","awards","favorites"].includes(next))return;
     seriesDirty=false;if(next==="series")seriesSelected="";if(next==="favorites"){favoriteTab="home";favoritePage=0;favoritePick=false;favoriteQuery="";}if(next==="adventure"){challengeTab="home";challengePage=0;challengePick=null;challengeQuery="";challengeAll=false;}
     mode=next;draft=null;reviewBrowse=false;dirty=false;retry=false;render();
@@ -1302,6 +1454,8 @@
   function close() {if(!canLeave())return;dialog.close();draft=null;dirty=false;retry=false;seriesDirty=false;}
   function input(e) {
     const t=e.target,d=t.dataset;
+    if(mode==="mood"&&d.bjMoodSearch!==undefined){moodQuery=t.value;dialog.querySelector("[data-bj-mood-candidates]").innerHTML=moodCandidates(app.getState());return;}
+    if(mode==="mood"&&d.bjMoodRange!==undefined){const node=[...dialog.querySelectorAll("[data-bj-mood-piece]")].find(n=>n.dataset.bjMoodPiece===moodSelected);if(node){if(d.bjMoodRange==="width")node.style.width=t.value+"%";else node.style.transform="translate(-50%,-50%) rotate("+t.value+"deg)";}return;}
     if(d.bjQuoteQuery!==undefined||d.bjQuoteFavorites!==undefined){if(d.bjQuoteQuery!==undefined)quoteQuery=t.value;else quoteFavorites=t.checked;dialog.querySelector("[data-bj-quote-cards]").innerHTML=quoteCards();return;}
     if(d.bjClippingText!==undefined){clippingText=t.value;clippingPreview=null;clippingGroup="";clippingMessage="";const apply=dialog.querySelector("[data-bj-clipping-apply]");if(apply)apply.disabled=true;const select=dialog.querySelector("[data-bj-clipping-group]");if(select)select.disabled=true;return;}
     if(d.bjClippingGroup!==undefined){clippingGroup=t.value;render(false);return;}
@@ -1353,6 +1507,8 @@
   function click(e) {
     const b=e.target.closest("button");if(!b)return;
     const d=b.dataset;
+    if(d.bjMoodBook!==undefined)return moodEnter(d.bjMoodBook);
+    if(mode==="mood"&&Object.keys(d).some(k=>k.startsWith("bjMood")))return moodClick(d);
     if(d.bjFavoriteKind!==undefined)return toggleFavorite(d.bjFavoriteKind,d.bjFavoriteKey);
     if(d.bjFavoriteRetry!==undefined)return saveFavoriteState(app.getState(),personalFavorites(app.getState()));
     if(mode==="favorites"){
@@ -1460,18 +1616,20 @@
   }
   let drag=null;
   function pointerDown(e) {
+    if(moodPointerDown(e))return;
     const item=e.target.closest("[data-bj-deco]");if(!item||!draft)return;
     const d=draft.decorations.find(x=>x.id===item.dataset.bjDeco);if(!d)return;
     selectedDeco=d.id;drag={d,node:item,box:item.parentElement.getBoundingClientRect(),pointer:e.pointerId,startX:e.clientX,startY:e.clientY,x:d.x,y:d.y,moved:false};item.setPointerCapture?.(e.pointerId);
   }
   function pointerMove(e) {
+    if(moodPointerMove(e))return;
     if(!drag||drag.pointer!==e.pointerId)return;
     const dx=e.clientX-drag.startX,dy=e.clientY-drag.startY;if(Math.abs(dx)+Math.abs(dy)<4&&!drag.moved)return;
     drag.moved=true;drag.d.x=clamp(drag.x+dx/drag.box.width*100,5,95,50);drag.d.y=clamp(drag.y+dy/drag.box.height*100,5,95,50);
     drag.node.style.left=drag.d.x+"%";drag.node.style.top=drag.d.y+"%";touch();
   }
-  function pointerEnd(e){if(drag?.pointer===e.pointerId){const moved=drag.moved;drag=null;if(moved)render(false);}}
-  function keyboard(e){const node=e.target.closest("[data-bj-deco]");if(!node||!draft||!["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(e.key))return;e.preventDefault();const d=draft.decorations.find(x=>x.id===node.dataset.bjDeco);if(!d)return;selectedDeco=d.id;d.x=clamp(d.x+(e.key==="ArrowLeft"?-3:e.key==="ArrowRight"?3:0),5,95,50);d.y=clamp(d.y+(e.key==="ArrowUp"?-3:e.key==="ArrowDown"?3:0),5,95,50);node.style.left=d.x+"%";node.style.top=d.y+"%";touch();}
+  function pointerEnd(e){if(moodPointerEnd(e))return;if(drag?.pointer===e.pointerId){const moved=drag.moved;drag=null;if(moved)render(false);}}
+  function keyboard(e){if(moodKeyboard(e))return;const node=e.target.closest("[data-bj-deco]");if(!node||!draft||!["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(e.key))return;e.preventDefault();const d=draft.decorations.find(x=>x.id===node.dataset.bjDeco);if(!d)return;selectedDeco=d.id;d.x=clamp(d.x+(e.key==="ArrowLeft"?-3:e.key==="ArrowRight"?3:0),5,95,50);d.y=clamp(d.y+(e.key==="ArrowUp"?-3:e.key==="ArrowDown"?3:0),5,95,50);node.style.left=d.x+"%";node.style.top=d.y+"%";touch();}
   function mount() {
     if(dialog)return;
     dialog=document.createElement("dialog");dialog.className="book-journal-dialog";dialog.id="bookJournalDialog";dialog.setAttribute("aria-label","Book Journal");
@@ -1480,6 +1638,7 @@
     if(!document.getElementById("bj-reading-fonts")){const fonts=document.createElement("link");fonts.id="bj-reading-fonts";fonts.rel="stylesheet";fonts.href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Quicksand:wght@300;400;500;600;700&display=swap";document.head.append(fonts);}
     dialog.addEventListener("click",click);dialog.addEventListener("input",input);
     dialog.addEventListener("change",async e=>{
+      if(mode==="mood"){const t=e.target,d=t.dataset;if(d.bjMoodFile!==undefined)return moodPhoto(t.files?.[0]);if(d.bjMoodPaper!==undefined&&own(MOOD_PAPERS,t.value))return moodSave({...moodBoard(app.getState(),moodBookId),paper:t.value});if(d.bjMoodRange!==undefined&&["width","angle"].includes(d.bjMoodRange))return moodUpdate({[d.bjMoodRange]:Number(t.value)});}
       if(e.target.dataset.bjClippingFile===undefined||!draft)return;
       const file=e.target.files?.[0],target=draft;if(!file)return;
       if(file.size>4000000){clippingMessage="File too large. Paste a smaller section instead.";render(false);return;}
@@ -1495,9 +1654,9 @@
     window.addEventListener("resize",relayout);
     document.fonts?.ready.then(relayout);
     document.fonts?.addEventListener?.("loadingdone",relayout);
-    window.addEventListener("beforeunload",e=>{if(dialog.open&&(dirty||retry||seriesDirty||favoriteRetry)){e.preventDefault();e.returnValue="";}});
+    window.addEventListener("beforeunload",e=>{if(dialog.open&&(dirty||retry||seriesDirty||favoriteRetry||moodRetry)){e.preventDefault();e.returnValue="";}});
   }
   document.addEventListener("click",e=>{const b=e.target.closest?.("[data-open-book-journal]");if(b){e.preventDefault();if(open(b.dataset.openBookJournal||null,b.dataset.journalTab||"memory")&&b.dataset.journalMode)changeMode(b.dataset.journalMode);}});
-  window.LifeRPGBookJournal={open,effort,milestones,skillReceipts,wrap,summary,allTags,prepareImport,mergeCatalogTags,seriesGroups,readingStats,awardCandidates,awardsForBook,parseClippings,mergeClippings,completedReads,tagPool,reviewIndexRows,readingActivity,pageTone,challengeReadRows,challengeLetter,challengeBooks,challengeTasks,challengeProgress,bingoLines,personalFavorites,favoriteRows,authorKey,characterKey};
+  window.LifeRPGBookJournal={open,effort,milestones,skillReceipts,wrap,summary,allTags,prepareImport,mergeCatalogTags,seriesGroups,readingStats,awardCandidates,awardsForBook,parseClippings,mergeClippings,completedReads,tagPool,reviewIndexRows,readingActivity,pageTone,challengeReadRows,challengeLetter,challengeBooks,challengeTasks,challengeProgress,bingoLines,personalFavorites,favoriteRows,authorKey,characterKey,moodBoard,moodGeometry};
   if (typeof window.dispatchEvent === "function" && typeof CustomEvent === "function") window.dispatchEvent(new CustomEvent("life-rpg:book-journal-ready"));
 })();
