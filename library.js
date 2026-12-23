@@ -797,38 +797,65 @@
   }
 
 
+  // Stable series identity, independent of status, ordering or filtering.
+  function spineHash(value){
+    let h=2166136261;
+    for(const ch of String(value)){h=Math.imul(h^ch.codePointAt(0),16777619);}
+    h=Math.imul(h^(h>>>16),0x7feb352d);h=Math.imul(h^(h>>>15),0x846ca68b);
+    return (h^(h>>>16))>>>0;
+  }
+  function spineTextWidth(text,font){
+    // Conservative serif/sans estimate; reserve breathing room for the actual glyphs.
+    return [...text].reduce((sum,ch)=>sum+(/[MW@%]/.test(ch)?.95:/[ilI.,'!|:]/.test(ch)?.31:/\s/.test(ch)?.31:/[A-Z]/.test(ch)?.73:/[\u2e80-\uffff]/.test(ch)?1:.59),0)*font;
+  }
+  function spineWrap(text,font,length){
+    const lines=[];let line="";
+    for(const word of text.split(/\s+/)){
+      if(spineTextWidth(word,font)>length)return null;
+      const next=line?line+" "+word:word;
+      if(spineTextWidth(next,font)>length){lines.push(line);line=word;}else line=next;
+    }
+    if(line)lines.push(line);
+    return lines;
+  }
   function shelfSpineSpec(book){
     const kind=KINDS[book.kind]?book.kind:"book",serial=["manga","manhwa","webtoon"].includes(kind);
-    const tail=String(book.title||"").match(/^(.+?)\s+(?:(?:vol(?:ume)?\.?|band|bd\.?|#)\s*)?\(?(\d{1,3})\)?$/i);
-    const series=String(book.series||((serial&&tail)?tail[1].replace(/\s*[-–—:,]\s*$/,""):"")).trim();
+    const original=String(book.title||"Untitled").trim();
+    const tail=original.match(/^(.+?)\s+(?:(?:vol(?:ume)?\.?|band|bd\.?|#)\s*)?\(?(\d{1,3})\)?$/i);
+    const tailBase=tail?.[1].replace(/\s*[-–—:,]\s*$/,"");
+    const series=String(book.series||((serial&&tail)?tailBase:"")).trim();
     const number=String(book.seriesNumber||((serial&&tail)?tail[2]:"")).trim();
-    const color=series?bookColorIndex({id:JSON.stringify([seriesKey(series),catalogNorm(book.author),kind])}):bookColorIndex(book);
-    const width=kind==="manga"?34:kind==="manhwa"?36:kind==="webtoon"?31:kind==="fanfiction"?39:series?52:Math.max(43,Math.min(67,40+Math.floor((Number(book.totalPages)||240)/35)));
-    const height=kind==="manga"?143:kind==="manhwa"?150:kind==="webtoon"?130:kind==="fanfiction"?159:series?176:158+(color%4)*6;
-    let title=series&&number?series:String(book.title||"Untitled");
+    const identity=series?JSON.stringify([seriesKey(series),catalogNorm(book.author),kind]):String(book.id||original);
+    const hash=spineHash(identity),color=hash%8,variation=(hash>>>9)%100;
+    const width=kind==="manga"?30+variation%7:kind==="manhwa"?34+variation%7:kind==="webtoon"?31+variation%8:kind==="fanfiction"?36+variation%10:series?41+variation%17:Math.max(39,Math.min(65,35+Math.floor((Number(book.totalPages)||240)/32)+variation%8));
+    const height=kind==="manga"?125+variation%23:kind==="manhwa"?134+variation%22:kind==="webtoon"?119+variation%18:kind==="fanfiction"?143+variation%20:153+variation%29;
+    const ordinal=Number(number);
+    const progress=series&&ordinal>=1?(ordinal-1)/(ordinal+3):0;
+    const hue=(hash%360+Math.round(progress*24))%360;
+    const saturation=28+(hash>>>19)%16,lightness=32+(hash>>>24)%7+Math.round(progress*15);
+    const cloth="hsl("+hue+" "+saturation+"% "+lightness+"%)";
+    const channel=n=>{const k=(n+hue/30)%12,a=saturation/100*Math.min(lightness/100,1-lightness/100);const v=lightness/100-a*Math.max(-1,Math.min(k-3,9-k,1));return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;};
+    const lettering=.2126*channel(0)+.7152*channel(8)+.0722*channel(4)>.18?"#201a18":"#fff8ee";
+    let title=serial&&tail&&seriesKey(tailBase)===seriesKey(series)&&tail[2]===number?tailBase:original;
     const known={"ouran high school host club":"OHSHC","my hero academia":"MHA","boku no hero academia":"MHA"};
-    title=known[catalogNorm(title)]||title;
-    // Keep words intact. The original title is always in the tooltip and detail view.
-    const capacity=Math.floor((height-51)/5.7),words=title.split(/\s+/).filter(Boolean);
-    let lines=[];
-    if(title.length<=capacity)lines=[title];
-    else{
-      let first="",second="";
-      for(const word of words){
-        if(!second&&(first?first.length+1+word.length:word.length)<=capacity)first+=(first?" ":"")+word;
-        else if((second?second.length+1+word.length:word.length)<=capacity)second+=(second?" ":"")+word;
-        else{second="";break;}
-      }
-      if(first&&second&&first.length+second.length+1===title.length)lines=[first,second];
-      else if(words.length>1){
-        const acronym=words.filter(w=>!/^(of|the|and|a|an|in|der|die|das|und)$/i.test(w)).map(w=>Array.from(w)[0]).join("").toUpperCase();
-        if(acronym.length>=2&&acronym.length<=capacity)lines=[acronym];
-        else lines=[first||"…"];
-      }else lines=[title];
+    title=serial?(known[catalogNorm(title)]||title):title;
+    const length=height-45, breadth=width-9;
+    let subtitle=series&&seriesKey(series)!==seriesKey(original)&&!(serial&&tail&&seriesKey(tailBase)===seriesKey(series))?series:"";
+    let subFont=8;
+    while(subtitle&&subFont>7&&spineTextWidth(subtitle,subFont)>length)subFont--;
+    if(subtitle&&spineTextWidth(subtitle,subFont)>length)subtitle="";
+    let lines=null,font=serial?12:14;
+    const fit=(label,f,sub)=>{const wrapped=spineWrap(label,f,length);return wrapped&&wrapped.length*f*1.12+(sub?subFont*1.15+2:0)<=breadth?wrapped:null;};
+    for(;font>=8;font--){lines=fit(title,font,subtitle);if(lines)break;}
+    if(!lines&&subtitle){subtitle="";for(font=serial?12:14;font>=8;font--){lines=fit(title,font,"");if(lines)break;}}
+    if(!lines){
+      font=8;const words=title.split(/\s+/);
+      while(words.length&&!lines){words.pop();lines=fit(words.join(" ")+"…",font,"");}
+      // A single exceptionally long word still keeps its complete title in the tooltip.
+      if(!lines)lines=["…"];
     }
-    const font=Math.max(8,Math.min(serial?11:13,Math.floor((height-52)/(Math.max(...lines.map(s=>s.length),1)*.59))));
-    const author=String(book.author||"").trim(),authorShort=author.split(/\s+/).filter(Boolean).at(-1)||"";
-    return {kind,color,width,height,number,lines,font,author:authorShort.length<=9?authorShort:authorShort.slice(0,1)+"."};
+    const author=String(book.author||"").trim().split(/\s+/).filter(Boolean).at(-1)||"";
+    return {kind,color,cloth,lettering,width,height,number,lines,font,subtitle,subFont,author:author.length<=9?author:""};
   }
 
   function shelfMarkup(items, status, stats=new Map()) {
@@ -838,8 +865,8 @@
       const books = items.filter(book => book.status === key || status === "want" && book.status === "owned");
       if (!books.length) return "";
       const spines = books.map(book => {
-        const spec=shelfSpineSpec(book),{color,width,height,number,lines,font,kind,author}=spec;
-        return `<div class="library-shelf-slot"><button class="library-shelf-spine book-color-${color}" data-spine-kind="${kind}" type="button" style="--spine-w:${width}px;--spine-h:${height}px;--spine-font:${font}px" data-library-detail="${escAttr(book.id)}" title="${escAttr(book.title + (book.author ? " — " + book.author : "") + " · " + ownershipLabel(book))}" aria-label="Open ${escAttr(book.title)}"><span class="shelf-spine-decoration" aria-hidden="true">${kind==="fanfiction"?"✎":kind==="webtoon"?"▣":kind==="manga"||kind==="manhwa"?"◇":["✦","❧","◇","☾","✿","✧","◆","❈"][color]}</span><span class="shelf-spine-title">${lines.map(line=>"<span>"+esc(line)+"</span>").join("")}</span><span class="shelf-spine-label">${number?'<strong class="shelf-spine-number">'+esc(number)+'</strong>':'<span class="shelf-spine-author">'+esc(author)+'</span>'}</span><span class="shelf-spine-marks">${bookMarks(book,stats.get(String(book.id)))}</span></button></div>`;
+        const spec=shelfSpineSpec(book),{color,cloth,lettering,width,height,number,lines,font,kind,author,subtitle,subFont}=spec;
+        return `<div class="library-shelf-slot"><button class="library-shelf-spine book-color-${color}" data-spine-kind="${kind}" type="button" style="--spine-w:${width}px;--spine-h:${height}px;--spine-font:${font}px;--spine-sub-font:${subFont}px;--book-cloth:${cloth};--book-lettering:${lettering}" data-library-detail="${escAttr(book.id)}" title="${escAttr(book.title + (book.author ? " — " + book.author : "") + " · " + ownershipLabel(book))}" aria-label="Open ${escAttr(book.title)}"><span class="shelf-spine-decoration" aria-hidden="true">${kind==="fanfiction"?"✎":kind==="webtoon"?"▣":kind==="manga"||kind==="manhwa"?"◇":["✦","❧","◇","☾","✿","✧","◆","❈"][color]}</span><span class="shelf-spine-body"><span class="shelf-spine-textblock"><span class="shelf-spine-title">${lines.map(line=>"<span>"+esc(line)+"</span>").join(" ")}</span>${subtitle?'<span class="shelf-spine-subtitle">'+esc(subtitle)+'</span>':""}</span></span><span class="shelf-spine-label">${number?'<strong class="shelf-spine-number">'+esc(number)+'</strong>':'<span class="shelf-spine-author">'+esc(author)+'</span>'}</span><span class="shelf-spine-marks">${bookMarks(book,stats.get(String(book.id)))}</span></button></div>`;
       }).join("");
       return `<section class="library-shelf-section" aria-label="${escAttr(STATUSES[key]?.label || key)}"><header><h3>${STATUSES[key]?.icon || ""} ${esc(STATUSES[key]?.label || key)}</h3><span>${books.length} ${books.length === 1 ? "book" : "books"}</span></header><div class="library-shelf-wood">${spines}</div></section>`;
     }).join("");

@@ -332,6 +332,17 @@ class ReadingLibraryBrowserTests(unittest.TestCase):
         self.page.add_style_tag(path=str(ROOT/"book-catalog.css"))
         self.page.locator('[data-library-view="shelf"]').click()
         self.assertEqual(6,self.page.locator(".library-shelf-spine").count())
+        spines=self.page.locator(".library-shelf-spine")
+        first_book=spines.filter(has=self.page.locator(".shelf-spine-title",has_text="Book 1"))
+        self.assertEqual("Book 1",first_book.locator(".shelf-spine-title").inner_text().replace("\n"," "))
+        self.assertEqual("Test Series",first_book.locator(".shelf-spine-subtitle").inner_text())
+        self.assertTrue(spines.evaluate_all("""els => els.every(el => {
+            const spine=el.getBoundingClientRect();
+            return [".shelf-spine-textblock",".shelf-spine-number"].every(sel => {
+                const r=el.querySelector(sel).getBoundingClientRect();
+                return Math.abs(r.x+r.width/2-spine.x-spine.width/2)<2;
+            });
+        })"""))
         self.page.locator(".library-shelf-spine").first.click()
         self.page.locator("#libraryBookDetail [data-book-start]").click()
         self.page.locator("#libraryBookDetailClose").click()
