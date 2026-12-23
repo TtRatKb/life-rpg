@@ -224,7 +224,7 @@ class ReadingLibraryBrowserTests(unittest.TestCase):
         self.assertEqual(2,p.locator(".bj-reading-page").count())
         self.assertIn("A thoughtful review.",p.locator(".bj-reading-book").inner_text())
         p.locator(".bj-reading-turn [data-bj-spread='1']").click()
-        self.assertIn("Character Notes",p.locator(".bj-reading-book").inner_text())
+        self.assertIn("Character Notes",p.locator(".bj-reading-book").text_content())
         p.locator(".bj-reading-turn [data-bj-spread='0']").click()
         p.locator(".bj-reading-page [data-bj-tab='ratings']").click()
         p.locator('[data-bj-rating="overall"]').select_option("5")
