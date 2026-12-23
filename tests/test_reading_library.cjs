@@ -34,7 +34,7 @@ const window = {
 const document = { getElementById() { return null; }, addEventListener() {} };
 const storage = { getItem: () => null, setItem() {}, removeItem() {} };
 const injected = librarySource.replace(/\n\}\)\(\);\s*$/, `
-  window.__readingTest = { beginReread, archiveReread, logBook, bookProgress, progressUnitFor, safeExternalUrl, bookCardMarkup, epubMetadata,
+  window.__readingTest = { beginReread, archiveReread, logBook, validReadingLogDate, bookProgress, progressUnitFor, safeExternalUrl, bookCardMarkup, epubMetadata,
     captureAo3Bookmarklet, makeAo3BookmarkletUrl, parseAo3ImportHash, ao3WorkId, mapMangaResult, mapGoogleBook, mapLookupDoc, mergeCatalogResults, mapSeriesMembers, exactPageMatch, normalizeIsbn, safeCoverUrl, exactCoverMatch, coverReviewMatch, coverCounts, coverKey, sameCatalogWork, authorMatches, relevance:relevantMatch, extractBookSeries, parseBulkText, applyClassification, classificationGroups, fillMissingBookDetails, shelfMarkup, galleryMarkup, duplicateCandidates, importOwnership, dnfSeries, groupedDnfMarkup, compareBooks, overviewBookMarkup, overviewSummaryMarkup, bookSpreadMarkup };
 })();`);
 assert.notEqual(injected, librarySource, "test-only exports inserted");
@@ -307,7 +307,7 @@ for (const id of ["bookKind", "libraryKindFilters", "bookCurrentChapter", "bookT
   assert.match(html, new RegExp(`id="${id}"`));
 }
 for (const name of ["library.js", "daily.js", "shop.js"]) {
-  const version = name === "library.js" ? "0.31.4-quickreview1" : name === "shop.js" ? "0.31.4-kindle1" : "0.31.4-journalpaper2";
+  const version = name === "library.js" ? "0.31.4-readingtracker1" : name === "shop.js" ? "0.31.4-kindle1" : "0.31.4-journalpaper2";
   assert.ok(html.includes(`${name}?v=${version}`));
   assert.ok(worker.includes(`${name}?v=${version}`));
 }
@@ -396,3 +396,21 @@ assert.ok(api.applyClassification(preserved,{role:"knowledge",series:"Example Cy
 assert.equal(preserved.role,"knowledge");assert.equal(preserved.series,"Example Cycle");assert.equal(preserved.classificationReviewedAt,456);
 api.applyClassification(preserved,{series:"Other",seriesNumber:"9"},789);
 assert.equal(preserved.series,"Example Cycle");assert.equal(preserved.seriesNumber,"1");
+
+const yesterday=new Date();yesterday.setDate(yesterday.getDate()-1);
+const key=[yesterday.getFullYear(),String(yesterday.getMonth()+1).padStart(2,"0"),String(yesterday.getDate()).padStart(2,"0")].join("-");
+assert.equal(api.validReadingLogDate(key),true);
+assert.equal(api.validReadingLogDate("2026-02-30"),false);
+assert.equal(api.validReadingLogDate("2999-01-01"),false);
+const dated={id:"dated",title:"Dated read",kind:"book",role:"fun",source:"physical",status:"reading",currentPage:0,totalPages:200,startedAt:Date.now(),lastReadAt:Date.now()};
+items.push(dated);
+const last=dated.lastReadAt,oldRewards=rewards.length;
+api.logBook(dated,{pages:25,date:key});
+assert.equal(state.bookLibrary.logs.at(-1).date,key);
+assert.equal(state.bookLibrary.logs.at(-1).pages,25);
+assert.equal(dated.currentPage,25);
+assert.equal(dated.lastReadAt,last);
+assert.equal(rewards.length,oldRewards+1);
+const beforeInvalid=state.bookLibrary.logs.length;
+assert.ok(api.logBook(dated,{pages:5,date:"2999-01-01"}).skipped);
+assert.equal(state.bookLibrary.logs.length,beforeInvalid);

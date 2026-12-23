@@ -113,6 +113,34 @@ class BookJournalBrowserTests(unittest.TestCase):
         self.assertEqual("true",p.locator('[data-library-view="shelf"]').get_attribute("aria-pressed"))
         self.assertEqual(0,self.count())
 
+    def test_calendar_tracker_and_backdated_reading(self):
+        p=self.page
+        day=p.evaluate("""() => {
+          const s=LifeRPGApp.getState(),d=new Date();d.setDate(d.getDate()-2);
+          const day=[d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");
+          s.bookLibrary.items.push({id:"calendar",title:"Calendar Example",kind:"book",source:"physical",role:"fun",status:"reading",currentPage:10,totalPages:300,createdAt:Date.now(),updatedAt:Date.now()});
+          s.bookLibrary.logs.push({id:"calendar-old",bookId:"calendar",date:day,pages:10,at:Date.now()});
+          LifeRPGApp.saveState();LifeRPGBookJournal.open();return day;
+        }""")
+        p.locator(".bj-index-contents [data-bj-chapter=tracker]").click()
+        p.locator("[data-bj-year]").select_option(day[:4])
+        self.assertIn(p.locator("[data-bj-track-day]").count(),[365,366])
+        pages=p.locator(".bj-reading-page")
+        self.assertAlmostEqual(pages.nth(0).bounding_box()["width"],pages.nth(1).bounding_box()["width"],delta=1)
+        p.locator(f'[data-bj-track-day="{day}"]').click()
+        self.assertIn("10 p",p.locator(f'[data-bj-track-day="{day}"]').inner_text())
+        self.assertIn("Calendar Example",p.locator(".bj-track-day-detail").inner_text())
+        p.locator("[data-bj-track-log]").click()
+        self.assertEqual(day,p.locator("#bookLogDate").input_value())
+        p.locator("#bookLogPicker").select_option("calendar")
+        p.locator("#bookLogPages").fill("25")
+        p.locator('#bookLogForm button[type=submit]:not([data-log-another])').click()
+        p.wait_for_selector("#bookJournalDialog[open] .bj-track-day-detail")
+        self.assertIn("35 p",p.locator(f'[data-bj-track-day="{day}"]').inner_text())
+        self.assertEqual("2",p.locator(f'[data-bj-track-day="{day}"]').get_attribute("data-page-tone"))
+        self.assertEqual(day,p.evaluate("LifeRPGApp.getState().bookLibrary.logs.at(-1).date"))
+        self.assertEqual(35,p.evaluate("LifeRPGLibrary.findBook('calendar').currentPage"))
+
     def test_long_reading_pages_keep_all_text_and_character_notes(self):
         p=self.page
         review="".join(f"Paragraph {i}: This is a longer thought about the book.\n" for i in range(160))
