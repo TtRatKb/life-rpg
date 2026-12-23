@@ -47,7 +47,7 @@
   <link rel="stylesheet" href="bullet-journal-monthly.css?v=0.31.4-monthly-preview1" />
   <link rel="stylesheet" href="bullet-journal-collections.css?v=0.31.4-collection-shelves2" />
   <link rel="stylesheet" href="book-journal.css?v=7" />
-  <link rel="stylesheet" href="book-catalog.css?v=6" />
+  <link rel="stylesheet" href="book-catalog.css?v=7" />
   <link rel="stylesheet" href="bullet-journal-habit-tracker.css?v=0.31.4-journalux2b" />
   <link rel="stylesheet" href="bullet-journal-daily-tracker.css?v=0.31.4-atelier-preview1" />
   <link rel="stylesheet" href="bullet-journal-atelier.css?v=0.31.4-atelier-direct-handles1" />
@@ -483,6 +483,7 @@
             <div class="library-hero-actions-v16">
               <button class="primary-button" id="addBookButton" type="button">＋ Add a read</button>
               <button class="secondary-button" id="bulkAddBooksButton" type="button">Import books / series</button>
+              <button class="secondary-button" id="libraryBulkEditOpen" type="button">Quick edit library</button>
             </div>
           </aside>
         </section>
@@ -605,6 +606,7 @@
         <div class="collection-mobile-quickbar-v291" aria-label="Library quick add">
           <button class="primary-button" id="libraryMobileAdd" type="button">＋ Read</button>
           <button class="secondary-button" id="libraryMobileBulk" type="button">Import books</button>
+          <button class="secondary-button" id="libraryMobileEdit" type="button">Quick edit</button>
         </div>
       </section>
 
@@ -2261,7 +2263,7 @@
         <small class="muted">Search: Open Library &amp; Google Books; linked series: Wikidata and Google Books (when available). Catalogs can omit books or editions. Review confirmed and candidate volumes separately.</small>
       </section>
       <section id="bookPastePane" class="hidden">
-      <p class="muted">Paste one book per line. Full format: <b>Title | Author | Pages | Series | Volume | ISBN | Ownership (owned/unowned) | Format (kindle) | Tags | Character types | Relationship dynamics | World &amp; setting | Reading experience</b>. Tabs, Markdown tables and the old Title — Author format also work. Unknown fields can stay empty.</p>
+      <p class="muted">Paste one book per line. Full format: <b>Title | Author | Pages | Series | Volume | ISBN | Ownership (owned/unowned) | Format (kindle) | Tags | Character types | Relationship dynamics | World &amp; setting | Reading experience | Media type | Reading status</b>. Tabs, Markdown tables and the old Title — Author format also work. Unknown fields can stay empty.</p>
       <details id="bookBulkPromptDetails"><summary>ChatGPT import prompt</summary><label>Copy this prompt<textarea id="bookBulkPromptText" readonly rows="6"></textarea></label></details>
       <label>Import TSV / text file<input id="bookBulkFile" type="file" accept=".tsv,.txt,text/tab-separated-values,text/plain"/></label>
       <label>Books<textarea id="bookBulkText" rows="10" placeholder="A Court of Thorns and Roses | Sarah J. Maas | 416 | A Court of Thorns and Roses | 1
@@ -2272,15 +2274,34 @@ Project Hail Mary | Andy Weir | 496
       </section>
       <label class="book-catalog-check"><input id="bookBulkFillMissing" type="checkbox"> Fill missing details on matching existing books (never replace progress, journal or existing details)</label>
       <div class="form-grid library-bulk-category-grid-v16">
-        <label>Status<select id="bookBulkStatus"><option value="want">Want to Read</option><option value="owned">Owned / Unread</option><option value="reading">Reading</option><option value="paused">Paused</option><option value="finished">Finished</option><option value="dnf">DNF</option></select></label>
+        <label>Default status<select id="bookBulkStatus"><option value="want">Want to Read</option><option value="owned">Owned / Unread</option><option value="reading">Reading</option><option value="paused">Paused</option><option value="finished">Finished</option><option value="dnf">DNF</option></select></label>
         <label>Purpose<select id="bookBulkRole"><option value="fun">🌸 For Fun</option><option value="knowledge">📚 Knowledge</option><option value="growth">✨ Personal Growth</option><option value="japanese">あ Japanese</option><option value="work">📎 Work</option></select></label>
         <label>Source<select id="bookBulkSource"><option value="physical">📕 Physical</option><option value="kindle">▣ Kindle</option><option value="ku">∞ Kindle Unlimited</option><option value="borrowed">↗ Borrowed</option><option value="audio">🎧 Audiobook</option><option value="other">✦ Other</option></select></label>
       </div>
+      <label>Default media type<select id="bookBulkKind"><option value="book">Book</option><option value="manga">Manga</option><option value="manhwa">Manhwa</option><option value="webtoon">Webtoon</option><option value="fanfiction">Fanfiction</option></select></label>
       <label>Default ownership<select id="bookBulkOwnership"><option value="unknown">Not specified</option><option value="owned">Owned</option><option value="unowned">Not owned</option></select></label>
       <div id="bookBulkReview" class="book-bulk-review" aria-live="polite"></div>
       <div id="bookBulkPreview" class="library-bulk-preview-v16"></div>
       <menu><button class="secondary-button" id="bookBulkCancel" type="button">Cancel</button><button class="primary-button" id="bookBulkSubmit" type="submit">Import selected books</button></menu>
     </form>
+  </dialog>
+
+  <!-- QUICK CLASSIFICATION -->
+  <dialog id="libraryBulkEditDialog" class="rpg-dialog library-classification">
+    <div class="rpg-dialog-form">
+      <div class="dialog-heading"><h2>Quick edit library</h2><button class="close-button" id="libraryBulkEditClose" type="button" aria-label="Close">×</button></div>
+      <p class="muted">Search a series or author, select matching entries, and change them together. Or edit each row with Tab and arrow keys. No new reading sessions or completion dates are recorded.</p>
+      <label>Find entries<input id="libraryBulkEditSearch" type="search" placeholder="Title, author or series"></label>
+      <div class="library-classification-actions">
+        <label>Media type<select id="libraryBulkEdit-kind"></select></label>
+        <label>Reading status<select id="libraryBulkEdit-status"></select></label>
+        <label>Ownership<select id="libraryBulkEdit-ownership"></select></label>
+        <button id="libraryBulkEditApply" class="secondary-button" type="button">Apply to selected</button>
+      </div>
+      <p id="libraryBulkEditCount" role="status"></p>
+      <div class="library-classification-table"><table><thead><tr><th><input type="checkbox" id="libraryBulkEditAll" aria-label="Select all shown"></th><th>Title</th><th>Media type</th><th>Reading status</th><th>Ownership</th></tr></thead><tbody id="libraryBulkEditRows"></tbody></table></div>
+      <menu><button class="primary-button" id="libraryBulkEditSave" type="button">Save changes</button></menu>
+    </div>
   </dialog>
 
   <!-- LOG READING -->
@@ -3622,7 +3643,7 @@ League of Legends — PC" required></textarea></label>
   <script src="habits.js?v=0.31.4-realhabits1"></script>
   <script src="adventures.js?v=0.31.4ag"></script>
   <script src="adventure-workspace.js?v=0.31.4c"></script>
-  <script src="library.js?v=0.31.4-journalpaper2"></script>
+  <script src="library.js?v=0.31.4-bulkclass1"></script>
   <script src="book-journal.js?v=12"></script>
   <script src="games.js?v=0.31.4dz43"></script>
   <script src="series-library.js?v=0.31.4-series10"></script>
@@ -3698,7 +3719,7 @@ League of Legends — PC" required></textarea></label>
   <script type="module" src="cloud-save.js?v=0.31.4-book-journal1"></script>
   <script src="health-import-core.js?v=0.31.4-healthbatch1"></script>
   <script type="module" src="health-bridge-dz44.js?v=0.31.4-health-echo1"></script>
-  <script src="pwa.js?v=0.31.4-readingbook2"></script>
+  <script src="pwa.js?v=0.31.4-bulkclass1"></script>
   <script src="life-hub-v314dk.js?v=0.31.4-renewal-chapter1"></script>
   <script src="creative-hub-v314dl.js?v=0.31.4dz50c"></script>
   <script src="knowledge-workshop.js?v=0.31.4do"></script>
