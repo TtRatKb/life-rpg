@@ -100,3 +100,30 @@
 .bj-footer progress{width:min(100%,260px);height:7px;accent-color:var(--accent);border:0;border-radius:8px;overflow:hidden}
 .bj-footer progress::-webkit-progress-bar{background:#d7cdb6}
 .bj-footer progress::-webkit-progress-value{background:var(--accent)}
+/* Reading retrospectives: paper charts and a cover gallery, not estimated data. */
+.bj-wrap-panel,.bj-award-card{background:#fffaf0;border:1px solid var(--line);border-radius:14px;padding:18px;margin:14px 0;min-width:0}
+.bj-wrap-grid,.bj-award-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.bj-wrap-grid .bj-wrap-panel,.bj-award-grid .bj-award-card{margin:0}
+.bj-month-chart{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:3px;margin:8px 0 12px}
+.book-journal-dialog .bj-month-chart button{display:grid;grid-template-rows:auto 100px auto;align-items:end;gap:4px;padding:5px 1px;border-color:transparent;background:transparent;min-width:0}
+.book-journal-dialog .bj-month-chart button[aria-pressed=true]{background:#e8e4d3;border-color:var(--accent)}
+.bj-month-track{height:100%;display:flex;align-items:flex-end;justify-content:center;border-bottom:1px solid var(--line)}
+.bj-month-track i{display:block;width:70%;background:#789a83;border-radius:4px 4px 0 0}
+.bj-month-chart small{font-size:.72rem}
+.bj-cover-wall{display:grid;grid-template-columns:repeat(auto-fill,minmax(90px,1fr));gap:12px}
+.book-journal-dialog .bj-cover-wall button{display:flex;flex-direction:column;align-items:center;gap:6px;padding:6px;border:0;background:transparent;overflow-wrap:anywhere}
+.bj-cover-wall .bj-cover{width:min(100%,94px)}
+.bj-rank-bars{display:grid;gap:10px}
+.bj-rank-bars>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(40px,1fr) auto;align-items:center;gap:5px 9px;overflow-wrap:anywhere}
+.bj-rank-bars small{grid-column:1/-1}
+.bj-rank-track{background:#e9dfcc;border-radius:5px;height:10px;overflow:hidden}
+.bj-rank-track i{display:block;height:100%;background:#789a83;border-radius:5px}
+.bj-award-card{display:flex;flex-direction:column;gap:10px;border-color:#d6bd8b;background:linear-gradient(145deg,#fffaf0,#f6ead1)}
+.bj-award-card h3{margin:0;color:#74522e}
+.bj-award-winner{display:flex;align-items:center;gap:12px;min-width:0;overflow-wrap:anywhere}
+.bj-award-winner>div{display:grid;gap:3px;min-width:0}
+.bj-award-winner strong{font-family:Georgia,serif;font-size:1.18rem}
+.bj-award-card label{margin-top:auto}
+@media(max-width:680px){.bj-wrap-grid,.bj-award-grid{grid-template-columns:1fr}.bj-month-chart{grid-template-columns:repeat(6,minmax(0,1fr));row-gap:10px}.book-journal-dialog .bj-month-chart button{grid-template-rows:auto 62px auto}.bj-wrap-panel,.bj-award-card{padding:12px}}
+
+.library-award-badges{display:flex;flex-wrap:wrap;gap:4px;margin:5px 0;max-width:100%;min-width:0}.library-award-badges span{display:inline-block;font-size:.73rem;line-height:1.35;color:#68461d;background:#f7e6bd;border:1px solid #d5b87b;border-radius:6px;padding:3px 6px;overflow-wrap:anywhere;max-width:100%}

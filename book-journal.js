@@ -429,11 +429,133 @@
     const rows=bookList().flatMap(({book,bookId,record})=>arr(record?.quotes).filter(q=>q?.text?.trim()).map(q=>({book,bookId,q}))).sort((a,b)=>String(b.q.date||"").localeCompare(String(a.q.date||"")));
     return `<h2>Quote collection</h2><div class="bj-quote-list">${rows.length?rows.map(({book,bookId,q})=>`<article><blockquote>${esc(q.text)}</blockquote><button type="button" data-bj-open="${esc(bookId)}">${esc(book.title)} ↗</button><small>${esc([q.position,q.date].filter(Boolean).join(" · "))}</small></article>`).join(""):"<p>Save favourite quotes in any book's journal to see them here.</p>"}</div>`;
   }
+  // Calendar-based views use retained logs; no estimates or synthetic reading history.
+  function readingDate(value) {
+    if(!value)return null;
+    const date=typeof value==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(value)?new Date(value+"T00:00:00"):new Date(value);
+    return Number.isFinite(date.getTime())?date:null;
+  }
+  function readingStats(root,y,month=0) {
+    const matches=value=>{const d=readingDate(value);return d&&d.getFullYear()===y&&(!month||d.getMonth()+1===month);};
+    const finished=books(root).filter(b=>b.status==="finished"&&matches(b.finishedAt));
+    const logs=arr(root.bookLibrary?.logs).filter(l=>matches(l.date||l.at));
+    const totals={pages:0,minutes:0,chapters:0,volumes:0};
+    for(const l of logs)for(const k of Object.keys(totals)){const n=Number(l[k]);if(Number.isFinite(n)&&n>0)totals[k]+=n;}
+    const rated=finished.map(book=>({book,score:val(find(String(book.id),root)?.ratings?.overall)})).filter(x=>x.score!==null).sort((a,b)=>b.score-a.score||String(a.book.title).localeCompare(String(b.book.title)));
+    const rankings=selector=>{
+      const groups=new Map();
+      for(const book of finished){
+        const rec=find(String(book.id),root),score=val(rec?.ratings?.overall);
+        for(const entry of tagList(selector(book,rec))){
+          const key=entry.toLowerCase(),row=groups.get(key)||{label:entry,count:0,rated:0,sum:0};
+          row.count++;if(score!==null){row.rated++;row.sum+=score;}groups.set(key,row);
+        }
+      }
+      return [...groups.values()].sort((a,b)=>b.count-a.count||a.label.localeCompare(b.label));
+    };
+    return {...totals,finished,logs:logs.length,rated,average:rated.length?rated.reduce((n,x)=>n+x.score,0)/rated.length:null,
+      authors:rankings(b=>[b.author]),tags:rankings((b,r)=>allTags(r)),characters:rankings((b,r)=>arr(r?.tagGroups?.character)),
+      ratingBins:Array.from({length:10},(_,i)=>({label:String((i+1)/2),count:rated.filter(x=>x.score===(i+1)/2).length}))};
+  }
+  const AWARDS=[
+    ["book","👑","Book of the Year","overall"],["boyfriend","♡","Best Book Boyfriend","character"],
+    ["fmc","✦","Best FMC","character"],["spice","🌶","Best Spice","feel:spice"],
+    ["relationship","♥","Best Relationship","romance"],["world","✧","Best Worldbuilding","world"],
+    ["gem","💎","Underrated Gem","overall"],["damage","💔","Biggest Emotional Damage","feel:damage"],
+    ["series","♜","Best Series","series"],["disappointment","☂","Biggest Disappointment","low"],
+    ["family","❀","Best Found Family","characters"],["addictive","☾","Most Addictive Read","pacing"]
+  ];
+  const monthlyAward=m=>["month-"+m,"✦","Favourite of the month","overall"];
+  const awardRows=root=>arr(root.bookJournalV1?.bookAwards);
+  function awardCandidates(root,y,category) {
+    const monthly=/^month-(\d+)$/.exec(category), config=monthly?monthlyAward(Number(monthly[1])):AWARDS.find(a=>a[0]===category);
+    if(!config)return [];
+    const finished=readingStats(root,y,monthly?Number(monthly[1]):0).finished, metric=config[3];
+    let candidates=[];
+    if(metric==="series"){
+      candidates=seriesGroups(root).filter(g=>g.volumes.some(b=>finished.includes(b))).map(g=>({key:JSON.stringify(["series",g.key]),seriesKey:g.key,title:g.name,author:g.author||"",score:val(seriesNote(root,g.key)?.rating)??(g.ratings.length?g.ratings.reduce((a,b)=>a+b,0)/g.ratings.length:null)}));
+    }else for(const book of finished){
+      const bookId=String(book.id),rec=find(bookId,root);
+      if(metric==="character"){
+        for(const c of arr(rec?.characters))if(c?.id&&String(c.name||"").trim())candidates.push({key:JSON.stringify(["character",bookId,c.id]),bookId,characterId:c.id,title:c.name,author:book.title,score:val(c.rating)});
+      }else{
+        const score=metric.startsWith("feel:")?feel(rec?.feels?.[metric.slice(5)]):val(rec?.ratings?.[metric==="low"?"overall":metric]);
+        candidates.push({key:JSON.stringify(["book",bookId]),bookId,title:book.title,author:book.author||"",score});
+      }
+    }
+    return candidates.sort((a,b)=>(a.score===null)-(b.score===null)||(metric==="low"?a.score-b.score:b.score-a.score)||String(a.title).localeCompare(String(b.title)));
+  }
+  function awardsForBook(root,book){
+    return awardRows(root).filter(a=>a?.winner&&(a.winner.bookId===String(book.id)||(book.series&&a.winner.seriesKey===seriesIdentity(book)))).map(a=>{
+      const monthly=/^month-(\d+)$/.exec(a.category),def=AWARDS.find(x=>x[0]===a.category);
+      return monthly?{label:monthName(Number(monthly[1]))+" favourite",year:a.year}:def?{label:def[2],year:a.year}:null;
+    }).filter(Boolean);
+  }
+  const monthName=m=>new Date(2020,m-1,1).toLocaleString("en",{month:"long"});
+  let wrappedMonth=0, awardRoot=null,awardBase="",awardFeedback="",awardRetry=false;
+  function yearPicker(root){
+    const years=new Set([year,new Date().getFullYear()]);
+    for(const l of arr(root.bookLibrary?.logs)){const d=readingDate(l.date||l.at);if(d)years.add(d.getFullYear());}
+    for(const b of books(root)){const d=readingDate(b.finishedAt);if(d)years.add(d.getFullYear());}
+    for(const a of awardRows(root))if(Number.isInteger(a?.year))years.add(a.year);
+    return `<label>Year<select data-bj-year>${[...years].sort((a,b)=>b-a).map(y=>`<option ${y===year?"selected":""}>${y}</option>`).join("")}</select></label>`;
+  }
+  function awardCard(root,def){
+    const [category,icon,label]=def, saved=awardRows(root).find(a=>a?.year===year&&a.category===category),winner=saved?.winner;
+    const candidates=awardCandidates(root,year,category);
+    const options=candidates.map(c=>`<option value="${esc(c.key)}" ${winner?.key===c.key?"selected":""}>${esc(c.title)}${c.author?" — "+esc(c.author):""}${c.score!==null?" · "+Number(c.score.toFixed(2))+"/5":""}</option>`).join("");
+    const archived=winner&&!candidates.some(c=>c.key===winner.key);
+    return `<article class="bj-award-card"><h3>${icon} ${label}</h3>${winner?`<div class="bj-award-winner">${winner.bookId?cover(bookFor(winner.bookId,root)||winner):""}<div><small>Winner</small><strong>${esc(winner.title)}</strong><small>${esc(winner.author||"")}</small></div></div>`:"<p>No winner chosen yet.</p>"}
+      <label>Choose winner<select data-bj-award-choice="${category}"><option value="">No winner</option>${archived?`<option selected value="${esc(winner.key)}">${esc(winner.title)} (saved winner)</option>`:""}${options}</select></label><button type="button" data-bj-award-save="${category}">Save choice</button></article>`;
+  }
+  function awardHeader(root){awardRoot=root;awardBase=JSON.stringify(awardRows(root));}
+  function awardStatus(){return `<p role="status" data-bj-award-feedback>${esc(awardFeedback)}</p>${awardRetry?'<button type="button" data-bj-award-retry>Retry local save</button>':""}`;}
+  function awardsPage(){
+    const root=app.getState();awardHeader(root);
+    return `<div class="bj-section-heading"><div><h2>${year} Book Awards</h2><p>Your reading favourites, chosen by you. Rated candidates appear first; any eligible finished read can win. Save each choice separately. Character awards use saved character profiles.</p></div>${yearPicker(root)}</div>${awardStatus()}<div class="bj-award-grid">${AWARDS.map(a=>awardCard(root,a)).join("")}</div>`;
+  }
+  function saveAward(category,button){
+    const root=app.getState();
+    if(root!==awardRoot||JSON.stringify(awardRows(root))!==awardBase){const status=dialog.querySelector("[data-bj-award-feedback]");if(status)status.textContent="Your save changed elsewhere. Reopen this page before choosing a winner.";return;}
+    if(category){
+      const choice=button.closest("article").querySelector("select").value;
+      const previous=awardRows(root).find(a=>a?.year===year&&a.category===category);
+      const candidate=awardCandidates(root,year,category).find(c=>c.key===choice);
+      if(choice&&!candidate&&previous?.winner?.key!==choice)return;
+      const rows=awardRows(root).filter(a=>!(a?.year===year&&a.category===category));
+      if(choice)rows.push({year,category,winner:candidate?{...candidate,coverUrl:bookFor(candidate.bookId,root)?.coverUrl||""}:previous.winner});
+      root.bookJournalV1={...obj(root.bookJournalV1),schemaVersion:Math.max(1,Number(root.bookJournalV1?.schemaVersion)||1),entries:records(root),bookAwards:rows};
+    }
+    awardRetry=app.saveState({source:"book-journal-awards"})===false;
+    awardFeedback=awardRetry?"Local save failed. Retry or export your progress.":"Award choices saved locally.";
+    const pending=[...dialog.querySelectorAll("[data-bj-award-choice]")].filter(el=>el.dataset.bjAwardChoice!==category).map(el=>[el.dataset.bjAwardChoice,el.value]);
+    app.renderAll?.();render(false);
+    for(const [key,value] of pending){const el=[...dialog.querySelectorAll("[data-bj-award-choice]")].find(el=>el.dataset.bjAwardChoice===key);if(el&&[...el.options].some(o=>o.value===value))el.value=value;}
+  }
+  function rankBars(rows,showRating=false){
+    const max=Math.max(1,...rows.map(r=>r.count));
+    return rows.length?`<div class="bj-rank-bars">${rows.slice(0,12).map(r=>`<div><span>${esc(r.label)}</span><div class="bj-rank-track"><i style="width:${100*r.count/max}%"></i></div><strong>${r.count}</strong>${showRating&&r.rated?`<small>★ ${(r.sum/r.rated).toFixed(2)} · ${r.rated} rated</small>`:""}</div>`).join("")}</div>`:"<p>No data logged yet.</p>";
+  }
+  function dnfTags(root){
+    const counts=new Map();
+    const dnf=books(root).filter(b=>b.status==="dnf");
+    for(const book of dnf)for(const tag of allTags(find(String(book.id),root))){
+      const key=tag.toLowerCase(),row=counts.get(key)||{label:tag,count:0};
+      row.count++;counts.set(key,row);
+    }
+    return {count:dnf.length,tags:[...counts.values()].sort((a,b)=>b.count-a.count||a.label.localeCompare(b.label))};
+  }
   function wrapped() {
-    const root=app.getState(),w=wrap(root,year), years=new Set([year,new Date().getFullYear()]);
-    for(const l of arr(root.bookLibrary?.logs)){const d=new Date(l.at||l.date);if(Number.isFinite(d.getTime()))years.add(d.getFullYear());}
-    for(const b of books(root))if(b.finishedAt){const d=new Date(b.finishedAt);if(Number.isFinite(d.getTime()))years.add(d.getFullYear());}
-    return `<div class="bj-section-heading"><h2>${year} in stories</h2><label>Year<select data-bj-year>${[...years].sort((a,b)=>b-a).map(y=>`<option ${y===year?"selected":""}>${y}</option>`).join("")}</select></label></div><div class="bj-wrapped-stats">${[[w.finished.length,"Finished reads"],[w.pages,"Pages logged"],[w.chapters,"Chapters logged"],[w.volumes,"Volumes logged"],[w.minutes,"Listening minutes"],[w.logs,"Reading sessions"]].map(([n,label])=>`<div><strong>${n.toLocaleString("en")}</strong><span>${label}</span></div>`).join("")}</div><p>Based on your retained Library logs and current finished dates. Older or deleted logs may not be included. Ratings reflect your current journal.</p><h3>Highest rated finished reads</h3><div class="bj-shelf">${w.scored.length?w.scored.slice(0,10).map(({book,score})=>`<button class="bj-shelf-card" data-bj-open="${esc(book.id)}">${cover(book)}<span><strong>${esc(book.title)}</strong><small>★ ${score} / 5</small></span></button>`).join(""):"<p>No rated finished reads for this year yet.</p>"}</div>${w.average!==null?`<p>Average overall rating: ${w.average.toFixed(2)} / 5</p>`:""}<h3>Most-read tags</h3><div class="bj-tag-cloud">${w.tags.length?w.tags.map(([t,n])=>`<span>${esc(t)} · ${n}</span>`).join(""):"No tags on finished reads yet."}</div>`;
+    const root=app.getState(),w=readingStats(root,year,wrappedMonth),months=Array.from({length:12},(_,i)=>readingStats(root,year,i+1)),max=Math.max(1,...months.map(m=>m.finished.length));
+    awardHeader(root);
+    const dnf=dnfTags(root);
+    return `<div class="bj-section-heading"><div><h2>${wrappedMonth?monthName(wrappedMonth)+" "+year:year+" in stories"}</h2><p>Your reading memories, one page at a time.</p></div>${yearPicker(root)}<label>Period<select data-bj-month><option value="0">Full year</option>${months.map((m,i)=>`<option value="${i+1}" ${wrappedMonth===i+1?"selected":""}>${monthName(i+1)}</option>`).join("")}</select></label></div>
+      <div class="bj-wrapped-stats">${[[w.finished.length,"Finished reads"],[w.pages,"Pages logged"],[w.minutes,"Listening minutes"],[w.chapters,"Chapters logged"],[w.volumes,"Volumes logged"],[w.logs,"Reading sessions"],[w.authors.length,"Known authors"],[w.average===null?"—":w.average.toFixed(2),"Average rating / 5"]].map(([n,label])=>`<div><strong>${n.toLocaleString("en")}</strong><span>${label}</span></div>`).join("")}</div>
+      <section class="bj-wrap-panel"><h3>Your year in books</h3><div class="bj-month-chart">${months.map((m,i)=>`<button type="button" data-bj-month-button="${i+1}" aria-pressed="${wrappedMonth===i+1}" aria-label="${monthName(i+1)}: ${m.finished.length} finished reads"><strong>${m.finished.length}</strong><span class="bj-month-track"><i style="height:${100*m.finished.length/max}%"></i></span><small>${monthName(i+1).slice(0,3)}</small></button>`).join("")}</div><small>Select a month to explore it.</small></section>
+      <section class="bj-wrap-panel"><h3>Cover memories</h3><div class="bj-cover-wall">${w.finished.length?w.finished.map(book=>`<button type="button" data-bj-open="${esc(book.id)}">${cover(book)}<small>${esc(book.title)}</small></button>`).join(""):"<p>No finished reads in this period yet.</p>"}</div></section>
+      ${wrappedMonth?awardCard(root,monthlyAward(wrappedMonth)):""}${awardStatus()}
+      <div class="bj-wrap-grid"><section class="bj-wrap-panel"><h3>Rating distribution</h3>${rankBars(w.ratingBins)}</section><section class="bj-wrap-panel"><h3>Most-read authors</h3>${rankBars(w.authors)}</section><section class="bj-wrap-panel"><h3>Tags &amp; enjoyment</h3>${rankBars(w.tags,true)}<small>Ratings describe your tagged reads, not a causal relationship.</small></section><section class="bj-wrap-panel"><h3>Character types</h3>${rankBars(w.characters,true)}</section></div>
+      <h3>Highest rated finished reads</h3><div class="bj-shelf">${w.rated.slice(0,10).map(({book,score})=>`<button class="bj-shelf-card" data-bj-open="${esc(book.id)}">${cover(book)}<span><strong>${esc(book.title)}</strong><small>★ ${score} / 5</small></span></button>`).join("")||"<p>No rated finished reads yet.</p>"}</div><section class="bj-wrap-panel"><h3>Books set aside · all time</h3><p>${dnf.count} current DNF entries. Tags describe these books, not necessarily why you stopped reading.</p>${rankBars(dnf.tags)}</section><p>Based on retained Library logs, current finish dates and current journal ratings. Deleted logs and earlier rereads may not be represented. DNF dates are not recorded reliably, so no dated DNF claims are made.</p>`;
   }
   const ADVENTURE_TASKS = [
     ["dragons","🐉","Through the Dragon's Gate","Read a book featuring dragons."],
@@ -600,11 +722,11 @@
     if(!dialog)return;
     const main=content();
     const prevScroll=main.scrollTop;
-    dialog.querySelector("[data-bj-nav]").innerHTML=mode==="detail"?`<button type="button" data-bj-mode="shelf">← Bookshelf</button>${tabs.map(([k,label])=>`<button type="button" data-bj-tab="${k}" aria-pressed="${tab===k}">${label}</button>`).join("")}`:[["shelf","Bookshelf"],["collection","Quote collection"],["characters","Character Collection"],["series","Series Journal"],["adventure","Reading Challenges"],["wrapped","Reading Wrapped"]].map(([k,label])=>`<button type="button" data-bj-mode="${k}" aria-pressed="${mode===k}">${label}</button>`).join("");
+    dialog.querySelector("[data-bj-nav]").innerHTML=mode==="detail"?`<button type="button" data-bj-mode="shelf">← Bookshelf</button>${tabs.map(([k,label])=>`<button type="button" data-bj-tab="${k}" aria-pressed="${tab===k}">${label}</button>`).join("")}`:[["shelf","Bookshelf"],["collection","Quote collection"],["characters","Character Collection"],["series","Series Journal"],["adventure","Reading Challenges"],["wrapped","Reading Wrapped"],["awards","Book Awards"]].map(([k,label])=>`<button type="button" data-bj-mode="${k}" aria-pressed="${mode===k}">${label}</button>`).join("");
     if(mode==="detail"&&draft) {
       const book=currentBook();
       main.innerHTML=`<header class="bj-book-header" data-theme="${draft.theme}">${cover(book)}<div><span class="bj-kicker">${esc(book.kind||"book")} · ${esc(book.status||"archived")}</span><h2>${esc(book.title)}</h2><p>${esc(book.author||"")}</p>${book.startedAt||book.finishedAt?`<small>${[book.startedAt,book.finishedAt].filter(Boolean).map(d=>new Date(d).toLocaleDateString()).join(" – ")}</small>`:""}</div></header><div class="bj-page">${({ratings,thoughts,import:importPage,notes:()=>entries("notes"),quotes:()=>entries("quotes"),characters:characterEditor,scrapbook,rewards:rewardPage})[tab]()}</div>`;
-    }else main.innerHTML=mode==="collection"?quoteCollection():mode==="wrapped"?wrapped():mode==="characters"?characterCollection():mode==="adventure"?adventurePage():mode==="series"?seriesPage():shelf();
+    }else main.innerHTML=mode==="collection"?quoteCollection():mode==="wrapped"?wrapped():mode==="awards"?awardsPage():mode==="characters"?characterCollection():mode==="adventure"?adventurePage():mode==="series"?seriesPage():shelf();
     dialog.querySelector("[data-bj-footer]").hidden=mode!=="detail";
     updateFeedback();
     main.scrollTop=resetScroll?0:prevScroll;
@@ -627,7 +749,7 @@
   }
   function changeMode(next) {
     if((mode==="detail"||seriesDirty)&&!canLeave())return;
-    if(!["shelf","collection","characters","series","adventure","wrapped"].includes(next))return;
+    if(!["shelf","collection","characters","series","adventure","wrapped","awards"].includes(next))return;
     seriesDirty=false;if(next==="series")seriesSelected="";
     mode=next;draft=null;dirty=false;retry=false;render();
   }
@@ -636,7 +758,8 @@
     const t=e.target,d=t.dataset;
     if(d.bjSearch!==undefined){query=t.value;dialog.querySelector("[data-bj-shelf]").innerHTML=shelfCards();return;}
     if(d.bjFilter!==undefined){tagFilter=t.value;dialog.querySelector("[data-bj-shelf]").innerHTML=shelfCards();return;}
-    if(d.bjYear!==undefined){year=Number(t.value);render();return;}
+    if(d.bjYear!==undefined){year=Number(t.value);awardFeedback="";render();return;}
+    if(d.bjMonth!==undefined){wrappedMonth=Number(t.value);awardFeedback="";render();return;}
     if(d.bjCharacterSearch!==undefined){
       characterQuery=t.value;
       dialog.querySelector("[data-bj-character-cards]").innerHTML=characterCards();
@@ -679,6 +802,9 @@
     }
     if(d.bjMode!==undefined)return changeMode(d.bjMode);
     if(d.bjSave!==undefined)return save();
+    if(d.bjMonthButton!==undefined){wrappedMonth=Number(d.bjMonthButton);awardFeedback="";render(false);return;}
+    if((mode==="wrapped"||mode==="awards")&&d.bjAwardSave!==undefined)return saveAward(d.bjAwardSave,b);
+    if((mode==="wrapped"||mode==="awards")&&d.bjAwardRetry!==undefined)return saveAward(null,b);
     if(mode==="series"){
       if(d.bjSeriesOpen!==undefined)return selectSeries(d.bjSeriesOpen);
       if(d.bjSeriesBack!==undefined)return selectSeries("");
@@ -754,6 +880,6 @@
     window.addEventListener("beforeunload",e=>{if(dialog.open&&(dirty||retry||seriesDirty)){e.preventDefault();e.returnValue="";}});
   }
   document.addEventListener("click",e=>{const b=e.target.closest?.("[data-open-book-journal]");if(b){e.preventDefault();open(b.dataset.openBookJournal||null);}});
-  window.LifeRPGBookJournal={open,effort,milestones,skillReceipts,wrap,summary,allTags,prepareImport,mergeCatalogTags,seriesGroups};
+  window.LifeRPGBookJournal={open,effort,milestones,skillReceipts,wrap,summary,allTags,prepareImport,mergeCatalogTags,seriesGroups,readingStats,awardCandidates,awardsForBook};
   if (typeof window.dispatchEvent === "function" && typeof CustomEvent === "function") window.dispatchEvent(new CustomEvent("life-rpg:book-journal-ready"));
 })();

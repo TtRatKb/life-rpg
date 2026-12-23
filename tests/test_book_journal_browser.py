@@ -285,6 +285,35 @@ class BookJournalBrowserTests(unittest.TestCase):
         self.assertEqual("4.5",p.locator("[data-bj-series-rating]").input_value())
         self.assertEqual("ongoing",p.locator("[data-bj-series-publication]").input_value())
 
+    def test_wrapped_month_and_award_persistence(self):
+        p=self.page
+        p.locator("[data-bj-mode=shelf]").click()
+        p.locator("[data-bj-mode=wrapped]").click()
+        month=p.evaluate("new Date().getMonth()+1")
+        p.locator(f"[data-bj-month-button='{month}']").click()
+        self.assertIn("Synthetic Audiobook",p.locator(".bj-cover-wall").inner_text())
+        p.locator(f"[data-bj-award-choice='month-{month}']").select_option(index=1)
+        p.locator(f"[data-bj-award-save='month-{month}']").click()
+        self.assertIn("saved locally",p.locator("[data-bj-award-feedback]").inner_text())
+        p.locator("[data-bj-mode=awards]").click()
+        p.locator("[data-bj-award-choice=book]").select_option(index=1)
+        p.locator("[data-bj-award-save=book]").click()
+        self.assertIn("Synthetic Audiobook",p.locator(".bj-award-winner").inner_text())
+        self.assertEqual(0,self.count())
+        p.reload(wait_until="domcontentloaded")
+        p.wait_for_function("window.LifeRPGBookJournal")
+        p.evaluate("LifeRPGBookJournal.open()")
+        p.locator("[data-bj-mode=awards]").click()
+        self.assertIn("Synthetic Audiobook",p.locator(".bj-award-winner").inner_text())
+        p.set_viewport_size({"width":390,"height":844})
+        self.assertTrue(p.locator("[data-bj-content]").evaluate("el=>el.scrollWidth<=el.clientWidth+1"))
+        p.locator("[data-bj-mode=wrapped]").click()
+        self.assertTrue(p.locator("[data-bj-content]").evaluate("el=>el.scrollWidth<=el.clientWidth+1"))
+        p.locator("[data-bj-close]").click()
+        p.evaluate("LifeRPGApp.showView('library');LifeRPGApp.renderAll()")
+        p.locator("#libraryStatusFilter").select_option("all")
+        self.assertIn("Book of the Year",p.locator(".library-award-badges").first.inner_text())
+
     def test_failed_save_retry_and_state_replacement_no_double(self):
         p=self.page
         p.locator("[data-bj-rating=overall]").select_option("3")

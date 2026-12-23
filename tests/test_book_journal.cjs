@@ -114,9 +114,24 @@ assert.equal(groups[0].finished,1);
 assert.equal(groups[0].total,3);
 assert.equal(groups[0].next.id,"two");
 assert.equal(groups[0].unowned,1);
+const stats=api.readingStats(state,2026,11);
+assert.equal(stats.finished.length,1);assert.equal(stats.volumes,2);assert.equal(stats.minutes,0);
+assert.equal(api.readingStats(state,2026,9).minutes,35);
+assert.equal(api.readingStats(state,2025).volumes,4);
+assert.equal(stats.characters[0].label,"Golden Retriever");
+assert.equal(stats.ratingBins.find(x=>x.label==="4.5").count,1);
+assert.equal(api.awardCandidates(state,2026,"book")[0].bookId,b.id);
+assert.equal(api.awardCandidates(state,2026,"month-9").length,0);
+tagged.characters=[{id:"hero",name:"Synthetic Hero",rating:5}];
+const hero=api.awardCandidates(state,2026,"boyfriend")[0];
+assert.equal(hero.characterId,"hero");
+state.bookJournalV1.bookAwards=[{year:2026,category:"boyfriend",winner:hero}];
+assert.equal(api.awardsForBook(state,b)[0].label,"Best Book Boyfriend");
+assert.equal(api.awardsForBook(state,state.bookLibrary.items[1]).length,0);
+assert.equal(api.awardsForBook(JSON.parse(JSON.stringify(state)),b)[0].year,2026);
 const html=read("index.html"),sw=read("service-worker.js");
-for(const asset of ["book-journal.js?v=6","book-journal.css?v=1","skills.js?v=0.31.4-book-journal1","library.js?v=0.31.4-seriesjournal1","cloud-save.js?v=0.31.4-book-journal1","activity-log.js?v=0.31.4-book-journal1"]) {assert.ok(html.includes(asset),asset);assert.ok(sw.includes(asset),asset);}
-assert.ok(html.indexOf("book-journal.js?v=6")<html.indexOf("skills.js?v="));
+for(const asset of ["book-journal.js?v=7","book-journal.css?v=2","skills.js?v=0.31.4-book-journal1","library.js?v=0.31.4-readingwrapped1","cloud-save.js?v=0.31.4-book-journal1","activity-log.js?v=0.31.4-book-journal1"]) {assert.ok(html.includes(asset),asset);assert.ok(sw.includes(asset),asset);}
+assert.ok(html.indexOf("book-journal.js?v=7")<html.indexOf("skills.js?v="));
 assert.ok(read("skills.js").includes("bookJournalRewardIds.has(reward.id)"));
 assert.ok(read("bullet-journal-collections.js").includes("data-open-book-journal"));
 console.log("Book Journal: 12 milestones, 75 XP/coins, 31 distinct Skill XP, receipt recovery, no repeat awards, no quote rewards, Wrapped and PWA wiring passed.");
