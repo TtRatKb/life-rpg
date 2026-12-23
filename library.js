@@ -305,6 +305,9 @@
     });
 
     byId("libraryBookDetailClose")?.addEventListener("click", closeBookDetail);
+    byId("libraryBookDetail")?.addEventListener("change",event=>{
+      const field=event.target.closest?.("[data-book-cover-upload]");if(field&&field.files?.[0])uploadBookCover(field.files[0],field.dataset.bookCoverUpload);
+    });
     byId("libraryBookDetail")?.addEventListener("close", () => {
       if (byId("libraryBookDetail")?.open) return;
       detailBookId = "";
@@ -963,6 +966,7 @@
       <section class="library-book-page library-book-page-left" aria-label="Book information">
         <div class="library-spread-top"><div class="library-spread-cover book-color-${bookColorIndex(book)}"><span>${bookSpineMark(book)}</span><strong>${esc(book.title)}</strong>${cover ? `<img src="${escAttr(cover)}" alt="" loading="lazy">` : ""}</div>
           <div class="library-spread-title"><h2>${esc(book.title)}</h2><p>${esc(book.author || "Author not added")}</p>${book.fandom ? `<p>${esc(book.fandom)}</p>` : ""}</div></div>
+        <label class="library-cover-upload"><span>${cover?"Replace cover":"Upload my cover"}</span><input type="file" accept="image/jpeg,image/png,image/webp" data-book-cover-upload="${escAttr(book.id)}"></label><p class="muted" id="libraryCoverUploadStatus" role="status"></p>
         <dl class="library-spread-meta">${meta.map(([k,v])=>`<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>
         ${seriesInfo ? `<p class="library-spread-series">${esc(seriesInfo)}</p>` : ""}
         ${progressMarkup(book,bookProgress(book))}
@@ -1211,7 +1215,7 @@
     const timer = setTimeout(abort, timeout);
     try {
       const response = await fetch(url, { signal: controller.signal, headers: { Accept: "application/json" } });
-      if (!response.ok) throw new Error("Catalog request failed (" + response.status + ")");
+      if (!response.ok) {const error=new Error("Catalog request failed ("+response.status+")");error.httpStatus=response.status;throw error;}
       return await response.json();
     } finally {
       clearTimeout(timer);
@@ -1279,12 +1283,24 @@
         url="https://www.googleapis.com/books/v1/volumes?"+params;
       }
       try {
+        const scan=detail?.coverScan;
+        if(scan?.blocked.has(provider)){failed.add(provider);return [];}
+        if(scan){const delay=Math.max(0,1200-(Date.now()-(scan.last[provider]||0)));if(delay)await new Promise(r=>setTimeout(r,delay));if(signal?.aborted)return [];scan.last[provider]=Date.now();}
         const data=await catalogJson(url,signal);
         succeeded.add(provider);
+        if(detail?.coverScan)detail.coverScan.errors[provider]=0;
         const items=provider==="Open Library"?(Array.isArray(data.docs)?data.docs:[]).map(doc=>mapLookupDoc(doc,isbn)):(Array.isArray(data.items)?data.items:[]).map(mapGoogleBook);
         collected.push(...items);
         return items;
-      } catch { failed.add(provider); return []; }
+      } catch(error) {
+        failed.add(provider);
+        if(detail?.coverScan&&!signal?.aborted){
+          const scan=detail.coverScan;scan.errors[provider]=(scan.errors[provider]||0)+1;
+          if([403,429].includes(error.httpStatus)||scan.errors[provider]>=3)scan.blocked.add(provider);
+          scan.reasons[provider]=error.httpStatus?"HTTP "+error.httpStatus:"network / timeout";
+        }
+        return [];
+      }
     }
     const primaryGoogle=isbn?"isbn:"+isbn:detail?.authorOnly?`inauthor:"${quote(author)}"`:detail?.title&&!seriesSearch?`intitle:"${quote(clean)}"${author?` inauthor:"${quote(author)}"`:""}`:[clean,author].filter(Boolean).join(" ");
     await Promise.all([request("Open Library",detail?.authorOnly?"":clean,primaryGoogle, author),request("Google Books",clean,primaryGoogle)]);
@@ -1802,6 +1818,7 @@
 
   function safeCoverUrl(value) {
     const url = String(value || "").trim().replace(/^http:\/\/(books\.google(?:usercontent)?\.com)\//i, "https://$1/");
+    if(/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(url)&&url.length<=36000)return url;
     return /^https:\/\/(?:covers\.openlibrary\.org|cdn\.myanimelist\.net|books\.google\.com|books\.googleusercontent\.com)\//i.test(url) ? url : "";
   }
 
@@ -1836,16 +1853,16 @@
     return {total:books.length,covered:books.length-missing.length,unknown:missing.length-eligible.length,
       untried:eligible.filter(b=>!coverOutcome(b)&&!pending.has(coverKey(b))).length,
       noMatch:eligible.filter(b=>coverOutcome(b)==="no-match").length,
-      unavailable:eligible.filter(b=>coverOutcome(b)==="unavailable").length,
+      unavailable:eligible.filter(b=>coverOutcome(b)==="unavailable").length,partial:eligible.filter(b=>coverOutcome(b)==="partial").length,
       declined:eligible.filter(b=>coverOutcome(b)==="declined").length,pending:eligible.filter(b=>pending.has(coverKey(b))).length};
   }
   function renderRecoveryCounts(){
     const target=byId("libraryCoverCounts");if(!target)return;
     if(recoveryRoot!==app.getState()){syncRecoveryRoot();byId("libraryCoverResults").innerHTML="";byId("libraryCoverApply").hidden=true;}
     const c=coverCounts(model().items,recoveryRows);
-    target.innerHTML=`<div class="library-cover-counts"><strong>${c.covered} / ${c.total} with covers</strong><progress max="${Math.max(c.total,1)}" value="${c.covered}"></progress><span>${c.untried} not searched · ${c.noMatch} no match · ${c.unavailable} provider unavailable · ${c.declined} skipped by you · ${c.unknown} missing title/author or ISBN${c.pending?" · "+c.pending+" ready to review":""}</span>${c.untried===0&&!c.pending&&!recoveryController?'<b>Scan complete. Unmatched books can be retried separately.</b>':""}</div>`;
+    target.innerHTML=`<div class="library-cover-counts"><strong>${c.covered} / ${c.total} with covers</strong><progress max="${Math.max(c.total,1)}" value="${c.covered}"></progress><span>${c.untried} not searched · ${c.noMatch} no match · ${c.unavailable} provider unavailable · ${c.partial} partial search · ${c.declined} skipped by you · ${c.unknown} missing title/author or ISBN${c.pending?" · "+c.pending+" ready to review":""}</span>${c.untried===0&&!c.pending&&!recoveryController?'<b>Scan complete. Unmatched books can be retried separately.</b>':""}</div>`;
     for(const id of ["libraryCoverFind","libraryCoverAll"])byId(id).disabled=!!recoveryController||c.untried===0||!!recoveryRows.length;
-    byId("libraryCoverRetry").disabled=!!recoveryController||!!recoveryRows.length||!(c.noMatch+c.unavailable);
+    byId("libraryCoverRetry").disabled=!!recoveryController||!!recoveryRows.length||!(c.noMatch+c.unavailable+c.partial);
   }
   function renderRecovery(){
     const target=byId("libraryCoverResults");if(!target)return;
@@ -1857,7 +1874,7 @@
   async function findMissingCovers(all=false,retry=false){
     const root=syncRecoveryRoot();if(recoveryController||recoveryRows.length)return;
     if(retry){
-      for(const b of model().items)if(coverEligible(b)&&["no-match","unavailable"].includes(coverOutcome(b)))delete b.coverLookup;
+      for(const b of model().items)if(coverEligible(b)&&["no-match","unavailable","partial"].includes(coverOutcome(b)))delete b.coverLookup;
       persist("book-library-cover-retry",{render:false});
     }
     const candidates=model().items.filter(b=>coverEligible(b)&&!coverOutcome(b));
@@ -1865,20 +1882,20 @@
     if(!batch.length){recoveryStatus("No untried books remaining.");renderRecoveryCounts();return;}
     const controller=new AbortController();recoveryController=controller;
     byId("libraryCoverCancel").hidden=false;renderRecoveryCounts();
-    let done=0,miss=0,unavailable=0;
+    let done=0,miss=0,unavailable=0,partial=0;const scan={blocked:new Set(),last:{},errors:{},reasons:{}};
     recoveryStatus("Searching 0/"+batch.length+" books…");
     try{
-      for(let i=0;i<batch.length&&!controller.signal.aborted;i+=2){
-        await Promise.all(batch.slice(i,i+2).map(async book=>{
-          let candidate=null,review=false,failed=false;
+      for(let i=0;i<batch.length&&!controller.signal.aborted&&scan.blocked.size<2;i++){
+        await Promise.all(batch.slice(i,i+1).map(async book=>{
+          let candidate=null,review=false,failed=false,anySuccess=false;
           try{
-            const detail={title:book.title,author:book.author,bypassCache:retry};
+            const detail={title:book.title,author:book.author,bypassCache:retry,coverScan:scan};
             let result=await searchBookCatalogs(normalizeIsbn(book.isbn)||book.title,controller.signal,detail);
-            failed=!!result.failed?.length;
+            failed=!!result.failed?.length;anySuccess=true;
             candidate=exactCoverMatch(book,result.items);
             if(!candidate&&normalizeIsbn(book.isbn)&&book.title&&book.author){
               result=await searchBookCatalogs(book.title,controller.signal,detail);
-              failed=failed||!!result.failed?.length;
+              failed=failed||!!result.failed?.length;anySuccess=true;
             }
             if(!candidate){candidate=coverReviewMatch(book,result.items);review=!!candidate;}
           }catch{failed=true;}
@@ -1886,15 +1903,15 @@
           const live=findBook(book.id);
           if(!live||!coverEligible(live)||coverKey(live)!==coverKey(book))return;
           if(candidate)recoveryRows.push({id:book.id,key:coverKey(book),title:book.title,author:book.author,url:safeCoverUrl(candidate.coverUrl),review});
-          else{live.coverLookup={key:coverKey(book),status:failed?"unavailable":"no-match"};if(failed)unavailable++;else miss++;}
+          else{const status=failed?(anySuccess?"partial":"unavailable"):"no-match";live.coverLookup={key:coverKey(book),status};if(status==="unavailable")unavailable++;else if(status==="partial")partial++;else miss++;}
           done++;recoveryStatus("Searching "+done+"/"+batch.length+" books…");
         }));
-        if(root===app.getState()){renderRecoveryCounts();if((i+2)%12===0)persist("book-library-cover-scan",{render:false});}
+        if(root===app.getState()){renderRecoveryCounts();if((i+1)%12===0)persist("book-library-cover-scan",{render:false});}
       }
       if(root!==app.getState()){syncRecoveryRoot();recoveryStatus("Library changed. Start another search.");}
       else{
         const saved=persist("book-library-cover-scan",{render:false});
-        recoveryStatus(`${recoveryRows.length} matching covers found · ${miss} without a clear match · ${unavailable} provider unavailable. ${controller.signal.aborted?"Search stopped. ":""}${recoveryRows.length?"Review and save selected covers.":""}${saved===false?" Progress could not be saved locally.":""}`);
+        recoveryStatus(`${recoveryRows.length} matching covers found · ${miss} without a clear match · ${unavailable} provider unavailable · ${partial} partial search. ${Object.entries(scan.reasons).map(([name,reason])=>name+": "+reason).join(" · ")}. ${scan.blocked.size===2?"Both catalogs paused; remaining books were not searched. Retry later. ":""}${controller.signal.aborted?"Search stopped. ":""}${recoveryRows.length?"Review and save selected covers.":""}${saved===false?" Progress could not be saved locally.":""}`);
       }
     }finally{
       if(recoveryController===controller)recoveryController=null;
@@ -1912,6 +1929,28 @@
     recoveryRows=[];renderRecovery();
     const saved=persist("book-library-cover-recovery");
     recoveryStatus(saved===false?"Covers applied in memory; save failed. Resolve the save issue before reloading.":count+" covers saved. "+(coverCounts(model().items).untried?"Continue with unsearched books.":"Scan complete."));
+  }
+
+  async function uploadBookCover(file,id){
+    const original=app.getState(),book=findBook(id);if(!book)return;
+    const message=text=>{const el=byId("libraryCoverUploadStatus");if(el&&detailBookId===id)el.textContent=text;};
+    if(!/^image\/(jpeg|png|webp)$/.test(file.type)||file.size>12*1024*1024){message("Choose a JPEG, PNG or WebP under 12 MB.");return;}
+    try{
+      const bitmap=await createImageBitmap(file);
+      let url="";
+      try{
+        const canvas=document.createElement("canvas"),ratio=Math.min(1,240/bitmap.width,360/bitmap.height);
+        canvas.width=Math.max(1,Math.round(bitmap.width*ratio));canvas.height=Math.max(1,Math.round(bitmap.height*ratio));
+        const context=canvas.getContext("2d");context.fillStyle="#fff";context.fillRect(0,0,canvas.width,canvas.height);context.drawImage(bitmap,0,0,canvas.width,canvas.height);
+        for(const quality of [.8,.65,.5,.35,.2]){url=canvas.toDataURL("image/jpeg",quality);if(url.length<=36000)break;}
+      }finally{bitmap.close();}
+      if(!safeCoverUrl(url)){message("This image is too large after compression. Try a smaller cover.");return;}
+      if(original!==app.getState()||book!==findBook(id)||detailBookId!==id){message("The book changed. Choose the file again.");return;}
+      const total=model().items.filter(b=>b.id!==id&&String(b.coverUrl||"").startsWith("data:image/")).reduce((n,b)=>n+b.coverUrl.length,0);
+      if(total+url.length>800000){message("Custom cover storage limit reached. Use catalog covers or replace an existing upload.");return;}
+      book.coverUrl=url;delete book.coverLookup;
+      const saved=persist("book-library-cover-upload");message(saved===false?"Cover applied, but save failed. Resolve the save issue before reloading.":"Cover saved.");
+    }catch{message("Could not read this image. Try another file.");}
   }
 
   function openBookDialog(id = "") {

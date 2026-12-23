@@ -1895,7 +1895,7 @@
       app.renderAll?.();
       const reward = day.checkInReward;
       app.showToast?.(`Daily check-in · +${formatEnergy(reward?.storyEnergy || 0)} Story Energy · +${Number(reward?.xp || 0)} XP · +${Number(reward?.coins || 0)} 🪙 · ${Number(reward?.streak || 1)} day streak`);
-      setTimeout(() => window.LifeRPGJournal?.promptAfterCheckIn?.(companion.id, key), 520);
+      // Reflection remains an intentional Journal action, never an automatic redirect.
     }
     requestAnimationFrame(() => els.panel?.scrollIntoView({ behavior: "smooth", block: "start" }));
   }

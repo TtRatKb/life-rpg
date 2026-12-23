@@ -59,6 +59,8 @@ class BookJournalBrowserTests(unittest.TestCase):
         self.page.locator('[data-library-detail="m"]').click()
         self.page.locator('#libraryBookDetail [data-open-book-journal="m"]:not([data-journal-tab])').click()
         self.page.wait_for_selector("#bookJournalDialog[open]")
+        self.assertTrue(self.page.locator("#bjMemoryReview").is_visible())
+        self.page.locator("[data-bj-nav] [data-bj-tab=ratings]").click()
 
     def tearDown(self):
         self.assertEqual([], self.errors)
@@ -135,6 +137,7 @@ class BookJournalBrowserTests(unittest.TestCase):
         self.assertIn("Volumes logged",p.locator("[data-bj-content]").inner_text())
         p.locator("[data-bj-mode=shelf]").click()
         p.locator("[data-bj-open=audio]").click()
+        p.locator("[data-bj-nav] [data-bj-tab=ratings]").click()
         self.assertEqual(1,p.locator("[data-bj-rating=narration]").count())
         p.locator("[data-bj-close]").click()
         # A tracker removal neither erases nor rewards the journal archive.
@@ -181,6 +184,19 @@ class BookJournalBrowserTests(unittest.TestCase):
         self.assertTrue(p.locator("#libraryCoverFind").is_disabled())
         p.evaluate("LifeRPGBookJournal.open('audio','tags')")
         self.assertEqual("true",p.locator(chip).get_attribute("aria-pressed"))
+
+    def test_manual_cover_upload(self):
+        import base64
+        p=self.page
+        p.locator("[data-bj-close]").click()
+        p.locator('[data-library-detail="m"]').click()
+        png=base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGOY1ZYCAANCAYWaJQcYAAAAAElFTkSuQmCC")
+        p.locator("[data-book-cover-upload]").set_input_files({"name":"synthetic.png","mimeType":"image/png","buffer":png})
+        p.wait_for_function("LifeRPGApp.getState().bookLibrary.items[0].coverUrl.startsWith('data:image/jpeg;base64,')")
+        p.locator("#libraryBookDetailClose").click()
+        p.reload(wait_until="domcontentloaded")
+        p.wait_for_function("window.LifeRPGLibrary")
+        self.assertTrue(p.evaluate("LifeRPGApp.getState().bookLibrary.items[0].coverUrl.startsWith('data:image/jpeg;base64,')"))
 
     def test_chatgpt_import_preview_and_library_tag_search(self):
         p=self.page

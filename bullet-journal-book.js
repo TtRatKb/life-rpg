@@ -4,7 +4,7 @@
   const app = window.LifeRPGApp;
   const journal = window.LifeRPGJournal;
   if (!app?.getState || !app?.saveState || !journal?.getEntry || window.LifeRPGBulletJournalBook) return;
-  const VERSION = "0.31.4-journal-ink2";
+  const VERSION = "0.31.4-journal-paper2";
   const htmlEscape = value => String(value ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
   const get = id => document.getElementById(id);
   const dateKey = d => [d.getFullYear(), String(d.getMonth()+1).padStart(2,"0"), String(d.getDate()).padStart(2,"0")].join("-");
@@ -19,6 +19,7 @@
   const entryFor = key => app.getState().journal?.entries?.[key] || {};
   const noteFor = key => typeof entryFor(key).bookNote==="string" ? entryFor(key).bookNote : "";
   let bookView=null,activeDay="",activeWeek="",activeMonth="",chapter="daily",savedNote="",dirty=false,saveTimer=null;
+  let illustrated=false;
   const pendingPrompts=new Map();
   const pendingExtras=new Map();
   const EXTRA_FIELDS=["focusText","intentionText","happyMomentsText"];
@@ -87,7 +88,7 @@
     bookView.innerHTML =
       '<div class="bj-book-shell">'+
         '<div class="bj-book-entry"><button type="button" data-bj-action="close" class="bj-book-back">← Journal overview</button>'+
-        '<span aria-hidden="true">✦ MY LITTLE NOTEBOOK ✦</span></div>'+
+        '<button type="button" class="bj-book-back" data-bj-action="layout">Illustrated layout</button></div>'+
         '<div class="bj-book-spread" id="bjBookDailySpread">'+
           '<section class="bj-book-page bj-book-writing bj-daily-left">'+
             '<div class="bj-book-page-inner">'+
@@ -204,6 +205,12 @@
         '</div>'+
         '<footer class="bj-book-footer">Start with a simple book. Make it yours as you go. ♡</footer>'+
       '</div>';
+    // Arrange the real writable fields on paper, not on a fixed background.
+    const daily=bookView.querySelector("#bjBookDailySpread"),left=daily.querySelector(".bj-daily-left .bj-book-page-inner"),right=daily.querySelector(".bj-daily-right .bj-book-page-inner");
+    left.append(daily.querySelector(".bj-daily-note"));
+    right.prepend(daily.querySelector(".bj-daily-opening"));
+    right.insertBefore(daily.querySelector("#bjBookPrompts"),daily.querySelector(".bj-extra-grid"));
+    daily.classList.add("bj-responsive-notebook");
     bookView.addEventListener("click",e=>{
       const chapterButton=e.target.closest?.("[data-bj-chapter]");
       if(chapterButton){showChapter(chapterButton.dataset.bjChapter);return;}
@@ -215,6 +222,13 @@
       if(!button)return;
       const action=button.dataset.bjAction;
       if(action==="close")close();
+      else if(action==="layout"){
+        if(chapter!=="daily"&&!showChapter("daily"))return;
+        if(!save())return;
+        if(illustrated){window.LifeRPGJournalArtSpread?.destroy?.();illustrated=false;renderDay();}
+        else if(window.LifeRPGJournalArtSpread?.init){illustrated=true;window.LifeRPGJournalArtSpread.init(bookView);renderDay();}
+        button.textContent=illustrated?"Paper notebook":"Illustrated layout";
+      }
       else if(action==="week-prev")changeWeek(weekDate(activeWeek,-7));
       else if(action==="week-next")changeWeek(weekDate(activeWeek,7));
       else if(action==="week-today")changeWeek(monday(today()));
@@ -260,7 +274,7 @@
       clearTimeout(saveTimer);saveTimer=setTimeout(()=>save(),800);
     });
     main.appendChild(bookView);
-    window.LifeRPGJournalArtSpread?.init?.(bookView);
+    // The historical illustrated layout remains opt-in.
     return bookView;
   }
   function extraValues(day) {
@@ -408,7 +422,7 @@
     view.querySelector("#bjBookDate").max=today();
     view.querySelector('[data-bj-action="next"]').disabled=activeDay===today();
     const day=dayDate(activeDay);
-    view.querySelector("#bjBookDayTitle").textContent="daily journal";
+    view.querySelector("#bjBookDayTitle").textContent=day.toLocaleDateString(undefined,{weekday:"long",month:"long",day:"numeric"});
     view.querySelector("#bjBookDayTitle").setAttribute("aria-label","Daily journal · "+day.toLocaleDateString(undefined,{dateStyle:"full"}));
     const mood=entryFor(activeDay).mood;
     view.querySelector("#bjBookMoodText").textContent=mood ? "Today feels: "+mood+" ♡" : "However today feels, it belongs here. ♡";
@@ -417,7 +431,7 @@
     noteStatus(savedNote?"Saved":"Your words stay yours");
     renderPrompts(activeDay);
     renderExtras(activeDay);
-    window.LifeRPGJournalArtSpread?.render?.(activeDay,view);
+    if(illustrated)window.LifeRPGJournalArtSpread?.render?.(activeDay,view);
     view.querySelector("#bjBookRecorded").innerHTML=dayContents(activeDay);
     window.LifeRPGBulletJournalDailyTracker?.render?.(activeDay);
     window.LifeRPGJournalAtelier?.render?.(activeDay);
@@ -530,7 +544,7 @@
   }
   function openReflection(target=today(),field=null){
     if(!open(target))return false;
-    if(window.LifeRPGJournalArtSpread?.focusField?.(field))return true;
+    if(illustrated&&window.LifeRPGJournalArtSpread?.focusField?.(field))return true;
     const area=field?get("bjBookPrompt-"+field):get("bjBookPrompt-gratitude");
     requestAnimationFrame(()=>{area?.scrollIntoView?.({behavior:"smooth",block:"center"});area?.focus?.({preventScroll:true});});
     return true;

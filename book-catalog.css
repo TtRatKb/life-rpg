@@ -177,3 +177,4 @@
 #libraryBoard.collection-list-mode-v291 .library-book-actions-v16{margin-top:.4rem}
 .library-mark-legend{display:flex;flex-wrap:wrap;align-items:center;gap:4px 7px;font-size:.78rem;margin:10px 0}
 .library-mark-legend .library-book-sticker{width:19px;height:19px;font-size:11px;box-shadow:none}
+.library-cover-upload{display:grid;gap:4px;padding:8px 0;color:#685040;font-size:.85rem;font-weight:600}.library-cover-upload input{max-width:100%;font-size:.77rem}
