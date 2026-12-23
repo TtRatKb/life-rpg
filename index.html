@@ -2213,6 +2213,7 @@
         <button class="secondary-button" id="bookCatalogTab" type="button" aria-pressed="true">Search &amp; select</button>
         <button class="secondary-button" id="bookPasteTab" type="button" aria-pressed="false">Paste a list</button>
       </div>
+      <button class="secondary-button" id="bookBulkCopyPrompt" type="button">Copy ChatGPT book import prompt</button>
       <section id="bookCatalogPane" class="book-catalog-pane">
         <div class="book-catalog-search-grid"><label>Title, ISBN or series<input id="bookCatalogQuery" type="search" autocomplete="off" placeholder="e.g. Throne of Glass"></label>
         <label>Author (optional)<input id="bookCatalogAuthor" type="search" autocomplete="off" placeholder="e.g. Sarah J. Maas"></label></div>
@@ -2232,7 +2233,8 @@
         <small class="muted">Search: Open Library &amp; Google Books; linked series: Wikidata and Google Books (when available). Catalogs can omit books or editions. Review confirmed and candidate volumes separately.</small>
       </section>
       <section id="bookPastePane" class="hidden">
-      <p class="muted">Paste one book per line. Full format: <b>Title | Author | Pages | Series | Volume | ISBN | Ownership (owned/unowned) | Format (kindle)</b>. Tabs, Markdown tables and the old Title — Author format also work. Unknown fields can stay empty.</p>
+      <p class="muted">Paste one book per line. Full format: <b>Title | Author | Pages | Series | Volume | ISBN | Ownership (owned/unowned) | Format (kindle) | Tags | Character types | Relationship dynamics | World &amp; setting | Reading experience</b>. Tabs, Markdown tables and the old Title — Author format also work. Unknown fields can stay empty.</p>
+      <details id="bookBulkPromptDetails"><summary>ChatGPT import prompt</summary><label>Copy this prompt<textarea id="bookBulkPromptText" readonly rows="6"></textarea></label></details>
       <label>Import TSV / text file<input id="bookBulkFile" type="file" accept=".tsv,.txt,text/tab-separated-values,text/plain"/></label>
       <label>Books<textarea id="bookBulkText" rows="10" placeholder="A Court of Thorns and Roses | Sarah J. Maas | 416 | A Court of Thorns and Roses | 1
 Project Hail Mary | Andy Weir | 496
@@ -3592,8 +3594,8 @@ League of Legends — PC" required></textarea></label>
   <script src="habits.js?v=0.31.4-realhabits1"></script>
   <script src="adventures.js?v=0.31.4ag"></script>
   <script src="adventure-workspace.js?v=0.31.4c"></script>
-  <script src="library.js?v=0.31.4-booknotes1"></script>
-  <script src="book-journal.js?v=4"></script>
+  <script src="library.js?v=0.31.4-readingadventure1"></script>
+  <script src="book-journal.js?v=5"></script>
   <script src="games.js?v=0.31.4dz43"></script>
   <script src="series-library.js?v=0.31.4-series10"></script>
   <script src="time.js?v=0.31.4-task-time2"></script>
@@ -3668,7 +3670,7 @@ League of Legends — PC" required></textarea></label>
   <script type="module" src="cloud-save.js?v=0.31.4-book-journal1"></script>
   <script src="health-import-core.js?v=0.31.4-healthbatch1"></script>
   <script type="module" src="health-bridge-dz44.js?v=0.31.4-health-echo1"></script>
-  <script src="pwa.js?v=0.31.4-bookcharacters1"></script>
+  <script src="pwa.js?v=0.31.4-readingadventure1"></script>
   <script src="life-hub-v314dk.js?v=0.31.4-renewal-chapter1"></script>
   <script src="creative-hub-v314dl.js?v=0.31.4dz50c"></script>
   <script src="knowledge-workshop.js?v=0.31.4do"></script>

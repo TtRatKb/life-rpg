@@ -198,6 +198,51 @@ class BookJournalBrowserTests(unittest.TestCase):
         p.locator("[data-bj-open-characters=m]").click()
         self.assertEqual("5",p.locator('[data-bj-character="0:rating"]').input_value())
 
+    def test_bulk_prompt_and_journal_tags(self):
+        p=self.page
+        p.locator("[data-bj-close]").click()
+        p.locator("#bulkAddBooksButton").click()
+        p.locator("#bookBulkCopyPrompt").click()
+        self.assertIn("Character types | Relationship dynamics",p.locator("#bookBulkPromptText").input_value())
+        p.locator("#bookBulkText").fill("New Example | Example Writer | 250 | Example Series | 1 | | unowned | kindle | Romance | Golden Retriever | He Falls First | Magic | Cozy")
+        p.locator("#bookBulkSubmit").click()
+        p.wait_for_function("LifeRPGLibrary.getItems().some(b=>b.title==='New Example')")
+        data=p.evaluate("""() => {
+          const s=LifeRPGApp.getState(), b=s.bookLibrary.items.find(b=>b.title==='New Example');
+          return {book:b, journal:s.bookJournalV1.entries.find(r=>r.bookId===b.id)};
+        }""")
+        self.assertEqual(250,data["book"]["totalPages"])
+        self.assertEqual(["Golden Retriever"],data["journal"]["tagGroups"]["character"])
+        self.assertEqual(["Romance"],data["journal"]["tags"])
+        self.assertEqual(0,self.count())
+        p.locator("#libraryStatusFilter").select_option("want")
+        p.locator("#librarySearch").fill("Golden Retriever")
+        self.assertEqual(1,p.locator('[data-library-detail]').count())
+
+    def test_reading_adventure_custom_and_persistence(self):
+        p=self.page
+        p.locator("[data-bj-mode=shelf]").click()
+        p.locator("[data-bj-mode=adventure]").click()
+        self.assertIn("0 / 12 discoveries",p.locator("[data-bj-content]").inner_text())
+        p.locator("[data-bj-adventure-memory=reread]").fill("A happy reread")
+        p.locator("[data-bj-adventure-complete=reread]").click()
+        self.assertIn("1 / 12 discoveries",p.locator("[data-bj-content]").inner_text())
+        p.locator("[data-bj-adventure-hide=dragons]").click()
+        self.assertIn("1 / 11 discoveries",p.locator("[data-bj-content]").inner_text())
+        p.locator("summary").filter(has_text="Personalize your adventure").click()
+        p.locator("[data-bj-adventure-custom]").fill("Explore a new magical world")
+        p.locator("[data-bj-adventure-add]").click()
+        self.assertIn("1 / 12 discoveries",p.locator("[data-bj-content]").inner_text())
+        self.assertEqual(0,self.count())
+        p.reload(wait_until="domcontentloaded")
+        p.wait_for_function("window.LifeRPGBookJournal")
+        p.evaluate("LifeRPGBookJournal.open()")
+        p.locator("[data-bj-mode=adventure]").click()
+        self.assertIn("A happy reread",p.locator("[data-bj-content]").inner_text())
+        self.assertIn("Explore a new magical world",p.locator("[data-bj-content]").inner_text())
+        p.locator("[data-bj-adventure-undo=reread]").click()
+        self.assertIn("0 / 12 discoveries",p.locator("[data-bj-content]").inner_text())
+
     def test_failed_save_retry_and_state_replacement_no_double(self):
         p=self.page
         p.locator("[data-bj-rating=overall]").select_option("3")
