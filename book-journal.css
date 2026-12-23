@@ -515,3 +515,11 @@
 .bj-mood-piece[data-kind=sticker]{container-type:inline-size}
 .bj-mood-piece[data-kind=sticker] span{font-size:90cqw;line-height:1;display:block}
 .bj-mood-piece[data-sticker=tape] span{display:none}
+
+.bj-tag-roles{display:flex;flex-wrap:wrap;gap:5px;margin:0 0 8px}
+.bj-tag-roles button{font-size:12px;padding:4px 9px;min-height:31px}
+.bj-tag-roles button[aria-pressed=true]{background:#e8cfd2;color:#684951;border-color:#c8a9b0}
+.bj-date-correction{border:1px solid var(--line);border-radius:8px;padding:12px;margin:0 0 12px}
+.bj-date-correction>div{display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:end;margin-bottom:8px}
+.bj-date-correction p{margin:4px 0 0}
+@media(max-width:630px){.bj-date-correction>div{grid-template-columns:1fr}.bj-date-correction>div button{justify-self:start}}
