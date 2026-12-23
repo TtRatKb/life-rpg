@@ -283,18 +283,94 @@
     const row=dialog.querySelector(`[data-bj-score-row="${kind}:${k}"]`);if(!row)return;
     [...row.querySelectorAll("button")].forEach(b=>{const n=Number(b.dataset.bjScore.split(":")[2]);b.classList.toggle("filled",kind==="rating"&&v!==null&&v>=n);b.setAttribute("aria-pressed",String(v===n));});
   }
-  let readingSpread=0;
+  let readingSpread=0, readingPages=[], readingRegisters=[];
+  const readingLink=(key,label)=>'<button type="button" class="bj-reading-link" data-bj-tab="'+key+'">'+esc(label)+' ↗</button>';
+  function readingStars(n){
+    return n===null?"Not rated":'<span class="bj-reading-starline" aria-label="'+n+' out of 5"><span aria-hidden="true">☆☆☆☆☆</span><span aria-hidden="true" style="width:'+n*20+'%">★★★★★</span></span> <small>'+n+'/5</small>';
+  }
   function memoryPage(){
-    const book=currentBook(),rating=val(draft.ratings.overall);
-    const link=(key,label)=>`<button type="button" class="bj-reading-link" data-bj-tab="${key}">${label} ↗</button>`;
-    const pages=[
-      `<h2>Book Review</h2><div class="bj-reading-portrait">${cover(book)}<div><h3>${esc(book.title)}</h3><p>${esc(book.author||"")}</p><p>${esc(book.status||"")}</p></div></div><h3>My rating</h3><p class="bj-reading-stars">${rating===null?"Not rated":esc(String(rating))+" / 5 ★"}</p>${link("ratings","Edit ratings")}<h3>My tags</h3><p>${esc(allTags(draft).join(" · ")||"No tags yet")}</p>${link("tags","Choose tags")}`,
-      `<h2>My Reading Journal</h2><h3>My thoughts</h3><p style="white-space:pre-wrap">${esc(draft.prompts.review||"No reflection yet.")}</p>${link("thoughts","Edit reflection")}<h3>Between the pages</h3><div class="bj-reading-index">${[["thoughts","Reflections"],["import","Import reflection"],["notes","Reading diary"],["quotes","Highlights"],["history","Reading history"],["characters","Character notes"],["scrapbook","Scrapbook"],["rewards","Rewards"]].map(([k,l])=>link(k,l)).join("")}</div>`,
-      `<h2>My Ratings</h2>${Object.entries(TITLES).filter(([k])=>val(draft.ratings[k])!==null).map(([k,l])=>`<p class="bj-reading-rating"><span>${esc(l)}</span><strong>${esc(String(draft.ratings[k]))} / 5</strong></p>`).join("")}${link("ratings","All ratings & reading vibes")}`,
-      `<h2>Character Notes</h2>${arr(draft.characters).map(c=>`<p>${esc(c.name||"")}</p>`).join("")||"<p>No character notes yet.</p>"}${link("characters","Open character notes")}<h3>Highlights</h3><p>${arr(draft.quotes).length} saved</p>${link("quotes","Open highlights")}`
-    ];
-    readingSpread=Math.max(0,Math.min(1,readingSpread));
-    return `<div class="bj-reading-shell"><div class="bj-reading-book">${pages.slice(readingSpread*2,readingSpread*2+2).map((p,i)=>`<section class="bj-reading-page"><div class="bj-reading-paper-content">${p}</div><span class="bj-reading-number">${readingSpread*2+i+1}</span></section>`).join("")}<nav class="bj-reading-register" aria-label="Book registers"><button type="button" data-bj-spread="0">Review</button><button type="button" data-bj-spread="1">Details</button></nav></div><div class="bj-reading-turn"><button type="button" data-bj-spread="0" ${readingSpread===0?"disabled":""}>‹ Previous</button><span>${readingSpread*2+1}–${readingSpread*2+2} / 4</span><button type="button" data-bj-spread="1" ${readingSpread===1?"disabled":""}>Next ›</button></div></div>`;
+    return '<div class="bj-reading-shell"><div class="bj-reading-book"><section class="bj-reading-page"><div class="bj-reading-paper-content"></div></section><section class="bj-reading-page"><div class="bj-reading-paper-content"></div></section></div><div class="bj-reading-turn"></div></div>';
+  }
+  // Measure the actual page at its rendered size. Only presentation is split;
+  // the journal draft, including every newline and character, stays untouched.
+  function layoutReadingBook(){
+    const book=currentBook(),main=content(),probe=main.querySelector(".bj-reading-paper-content");
+    if(!probe||!book)return;
+    const pages=[],registers=[],link=readingLink,stars=readingStars;
+    const header=(title,key,label)=>'<div class="bj-reading-page-heading"><h2>'+esc(title)+'</h2>'+link(key,label)+'</div>';
+    const dates=[["Started",book.startedAt],["Finished",book.finishedAt]].filter(([,d])=>readingDate(d)).map(([l,d])=>'<p><small>'+l+'</small> '+esc(readingDate(d).toLocaleDateString())+'</p>').join("");
+    const add=(html)=>pages.push(html);
+    const register=(label)=>registers.push({label,page:pages.length});
+    const body=(value,cls="")=>'<p class="bj-reading-text '+cls+'">'+esc(value)+'</p>';
+    const fits=html=>{
+      probe.innerHTML=html;
+      return probe.clientHeight>0 && probe.scrollHeight<=probe.clientHeight+1;
+    };
+    // Pack short entries together and continue long ones at a word boundary.
+    // The fallback is only for a zero-sized layout or an oversized atomic heading;
+    // scroll remains available in that exceptional case, never clipping content.
+    function prose(title,key,label,entries,empty){
+      const base=header(title,key,label), continuation=header(title+" · continued",key,label);
+      let head=base, html=head;
+      const flush=()=>{add(html);head=continuation;html=head;};
+      for(const row of entries){
+        let remaining=String(row.text??"");
+        if(!remaining.trim())continue;
+        let sub=row.title?'<h3>'+esc(row.title)+'</h3>':"";
+        while(remaining.length){
+          const full=html+sub+body(remaining,row.cls);
+          if(fits(full)){html=full;break;}
+          if(html!==head){flush();continue;}
+          const chars=Array.from(remaining);
+          let lo=1,hi=chars.length,best=0;
+          while(lo<=hi){
+            const mid=Math.floor((lo+hi)/2);
+            if(fits(html+sub+body(chars.slice(0,mid).join(""),row.cls))){best=mid;lo=mid+1;}
+            else hi=mid-1;
+          }
+          if(!best)best=Math.min(chars.length,700);
+          if(best<chars.length){
+            let boundary=best;
+            while(boundary>Math.max(1,best-80)&&!/\s/u.test(chars[boundary-1]))boundary--;
+            if(boundary>Math.max(1,best-80))best=boundary;
+          }
+          html+=sub+body(chars.slice(0,best).join(""),row.cls);
+          remaining=chars.slice(best).join("");
+          if(remaining.length){flush();sub=row.title?'<h3>'+esc(row.title)+' · continued</h3>':"";}
+          else break;
+        }
+      }
+      if(html!==head||head===base)add(html===head?html+'<p class="bj-reading-empty">'+esc(empty)+'</p>':html);
+    }
+    register("Review");
+    const tags=allTags(draft),overall=val(draft.ratings.overall);
+    add('<h2>Book Review</h2><div class="bj-reading-portrait">'+cover(book)+'<div><h3>'+esc(book.title)+'</h3><p>'+esc(book.author||"")+'</p><p>'+esc(book.series||"")+'</p><p>'+esc(book.status||"")+'</p>'+dates+'</div></div><div class="bj-reading-overall"><h3>Overall enjoyment</h3><div>'+stars(overall)+'</div>'+link("ratings","Edit ratings")+'</div><h3>Tags &amp; tropes</h3><div class="bj-reading-tags">'+tags.slice(0,8).map(t=>'<span>'+esc(t)+'</span>').join("")+(tags.length>8?'<span>+'+(tags.length-8)+' more</span>':"")+'</div>'+link("tags","Choose tags")+'<div class="bj-reading-quick">'+link("import","Import voice notes")+'</div>');
+    prose("My Reading Journal","thoughts","Edit reflection",PROMPTS.filter(([k])=>String(draft.prompts[k]||"").trim()).map(([k,l])=>({title:k==="review"?"My thoughts":l,text:draft.prompts[k]})),"Your first reflection is waiting for you.");
+    register("Ratings");
+    add(header("My Ratings","ratings","Edit ratings")+'<div class="bj-reading-section">'+ratingKeys(book).map(k=>'<div class="bj-reading-rating"><span>'+esc(TITLES[k])+'</span><span>'+stars(val(draft.ratings[k]))+'</span></div>').join("")+'</div>');
+    add(header("Reading vibes","ratings","Edit vibes")+'<div class="bj-reading-section">'+Object.entries(FEELS).map(([k,l])=>{const n=feel(draft.feels[k]);return '<div class="bj-reading-rating"><span>'+esc(l)+'</span><span class="bj-reading-vibes">'+(n===null?"—":'●'.repeat(n)+'○'.repeat(5-n)+' <small>'+n+'/5</small>')+'</span></div>';}).join("")+'</div>');
+    if(tags.length)prose("Tags & tropes","tags","Choose tags",Object.keys({general:1,...TAG_GROUPS}).map(k=>({title:k==="general"?"Genres & tropes":TAG_GROUPS[k],text:groupTags(draft,k).join(" · ")})),"No tags yet.");
+    register("Characters");
+    if(!draft.characters.length)prose("Character Notes","characters","Add character",[],"No character notes yet.");
+    for(const c of draft.characters){
+      const meta=[c.favorite?"Favourite":null,val(c.rating)!==null?"★ "+val(c.rating)+" / 5":null,...arr(c.tags)].filter(Boolean).join(" · ");
+      prose(c.name||"Character Notes","characters","Edit character",[{text:meta},...Object.entries(CHARACTER_FIELDS).map(([k,l])=>({title:l,text:c[k]}))],"No character notes yet.");
+    }
+    register("Highlights");
+    prose("Highlights","quotes","Edit highlights",arr(draft.quotes).flatMap(q=>[{title:[q.favorite?"★ Favourite":null,q.position,q.date].filter(Boolean).join(" · "),text:q.text,cls:"bj-reading-quote"},{title:"My margin notes",text:q.comment}]),"No highlights yet.");
+    register("Diary");
+    prose("Reading diary","notes","Edit diary",arr(draft.notes).map(n=>({title:[n.date,n.position].filter(Boolean).join(" · "),text:n.text})),"No diary entries yet.");
+    readingPages=pages;readingRegisters=registers;
+    drawReadingSpread();
+  }
+  function drawReadingSpread(){
+    const book=content()?.querySelector(".bj-reading-book"),turn=content()?.querySelector(".bj-reading-turn");
+    if(!book||!turn)return;
+    const max=Math.max(0,Math.ceil(readingPages.length/2)-1);
+    readingSpread=Math.max(0,Math.min(max,Number.isFinite(readingSpread)?Math.trunc(readingSpread):0));
+    const first=readingSpread*2, pageHTML=i=>'<section class="bj-reading-page"><div class="bj-reading-paper-content">'+(readingPages[i]||"")+'</div><span class="bj-reading-number">'+(readingPages[i]?i+1:"")+'</span></section>';
+    book.innerHTML=pageHTML(first)+pageHTML(first+1)+'<nav class="bj-reading-register" aria-label="Book registers">'+readingRegisters.map((r,i)=>'<button type="button" data-bj-spread="'+Math.floor(r.page/2)+'" aria-pressed="'+(first+1>=r.page&&(readingRegisters[i+1]?.page??Infinity)>first+1)+'">'+esc(r.label)+'</button>').join("")+'</nav>';
+    turn.innerHTML='<button type="button" data-bj-spread="'+(readingSpread-1)+'" '+(readingSpread===0?"disabled":"")+'>‹ Previous</button><span>'+(first+1)+'–'+Math.min(first+2,readingPages.length)+' / '+readingPages.length+'</span><button type="button" data-bj-spread="'+(readingSpread+1)+'" '+(readingSpread===max?"disabled":"")+'>Next ›</button>';
   }
   function ratings() {
     const book=currentBook();
@@ -889,6 +965,7 @@
       main.innerHTML=tab==="memory"?memoryPage():`<header class="bj-book-header" data-theme="${draft.theme}">${cover(book)}<div><span class="bj-kicker">${esc(book.kind||"book")} · ${esc(book.status||"archived")}</span><h2>${esc(book.title)}</h2><p>${esc(book.author||"")}</p>${book.startedAt||book.finishedAt?`<small>${[book.startedAt,book.finishedAt].filter(Boolean).map(d=>new Date(d).toLocaleDateString()).join(" – ")}</small>`:""}</div></header><div class="bj-page">${({ratings,tags:tagPage,thoughts,import:importPage,notes:()=>entries("notes"),quotes:()=>entries("quotes"),history:readingHistoryPage,characters:characterEditor,scrapbook,rewards:rewardPage})[tab]()}</div>`;
     }else main.innerHTML=mode==="collection"?quoteCollection():mode==="wrapped"?wrapped():mode==="awards"?awardsPage():mode==="characters"?characterCollection():mode==="adventure"?adventurePage():mode==="series"?seriesPage():shelf();
     dialog.querySelector("[data-bj-footer]").hidden=mode!=="detail";
+    if(mode==="detail"&&tab==="memory")layoutReadingBook();
     updateFeedback();
     main.scrollTop=resetScroll?0:prevScroll;
   }
@@ -965,7 +1042,7 @@
   function click(e) {
     const b=e.target.closest("button");if(!b)return;
     const d=b.dataset;
-    if(d.bjSpread!==undefined&&mode==="detail"&&tab==="memory"){readingSpread=Number(d.bjSpread);render();return;}
+    if(d.bjSpread!==undefined&&mode==="detail"&&tab==="memory"){readingSpread=Number(d.bjSpread);drawReadingSpread();return;}
     if(d.bjClose!==undefined)return close();
     if(d.bjOpen!==undefined)return open(d.bjOpen,"memory");
     if(d.bjOpenQuotes!==undefined){if(open(d.bjOpenQuotes)){tab="quotes";render();}return;}
@@ -1080,6 +1157,11 @@
     });
     dialog.addEventListener("cancel",e=>{e.preventDefault();close();});
     dialog.addEventListener("pointerdown",pointerDown);dialog.addEventListener("pointermove",pointerMove);dialog.addEventListener("pointerup",pointerEnd);dialog.addEventListener("pointercancel",pointerEnd);dialog.addEventListener("keydown",e=>{if(e.key==="Enter"&&e.target.dataset.bjTagSearch!==undefined){e.preventDefault();createTag(e.target.dataset.bjTagSearch);return;}keyboard(e);});
+    let readingFrame=0;
+    const relayout=()=>{if(!dialog.open||mode!=="detail"||tab!=="memory")return;cancelAnimationFrame(readingFrame);readingFrame=requestAnimationFrame(layoutReadingBook);};
+    window.addEventListener("resize",relayout);
+    document.fonts?.ready.then(relayout);
+    document.fonts?.addEventListener?.("loadingdone",relayout);
     window.addEventListener("beforeunload",e=>{if(dialog.open&&(dirty||retry||seriesDirty)){e.preventDefault();e.returnValue="";}});
   }
   document.addEventListener("click",e=>{const b=e.target.closest?.("[data-open-book-journal]");if(b){e.preventDefault();if(open(b.dataset.openBookJournal||null,b.dataset.journalTab||"memory")&&b.dataset.journalMode)changeMode(b.dataset.journalMode);}});

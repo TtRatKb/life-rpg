@@ -249,3 +249,51 @@
 .bj-reading-turn{display:flex;align-items:center;gap:16px}
 .bj-reading-mode .bj-reading-turn button{background:#f8f5f2;border-radius:4px}
 @media(max-width:700px){.bj-reading-mode .bj-content{container-type:normal;padding:10px 26px 10px 10px}.bj-reading-shell{height:auto}.bj-reading-book{width:100%;grid-template-columns:1fr}.bj-reading-page{aspect-ratio:auto;min-height:420px}.bj-reading-paper-content{overflow:visible}}
+
+/* Review spread refinement: content rather than navigation lists. */
+.bj-reading-mode .bj-reading-page h2,.bj-reading-mode .bj-reading-page h3{text-transform:none;letter-spacing:normal}
+.bj-reading-mode .bj-reading-page h2{border-bottom:1px solid var(--line);padding-bottom:10px}
+.bj-reading-mode .bj-reading-page{padding:5% 7% 7%}
+.bj-reading-mode .bj-reading-portrait{gap:20px;margin:12px 0 20px;align-items:center}
+.bj-reading-mode .bj-reading-portrait .bj-cover{width:36%;max-width:190px;height:auto;aspect-ratio:2/3}
+.bj-reading-mode .bj-reading-portrait h3{font-size:clamp(20px,2.4cqw,32px)}
+.bj-reading-section{margin-top:16px}
+.bj-reading-mode .bj-reading-rating{align-items:center;padding:5px 0;font-size:clamp(13px,1.3cqw,17px)}
+.bj-reading-starline{position:relative;display:inline-block;white-space:nowrap;color:#aa8287;letter-spacing:1px;font-size:1.15em}
+.bj-reading-starline>span+span{position:absolute;left:0;top:0;overflow:hidden}
+.bj-reading-tags{display:flex;flex-wrap:wrap;gap:6px}
+.bj-reading-tags>span{border:1px solid #cbb6b3;background:#e8dcda;border-radius:4px;padding:4px 8px;font-size:13px}
+.bj-reading-review-heading{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.bj-reading-review{min-height:55%;background:repeating-linear-gradient(transparent 0,transparent 29px,#cbb6b344 29px,#cbb6b344 30px);margin:8px 0 14px}
+.bj-reading-mode .bj-reading-review p{white-space:pre-wrap;line-height:30px;font-size:clamp(15px,1.5cqw,19px)}
+.bj-reading-excerpt{white-space:pre-wrap;border-left:2px solid #cbb6b3;padding:8px 12px;margin:8px 0}
+.bj-reading-mode .bj-reading-register button{padding:14px 6px;font-size:14px;min-height:76px}
+.bj-reading-mode .bj-reading-register button[aria-pressed=true]{background:#aa8287;color:#fff}
+.bj-reading-mode .bj-content{padding-right:44px}
+
+/* Measured, fixed-size paper pages; the page text drives pagination. */
+.bj-reading-mode .bj-content{background:#e8dfd9;padding:12px 48px 12px 20px}
+.bj-reading-mode .bj-reading-page{padding:5.5% 7% 7%;container-type:inline-size}
+.bj-reading-mode .bj-reading-page h2,.bj-reading-mode .bj-reading-page h3{text-transform:none!important;letter-spacing:normal}
+.bj-reading-mode .bj-reading-page h2{font-size:clamp(23px,7cqw,35px);margin:0 0 12px;padding-bottom:8px}
+.bj-reading-mode .bj-reading-page h3{font-size:clamp(16px,4.6cqw,21px);margin:12px 0 7px;font-weight:600}
+.bj-reading-mode .bj-reading-page p{font-size:clamp(14px,4cqw,17px);font-weight:400;line-height:1.55}
+.bj-reading-mode .bj-reading-portrait{gap:16px;margin:12px 0 18px}
+.bj-reading-mode .bj-reading-portrait .bj-cover{width:40%;max-width:180px}
+.bj-reading-mode .bj-reading-portrait h3{font-size:clamp(17px,5.4cqw,26px);margin-top:0}
+.bj-reading-mode .bj-reading-portrait p{margin:0 0 5px}
+.bj-reading-overall{background:#eee3e1;border-radius:4px;padding:12px 14px;margin:12px 0}
+.bj-reading-overall h3{margin-top:0!important}
+.bj-reading-overall .bj-reading-starline{font-size:1.7em}
+.bj-reading-page-heading{margin-bottom:12px}
+.bj-reading-page-heading h2{margin-bottom:0!important}
+.bj-reading-mode button.bj-reading-link{font-size:13px;min-height:32px;color:#79575d;padding:4px 0}
+.bj-reading-quick{margin-top:10px}
+.bj-reading-mode .bj-reading-text{white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 12px}
+.bj-reading-mode .bj-reading-quote{background:#eee0de;padding:12px;border-left:3px solid #b98f96}
+.bj-reading-mode .bj-reading-rating{font-size:clamp(13px,3.8cqw,17px);padding:9px 0;gap:8px}
+.bj-reading-vibes{white-space:nowrap;color:#956f75;font-size:.95em}
+.bj-reading-mode .bj-reading-register{gap:3px;top:3%}
+.bj-reading-mode .bj-reading-register button{min-height:60px;padding:8px 5px;font-weight:600;font-size:12px;background:#d6c3c1;color:#493b3e}
+.bj-reading-mode .bj-reading-register button[aria-pressed=true]{background:#906970;color:white}
+@media(max-width:700px){.bj-reading-mode .bj-content{padding:10px 40px 10px 10px}.bj-reading-mode .bj-reading-page{min-height:480px;aspect-ratio:auto}.bj-reading-mode .bj-reading-paper-content{overflow:visible}.bj-reading-mode .bj-reading-register button{min-height:55px}}

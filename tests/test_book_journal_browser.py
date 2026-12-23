@@ -59,7 +59,9 @@ class BookJournalBrowserTests(unittest.TestCase):
         self.page.locator('[data-library-detail="m"]').click()
         self.page.locator('#libraryBookDetail [data-open-book-journal="m"]:not([data-journal-tab])').click()
         self.page.wait_for_selector("#bookJournalDialog[open]")
-        self.assertTrue(self.page.locator("#bjMemoryReview").is_visible())
+        self.assertEqual(2, self.page.locator(".bj-reading-page").count())
+        self.page.locator(".bj-reading-page [data-bj-tab=thoughts]").click()
+        self.assertTrue(self.page.locator("[data-bj-prompt=review]").is_visible())
         self.page.locator("[data-bj-nav] [data-bj-tab=ratings]").click()
 
     def tearDown(self):
@@ -76,6 +78,45 @@ class BookJournalBrowserTests(unittest.TestCase):
 
     def count(self):
         return self.page.evaluate("LifeRPGApp.getState().rewardLedger.events.filter(e=>e.source==='book-journal').length")
+
+
+    def test_long_reading_pages_keep_all_text_and_character_notes(self):
+        p=self.page
+        review="".join(f"Paragraph {i}: This is a longer thought about the book.\n" for i in range(160))
+        # Include newlines, Unicode and literal markup; no HTML execution or text loss.
+        review += "End of review: <b>literal</b> ✨"
+        p.locator("[data-bj-nav] [data-bj-tab=thoughts]").click()
+        p.locator("[data-bj-prompt=review]").fill(review)
+        p.locator("[data-bj-nav] [data-bj-tab=characters]").click()
+        p.locator("[data-bj-add-character]").click()
+        p.locator('[data-bj-character="0:name"]').fill("Example character")
+        p.locator('[data-bj-character="0:personality"]').fill("Thoughtful and curious. "*120)
+        p.locator("[data-bj-save]").click()
+        p.locator("[data-bj-nav] [data-bj-tab=memory]").click()
+        chunks=[]
+        character_chunks=[]
+        for _ in range(80):
+            for page in p.locator(".bj-reading-page").all():
+                heading=page.locator("h2")
+                if not heading.count():
+                    continue
+                title=heading.text_content()
+                if title.startswith("My Reading Journal"):
+                    chunks.extend(page.locator(".bj-reading-text").all_text_contents())
+                    self.assertLessEqual(page.locator(".bj-reading-paper-content").evaluate("el=>el.scrollHeight-el.clientHeight"),2)
+                if title.startswith("Example character"):
+                    character_chunks.extend(page.locator(".bj-reading-text").all_text_contents())
+            next_button=p.locator(".bj-reading-turn button").last
+            if next_button.is_disabled():
+                break
+            next_button.click()
+        else:
+            self.fail("Page-turn navigation did not finish")
+        self.assertEqual(review, "".join(chunks))
+        self.assertEqual("Thoughtful and curious. "*120,"".join(character_chunks))
+        self.assertEqual(review,p.evaluate("LifeRPGApp.getState().bookJournalV1.entries[0].prompts.review"))
+        p.locator(".bj-reading-register").get_by_role("button",name="Review",exact=True).click()
+        self.assertEqual("Book Review",p.locator(".bj-reading-page h2").first.text_content())
 
     def test_rewards_roundtrip_notes_quotes_tags_mobile_archive(self):
         p=self.page
@@ -143,6 +184,7 @@ class BookJournalBrowserTests(unittest.TestCase):
         # A tracker removal neither erases nor rewards the journal archive.
         p.evaluate("LifeRPGApp.getState().bookLibrary.items=LifeRPGApp.getState().bookLibrary.items.filter(b=>b.id!=='m');LifeRPGApp.saveState();LifeRPGBookJournal.open()")
         p.locator("[data-bj-open=m]").click()
+        p.locator("[data-bj-nav] [data-bj-tab=ratings]").click()
         self.assertEqual("4.5",p.locator("[data-bj-rating=overall]").input_value())
         self.assertEqual(4,self.count())
 
