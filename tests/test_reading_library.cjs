@@ -35,7 +35,7 @@ const document = { getElementById() { return null; }, addEventListener() {} };
 const storage = { getItem: () => null, setItem() {}, removeItem() {} };
 const injected = librarySource.replace(/\n\}\)\(\);\s*$/, `
   window.__readingTest = { beginReread, archiveReread, logBook, validReadingLogDate, bookProgress, progressUnitFor, safeExternalUrl, bookCardMarkup, epubMetadata,
-    captureAo3Bookmarklet, makeAo3BookmarkletUrl, parseAo3ImportHash, ao3WorkId, mapMangaResult, mapGoogleBook, mapLookupDoc, mergeCatalogResults, mapSeriesMembers, exactPageMatch, normalizeIsbn, safeCoverUrl, exactCoverMatch, coverReviewMatch, coverCounts, coverKey, sameCatalogWork, authorMatches, relevance:relevantMatch, extractBookSeries, parseBulkText, applyClassification, classificationGroups, fillMissingBookDetails, shelfMarkup, galleryMarkup, duplicateCandidates, importOwnership, dnfSeries, groupedDnfMarkup, compareBooks, overviewBookMarkup, overviewSummaryMarkup, bookSpreadMarkup };
+    captureAo3Bookmarklet, makeAo3BookmarkletUrl, parseAo3ImportHash, ao3WorkId, mapMangaResult, mapGoogleBook, mapLookupDoc, mergeCatalogResults, mapSeriesMembers, exactPageMatch, normalizeIsbn, safeCoverUrl, exactCoverMatch, coverReviewMatch, coverCounts, coverKey, sameCatalogWork, authorMatches, relevance:relevantMatch, extractBookSeries, parseBulkText, applyClassification, classificationGroups, fillMissingBookDetails, shelfMarkup, galleryMarkup, duplicateCandidates, importOwnership, dnfSeries, groupedDnfMarkup, compareBooks, overviewBookMarkup, overviewSummaryMarkup, bookSpreadMarkup, shelfSpineSpec, editionCoverCandidate, applyReadingDates };
 })();`);
 assert.notEqual(injected, librarySource, "test-only exports inserted");
 class FakeXmlParser {
@@ -111,7 +111,7 @@ assert.equal(members[0].title,"First");
 assert.equal(members[0].totalPages,null,"conflicting metadata stays unknown");
 assert.equal(members[1].seriesNumber,"2");
 assert.match(html,/id="bookCatalogEnrich"/);
-assert.ok(worker.includes("book-catalog.css?v=8"));
+assert.ok(worker.includes("book-catalog.css?v=9"));
 
 assert.ok(api.authorMatches("Kathryn Moon","Catherine Moon"));
 assert.ok(!api.authorMatches("Kathryn Jones","Catherine Moon"));
@@ -307,7 +307,7 @@ for (const id of ["bookKind", "libraryKindFilters", "bookCurrentChapter", "bookT
   assert.match(html, new RegExp(`id="${id}"`));
 }
 for (const name of ["library.js", "daily.js", "shop.js"]) {
-  const version = name === "library.js" ? "0.31.4-readingtracker1" : name === "shop.js" ? "0.31.4-kindle1" : "0.31.4-journalpaper2";
+  const version = name === "library.js" ? "0.31.4-readingpolish1" : name === "shop.js" ? "0.31.4-kindle1" : "0.31.4-journalpaper2";
   assert.ok(html.includes(`${name}?v=${version}`));
   assert.ok(worker.includes(`${name}?v=${version}`));
 }
@@ -414,3 +414,22 @@ assert.equal(rewards.length,oldRewards+1);
 const beforeInvalid=state.bookLibrary.logs.length;
 assert.ok(api.logBook(dated,{pages:5,date:"2999-01-01"}).skipped);
 assert.equal(state.bookLibrary.logs.length,beforeInvalid);
+
+const manga1=api.shelfSpineSpec({id:"a",kind:"manga",title:"Ouran High School Host Club 1",series:"Ouran High School Host Club",seriesNumber:"1",author:"Bisco Hatori"});
+const manga2=api.shelfSpineSpec({id:"b",kind:"manga",title:"Ouran High School Host Club 2",series:"Ouran High School Host Club",seriesNumber:"2",author:"Bisco Hatori"});
+assert.equal(manga1.height,manga2.height);
+assert.equal(manga1.width,manga2.width);
+assert.equal(manga1.color,manga2.color);
+assert.equal(manga1.lines[0],"OHSHC");
+assert.equal(manga2.number,"2");
+assert.ok(api.shelfSpineSpec({kind:"book",title:"Example"}).height>manga1.height);
+assert.equal(api.shelfSpineSpec({kind:"webtoon",title:"Example"}).kind,"webtoon");
+assert.equal(api.editionCoverCandidate({isbn_13:["9780140328721"],covers:[-1,123]},"9780140328721")[0].coverUrl,"https://covers.openlibrary.org/b/id/123-M.jpg");
+assert.equal(api.editionCoverCandidate({isbn_13:["9780140328721"],covers:[123]},"9781234567890").length,0);
+assert.equal(api.coverReviewMatch({title:"Example 2",author:"Writer",series:"Example",seriesNumber:"2"},[{title:"Example 1",author:"Writer",series:"Example",seriesNumber:"1",coverUrl:"https://covers.openlibrary.org/b/id/123-M.jpg"}]),null);
+const completed={status:"finished",startedAt:1,finishedAt:2,readingHistory:[{id:"old",finishedAt:1},{id:"recent",finishedAt:2}]};
+api.applyReadingDates(completed,"2025-02-01","2025-02-03",new Date(2026,0,1).getTime());
+assert.equal(completed.readingHistory[0].finishedAt,1);
+assert.equal(completed.readingHistory[1].finishedAt,completed.finishedAt);
+assert.throws(()=>api.applyReadingDates(completed,"2025-02-30","2025-03-01",new Date(2026,0,1).getTime()),/real date/);
+assert.throws(()=>api.applyReadingDates(completed,"2025-02-03","2025-02-01",new Date(2026,0,1).getTime()),/before/);
