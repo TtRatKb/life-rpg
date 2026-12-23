@@ -98,13 +98,32 @@ class JournalBookBrowserTests(unittest.TestCase):
 
     def test_journal_book_navigation_does_not_erase_prompt(self):
         self.page.evaluate("LifeRPGJournal.openReflection()")
-        self.page.locator(".bj-art-more > summary").click()
         self.page.locator("#bjBookPrompt-smallWin").fill("Synthetic small win")
         self.page.locator("#bjBookText").click()
         self.page.wait_for_function("""day => LifeRPGApp.getState().journal.entries[day]?.smallWin === 'Synthetic small win'""",arg=self.day)
         self.page.locator("#view-bullet-journal [data-bj-chapter='weekly']").first.click()
         self.page.locator("#bjBookWeeklySpread [data-bj-chapter='daily']").click()
         self.assertEqual("Synthetic small win",self.page.locator("#bjBookPrompt-smallWin").input_value())
+
+    def test_paper_notebook_default_and_switch(self):
+        self.page.add_style_tag(url="/styles.css")
+        self.page.add_style_tag(url="/bullet-journal-book.css")
+        self.page.add_style_tag(url="/journal-daily-spread-v1.css")
+        self.page.add_style_tag(url="/journal-art-editable.css")
+        self.page.add_style_tag(url="/journal-paper-notebook.css")
+        self.page.add_style_tag(content="#mobileCloudGate{display:none!important}")
+        self.page.evaluate("LifeRPGBulletJournalBook.open()")
+        self.assertEqual(0,self.page.locator("#bjArtPaper").count())
+        self.assertTrue(self.page.locator(".bj-daily-left #bjBookText").is_visible())
+        self.page.locator("#bjBookText").fill("My paper notebook")
+        self.page.locator("[data-bj-action=layout]").click()
+        self.assertTrue(self.page.locator("#bjArtPaper #bjBookText").is_visible())
+        self.page.locator("[data-bj-action=layout]").click()
+        self.assertEqual(0,self.page.locator("#bjArtPaper").count())
+        self.assertEqual("My paper notebook",self.page.locator("#bjBookText").input_value())
+        self.page.set_viewport_size({"width":390,"height":844})
+        self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth+2"))
+        self.assertEqual(1,self.page.locator("#bjBookPrompt-gratitude").count())
 
     def test_soft_floral_live_meter_optional_notes_and_screenshots(self):
         self.page.set_viewport_size({"width": 1440, "height": 950})
@@ -128,6 +147,7 @@ class JournalBookBrowserTests(unittest.TestCase):
         # Isolated browser fixture has no Firebase session. Remove the unrelated sign-in gate from screenshots only.
         self.page.add_style_tag(content="#mobileCloudGate{display:none!important}")
         self.page.evaluate("LifeRPGJournal.openReflection()")
+        self.page.locator("[data-bj-action=layout]").click()
         self.assertEqual(1,self.page.locator("#bjExtra-focusText").count())
         self.assertEqual(1,self.page.locator("#bjBookMoodText").count())
         self.assertEqual(1,self.page.locator("[data-bj-preview='gratitude']").count())
@@ -184,6 +204,7 @@ class JournalBookBrowserTests(unittest.TestCase):
         self.page.add_style_tag(url="/journal-art-background-v2.css")
         self.page.add_style_tag(url="/journal-art-editable.css")
         self.page.evaluate("LifeRPGJournal.openReflection()")
+        self.page.locator("[data-bj-action=layout]").click()
         self.assertEqual(1,self.page.locator("#bjArtPaper").count())
         for field, selector in {
             "gratitude":"#bjBookPrompt-gratitude",
@@ -216,6 +237,7 @@ class JournalBookBrowserTests(unittest.TestCase):
                            "journal-art-background-v2.css","journal-art-editable.css"]:
             self.page.add_style_tag(url="/"+stylesheet)
         self.page.evaluate("LifeRPGJournal.openReflection()")
+        self.page.locator("[data-bj-action=layout]").click()
         self.assertEqual("A gentle plan",self.page.locator("#bjExtra-focusText").input_value())
         self.assertEqual("My own journal notes",self.page.locator("#bjBookText").input_value())
         self.assertTrue(self.page.locator("#bjArtPaper").is_visible())

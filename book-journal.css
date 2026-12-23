@@ -206,3 +206,20 @@
 .library-cover-option span{min-width:0;overflow-wrap:anywhere;display:grid;gap:4px}
 .library-cover-option small{opacity:.75}
 .library-cover-recovery [hidden]{display:none!important}
+/* Reading keepsake: editable paper spread, not a row of forms. */
+.book-journal-dialog{background:#e8dfd0}
+.book-journal-dialog .bj-content{background:#e8dfd0}
+.bj-personal-spread{display:grid;grid-template-columns:minmax(0,.84fr) minmax(0,1.16fr);gap:0;max-width:1120px;margin:6px auto 30px;background:#8b6a58;border-radius:12px;padding:7px;box-shadow:0 12px 30px #4e352c40;min-height:70vh}
+.bj-personal-left,.bj-personal-right{min-width:0;background:#fff9ed;padding:clamp(18px,3vw,38px);box-shadow:inset 0 -4px #e6d9bb,inset 0 -7px #cbbb9d}
+.bj-personal-left{border-radius:8px 0 0 6px;background:linear-gradient(90deg,transparent 95%,#6f4a251b),#f8f0df}
+.bj-personal-right{border-radius:0 8px 6px 0;background:linear-gradient(90deg,#6f4a251b,transparent 5%),#fffcf4;display:flex;flex-direction:column}
+.bj-memory-book{display:flex;gap:15px;align-items:center;margin-bottom:24px}.bj-memory-book .bj-cover{width:clamp(82px,12vw,155px);transform:rotate(-2deg);box-shadow:3px 6px 9px #43332250}
+.bj-memory-book h2{font-size:clamp(1.35rem,2.4vw,2.1rem);overflow-wrap:anywhere}
+.bj-memory-rating{padding:10px 0 18px;border-bottom:1px dashed #c9b797}.bj-memory-rating label{display:flex;flex-direction:row;align-items:center;justify-content:space-between}.bj-memory-rating select{width:auto}
+.bj-memory-tags{margin-top:22px}.bj-memory-tags h3{margin-bottom:10px}.bj-memory-tags>div{display:flex;flex-wrap:wrap;gap:5px}.bj-memory-tags>div span{background:#e4ead9;padding:5px 9px;border-radius:14px;font-size:.82rem}
+.book-journal-dialog .bj-page-link{border:0;background:transparent;color:#507365;text-align:left;padding-inline:0;text-decoration:underline;text-underline-offset:3px}
+.bj-memory-quote{font-family:Georgia,serif;font-style:italic;line-height:1.55;border-left:3px solid #d6aa73;padding:10px 12px;margin:16px 0;background:#f7e5c4;overflow-wrap:anywhere}
+.bj-memory-shortcuts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:22px}.book-journal-dialog .bj-memory-shortcuts button{background:#f3e5cd;text-align:left;font-size:.85rem}
+.bj-personal-heading{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:18px}.bj-personal-heading h3{font-family:Georgia,serif;font-style:italic;font-size:clamp(1.35rem,2.5vw,2.1rem);margin:0}
+.book-journal-dialog #bjMemoryReview{border:0;border-radius:0;background:repeating-linear-gradient(transparent 0,transparent 31px,#c5b69a55 31px,#c5b69a55 32px);line-height:32px;font-family:Georgia,serif;font-size:17px;padding:0 8px;min-height:385px;flex:1;resize:vertical;color:#44372e}
+@media(max-width:819px){.bj-personal-spread{grid-template-columns:1fr;padding:5px;min-height:0}.bj-personal-left,.bj-personal-right{border-radius:5px;padding:18px}.bj-personal-right{margin-top:5px}.book-journal-dialog #bjMemoryReview{min-height:300px}}

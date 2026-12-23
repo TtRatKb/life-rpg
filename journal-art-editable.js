@@ -17,7 +17,8 @@
     happyMomentsText:"Little moments that made me happy",
     bookNote:"Notes & thoughts"
   };
-  let root=null,art=null,more=null,status=null,activeDate="";
+  let root=null,art=null,more=null,status=null,activeDate="",moved=new Map();
+  function remember(node){if(!moved.has(node)){const marker=document.createComment("journal layout slot");node.before(marker);moved.set(node,marker);}}
   function createFieldSlot(field){
     const box=document.createElement("div");
     box.className="bj-art-slot";
@@ -74,7 +75,7 @@
     const extras=$(more,"#bjArtExtraArea");
     for(const selector of ["#bjBookPrompts","#bjAtelierMount","#bjBookDailyMini",".bj-book-recorded-details",".bj-book-edit"]){
       const node=$(spread,selector);
-      if(node)extras.appendChild(node);
+      if(node){remember(node);extras.appendChild(node);}
     }
     const dateInput=$(toolbar,"#bjArtDate");
     dateInput.addEventListener("change",()=>{
@@ -139,6 +140,7 @@
       if(!target)continue;
       if(!input){target.replaceChildren();continue;}
       // Old field is the actual editor. Never create a second competing save.
+      if(field!=="gratitude")remember(input);
       target.replaceChildren(input);
       input.classList.add("bj-art-field");
       input.dataset.bjArt=field;
@@ -155,5 +157,13 @@
     requestAnimationFrame(()=>{target.scrollIntoView({behavior:"smooth",block:"center"});target.focus({preventScroll:true});});
     return true;
   }
-  window.LifeRPGJournalArtSpread={init,render,focusField};
+  function destroy(){
+    const spread=$(root,"#bjBookDailySpread");
+    if(!spread)return;
+    for(const [node,marker] of moved){marker.replaceWith(node);node.classList.remove("bj-art-field");delete node.dataset.bjArt;}
+    moved.clear();
+    for(const selector of [".bj-art-toolbar",".bj-art-scroller","#bjArtSaveStatus",".bj-art-more"])$(spread,selector)?.remove();
+    spread.classList.remove("bj-art-enabled");root=art=more=status=null;
+  }
+  window.LifeRPGJournalArtSpread={init,render,focusField,destroy};
 })();
