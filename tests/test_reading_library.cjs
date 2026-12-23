@@ -34,7 +34,7 @@ const window = {
 const document = { getElementById() { return null; }, addEventListener() {} };
 const storage = { getItem: () => null, setItem() {}, removeItem() {} };
 const injected = librarySource.replace(/\n\}\)\(\);\s*$/, `
-  window.__readingTest = { logBook, bookProgress, progressUnitFor, safeExternalUrl, bookCardMarkup, epubMetadata,
+  window.__readingTest = { beginReread, archiveReread, logBook, bookProgress, progressUnitFor, safeExternalUrl, bookCardMarkup, epubMetadata,
     captureAo3Bookmarklet, makeAo3BookmarkletUrl, parseAo3ImportHash, ao3WorkId, mapMangaResult, mapGoogleBook, mapLookupDoc, mergeCatalogResults, mapSeriesMembers, exactPageMatch, normalizeIsbn, safeCoverUrl, sameCatalogWork, authorMatches, relevance:relevantMatch, extractBookSeries, parseBulkText, fillMissingBookDetails, shelfMarkup, galleryMarkup, duplicateCandidates, importOwnership, dnfSeries, groupedDnfMarkup, compareBooks, overviewBookMarkup, overviewSummaryMarkup, bookSpreadMarkup };
 })();`);
 assert.notEqual(injected, librarySource, "test-only exports inserted");
@@ -254,6 +254,35 @@ api.logBook(items[0], { pages: 12 });
 assert.equal(items[0].currentPage, 54, "legacy page tracking unchanged");
 assert.equal(state.bookLibrary.logs.at(-1).pages, 12);
 
+const priorFinish=new Date(2025,5,12).getTime(),readStart=new Date(2026,11,1).getTime();
+const rereadBook={id:"reread",title:"A favourite",kind:"book",role:"fun",source:"kindle",status:"finished",totalPages:100,currentPage:100,finishedAt:priorFinish,startedAt:priorFinish-86400000,sessions:4,finishRewardEventId:"prior-finish"};
+state.bookLibrary.items.push(rereadBook);
+const originalLogCount=state.bookLibrary.logs.length,originalRewardCount=rewards.length;
+assert.ok(api.beginReread(rereadBook,readStart));
+assert.equal(api.beginReread(rereadBook,readStart),false);
+assert.equal(rereadBook.currentPage,0);
+assert.equal(rereadBook.readingHistory[0].finishedAt,priorFinish);
+assert.equal(rereadBook.readingHistory[0].currentPage,100);
+assert.equal(rereadBook.finishRewardEventId,"prior-finish");
+const readId=rereadBook.activeReread.id;
+api.logBook(rereadBook,{pages:100});
+assert.equal(rereadBook.status,"finished");
+assert.equal(rereadBook.readingHistory.length,2);
+assert.equal(rereadBook.readingHistory[1].id,readId);
+assert.equal(rereadBook.activeReread,undefined);
+assert.equal(state.bookLibrary.logs.length,originalLogCount+1);
+assert.equal(state.bookLibrary.logs.at(-1).readId,readId);
+assert.equal(rewards.length,originalRewardCount+1,"only the actual reading activity is rewarded");
+assert.equal(api.archiveReread(rereadBook),false);
+assert.ok(api.beginReread(rereadBook));
+assert.equal(rereadBook.readingHistory.length,2);
+const imported={id:"imported-finished",title:"Imported favourite",kind:"book",role:"fun",source:"kindle",status:"finished",totalPages:10,currentPage:10,finishedAt:priorFinish};
+state.bookLibrary.items.push(imported);
+assert.ok(api.beginReread(imported));
+const beforeImported=rewards.length;
+api.logBook(imported,{pages:10});
+assert.equal(rewards.length,beforeImported+1,"historical import cannot get first-finish bonus from reread");
+assert.equal(imported.readingHistory.length,2);
 const needsShopSource = shopSource.match(/function bookNeedsShop\(book = \{\}\) \{[\s\S]*?\n  \}/)?.[0];
 assert.ok(needsShopSource);
 const needsShop = vm.runInNewContext(`(${needsShopSource})`);
@@ -267,7 +296,7 @@ for (const id of ["bookKind", "libraryKindFilters", "bookCurrentChapter", "bookT
   assert.match(html, new RegExp(`id="${id}"`));
 }
 for (const name of ["library.js", "daily.js", "shop.js"]) {
-  const version = name === "library.js" ? "0.31.4-readingwrapped1" : name === "shop.js" ? "0.31.4-kindle1" : "0.31.4-reading1";
+  const version = name === "library.js" ? "0.31.4-rereads1" : name === "shop.js" ? "0.31.4-kindle1" : "0.31.4-reading1";
   assert.ok(html.includes(`${name}?v=${version}`));
   assert.ok(worker.includes(`${name}?v=${version}`));
 }

@@ -41,7 +41,7 @@
   const ratingKeys = book => Object.keys(TITLES).filter(k=>k!=="art" || ["manga","manhwa","webtoon"].includes(book?.kind)).filter(k=>k!=="narration" || book?.source==="audio");
   const val = x => Number.isFinite(Number(x)) && Number(x)>=0.5 && Number(x)<=5 && Number(x)*2%1===0 ? Number(x) : null;
   const feel = x => x!==null && x!=="" && x!==undefined && Number.isInteger(Number(x)) && Number(x)>=0 && Number(x)<=5 ? Number(x) : null;
-  const snapshot = book => ({title:String(book?.title||"Untitled"),author:String(book?.author||""),kind:String(book?.kind||"book"),source:String(book?.source||""),coverUrl:String(book?.coverUrl||""),status:String(book?.status||""),startedAt:book?.startedAt||null,finishedAt:book?.finishedAt||null});
+  const snapshot = book => ({title:String(book?.title||"Untitled"),author:String(book?.author||""),kind:String(book?.kind||"book"),source:String(book?.source||""),coverUrl:String(book?.coverUrl||""),status:String(book?.status||""),startedAt:book?.startedAt||null,finishedAt:book?.finishedAt||null,readingHistory:copy(arr(book?.readingHistory)),activeReread:book?.activeReread?copy(book.activeReread):null});
   function blank(bookId,book) {
     return {bookId,book:snapshot(book),ratings:{},feels:{},prompts:{},tags:[],tagGroups:{},notes:[],quotes:[],characters:[],decorations:[],theme:"parchment",receipts:{},createdAt:Date.now()};
   }
@@ -84,6 +84,7 @@
     }
     for (const note of arr(record.notes)) characters+=ownChars(note?.text);
     for (const quote of arr(record.quotes)) characters+=ownChars(quote?.comment);
+    for (const note of arr(record.rereadNotes)) characters+=ownChars(note?.text);
     const ratingCount=ratingKeys(book).filter(key=>val(record.ratings?.[key])!==null).length;
     return {characters,fields,final,ratingCount,overall:val(record.ratings?.overall)!==null};
   }
@@ -146,7 +147,7 @@
   function wrap(root,year) {
     const yearOf=x=>{const d=new Date(x);return x && Number.isFinite(d.getTime())?d.getFullYear():null;};
     const logRows=arr(root.bookLibrary?.logs).filter(l=>yearOf(l?.at)===year || (!l?.at && String(l?.date||"").startsWith(`${year}-`)));
-    const finished=books(root).filter(b=>b.status==="finished" && yearOf(b.finishedAt)===year);
+    const finished=books(root).filter(b=>completedReads(b).some(r=>yearOf(r.finishedAt)===year));
     const sums={pages:0,minutes:0,chapters:0,volumes:0};
     for(const l of logRows) for(const k of Object.keys(sums)) sums[k]+=Math.max(0,Number(l[k])||0);
     const scored=finished.map(b=>({book:b,score:val(find(String(b.id),root)?.ratings?.overall)})).filter(x=>x.score!==null).sort((a,b)=>b.score-a.score||String(a.book.title).localeCompare(String(b.book.title)));
@@ -473,7 +474,7 @@
   }
   function entries(type) {
     const quote=type==="quotes", rows=arr(draft[type]);
-    return `<div class="bj-section-heading"><div><h3>${quote?"Highlights & margin notes":"Reading diary"}</h3><p>${quote?"Save passages, add margin notes and decorate them. Only your own notes count towards writing milestones.":"Record chapter thoughts, theories and moments whenever you read."}</p></div><button type="button" data-bj-add="${type}">＋ ${quote?"Quote":"Diary entry"}</button></div>${quote?clippingPanel():""}<div class="bj-entry-list">${rows.length?rows.map((n,i)=>`<article class="bj-entry ${quote?"bj-highlight-card":""}" ${quote?`data-highlight-color="${own(HIGHLIGHT_COLORS,n.color)?n.color:"yellow"}"`:""}><div class="bj-entry-header"><label>Date<input type="date" data-bj-entry="${type}:${i}:date" value="${esc(n.date||"")}"></label><label>Page / chapter / location<input data-bj-entry="${type}:${i}:position" value="${esc(n.position||"")}" placeholder="Optional"></label><button type="button" data-bj-delete="${type}:${i}" aria-label="Remove ${quote?"quote":"diary entry"}">Remove</button></div><label>${quote?"Quote":"Entry"}<textarea data-bj-entry="${type}:${i}:text" rows="5">${esc(n.text||"")}</textarea></label>${quote?highlightDetails(n,i):""}</article>`).join(""):`<p class="bj-empty">Your ${quote?"quote collection":"reading diary"} is waiting for its first entry.</p>`}</div>`;
+    return `<div class="bj-section-heading"><div><h3>${quote?"Highlights & margin notes":"Reading diary"}</h3><p>${quote?"Save passages, add margin notes and decorate them. Only your own notes count towards writing milestones.":"Record chapter thoughts, theories and moments whenever you read."}</p></div><button type="button" data-bj-add="${type}">＋ ${quote?"Quote":"Diary entry"}</button></div>${quote?clippingPanel():""}<div class="bj-entry-list">${rows.length?rows.map((n,i)=>`<article class="bj-entry ${quote?"bj-highlight-card":""}" ${quote?`data-highlight-color="${own(HIGHLIGHT_COLORS,n.color)?n.color:"yellow"}"`:""}><div class="bj-entry-header"><label>Date<input type="date" data-bj-entry="${type}:${i}:date" value="${esc(n.date||"")}"></label><label>Page / chapter / location<input data-bj-entry="${type}:${i}:position" value="${esc(n.position||"")}" placeholder="Optional"></label><button type="button" data-bj-delete="${type}:${i}" aria-label="Remove ${quote?"quote":"diary entry"}">Remove</button></div><label>${quote?"Quote":"Entry"}<textarea data-bj-entry="${type}:${i}:text" rows="5">${esc(n.text||"")}</textarea></label>${n.readId?'<small>Added during a reread</small>':""}${quote?highlightDetails(n,i):""}</article>`).join(""):`<p class="bj-empty">Your ${quote?"quote collection":"reading diary"} is waiting for its first entry.</p>`}</div>`;
   }
   function decoMarkup(d) {
     if(!own(DECOS,d?.key))return "";
@@ -503,9 +504,42 @@
     const date=typeof value==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(value)?new Date(value+"T00:00:00"):new Date(value);
     return Number.isFinite(date.getTime())?date:null;
   }
+  // No inferred historical completions. A legacy finish is a single known read;
+  // after an explicit reread begins, archived runs are the canonical history.
+  function completedReads(book){
+    const rows=arr(book?.readingHistory).filter(r=>r?.id);
+    if(rows.length)return rows;
+    return book?.status==="finished"&&book.finishedAt?[{id:"legacy",reread:false,startedAt:book.startedAt||null,finishedAt:book.finishedAt}]:[];
+  }
+  function readingHistoryPage(){
+    const book=currentBook(),history=completedReads(book),active=book.activeReread;
+    const rows=[...history,...(active?[{...active,reread:true,active:true}]:[])];
+    const dateLabel=value=>readingDate(value)?.toLocaleDateString()||"Unknown";
+    return `<div class="bj-section-heading"><div><h3>Reading history</h3><p>Every recorded reading round has its own dates and optional reflection. Your main ratings and earlier highlights stay intact.</p></div></div>
+      ${book.status==="finished"&&bookFor(draft.bookId)&&!active?`<button type="button" data-bj-reread-start>↻ Start reread</button>`:""}
+      <div class="bj-history-timeline">${rows.length?rows.map((run,i)=>{
+        const note=arr(draft.rereadNotes).find(n=>n?.readId===run.id)||{};
+        const readLabel=run.reread?`Reread ${i}`:"First recorded read";
+        const logs=arr(app.getState().bookLibrary?.logs).filter(l=>String(l.bookId)===draft.bookId&&l.readId===run.id);
+        const metrics=["pages","minutes","chapters","volumes"].map(key=>[key,logs.reduce((sum,l)=>sum+(Number(l[key])||0),0)]).filter(x=>x[1]>0);
+        return `<article class="bj-entry bj-history-card"><h3>${esc(readLabel)} ${run.active?"· In progress":"· Completed"}</h3><small>${dateLabel(run.startedAt)} – ${run.active?"Now":dateLabel(run.finishedAt)}</small>
+        ${metrics.length?`<p>${metrics.map(([key,n])=>esc(n+" "+key)).join(" · ")} logged</p>`:""}
+        ${run.id!=="legacy"?`<label>My rating for this read<select data-bj-run-rating="${esc(run.id)}">${choices(val(note.rating),"rating")}</select></label><label>How did it feel this time?<textarea rows="4" data-bj-run-note="${esc(run.id)}">${esc(note.text||"")}</textarea></label>`:""}
+        <button type="button" data-bj-tab="quotes">Rediscover highlights</button></article>`;
+      }).join(""):"<p>No completed reading round recorded yet. Read at your own pace.</p>"}</div>`;
+  }
+  function runAnnotation(readId){
+    const book=currentBook();
+    if(![...completedReads(book),book.activeReread].some(run=>run?.id===readId&&readId!=="legacy"))return null;
+    if(!Array.isArray(draft.rereadNotes))draft.rereadNotes=[];
+    let note=draft.rereadNotes.find(n=>n?.readId===readId);
+    if(!note){note={readId};draft.rereadNotes.push(note);}
+    return note;
+  }
   function readingStats(root,y,month=0) {
     const matches=value=>{const d=readingDate(value);return d&&d.getFullYear()===y&&(!month||d.getMonth()+1===month);};
-    const finished=books(root).filter(b=>b.status==="finished"&&matches(b.finishedAt));
+    const completed=books(root).flatMap(book=>completedReads(book).filter(r=>matches(r.finishedAt)).map(run=>({book,run})));
+    const finished=books(root).filter(b=>completed.some(x=>x.book===b));
     const logs=arr(root.bookLibrary?.logs).filter(l=>matches(l.date||l.at));
     const totals={pages:0,minutes:0,chapters:0,volumes:0};
     for(const l of logs)for(const k of Object.keys(totals)){const n=Number(l[k]);if(Number.isFinite(n)&&n>0)totals[k]+=n;}
@@ -521,7 +555,7 @@
       }
       return [...groups.values()].sort((a,b)=>b.count-a.count||a.label.localeCompare(b.label));
     };
-    return {...totals,finished,logs:logs.length,rated,average:rated.length?rated.reduce((n,x)=>n+x.score,0)/rated.length:null,
+    return {...totals,finished,completedReads:completed.length,rereads:completed.filter(x=>x.run.reread).length,logs:logs.length,rated,average:rated.length?rated.reduce((n,x)=>n+x.score,0)/rated.length:null,
       authors:rankings(b=>[b.author]),tags:rankings((b,r)=>allTags(r)),characters:rankings((b,r)=>arr(r?.tagGroups?.character)),
       ratingBins:Array.from({length:10},(_,i)=>({label:String((i+1)/2),count:rated.filter(x=>x.score===(i+1)/2).length}))};
   }
@@ -564,7 +598,7 @@
   function yearPicker(root){
     const years=new Set([year,new Date().getFullYear()]);
     for(const l of arr(root.bookLibrary?.logs)){const d=readingDate(l.date||l.at);if(d)years.add(d.getFullYear());}
-    for(const b of books(root)){const d=readingDate(b.finishedAt);if(d)years.add(d.getFullYear());}
+    for(const b of books(root))for(const run of completedReads(b)){const d=readingDate(run.finishedAt);if(d)years.add(d.getFullYear());}
     for(const a of awardRows(root))if(Number.isInteger(a?.year))years.add(a.year);
     return `<label>Year<select data-bj-year>${[...years].sort((a,b)=>b-a).map(y=>`<option ${y===year?"selected":""}>${y}</option>`).join("")}</select></label>`;
   }
@@ -614,16 +648,16 @@
     return {count:dnf.length,tags:[...counts.values()].sort((a,b)=>b.count-a.count||a.label.localeCompare(b.label))};
   }
   function wrapped() {
-    const root=app.getState(),w=readingStats(root,year,wrappedMonth),months=Array.from({length:12},(_,i)=>readingStats(root,year,i+1)),max=Math.max(1,...months.map(m=>m.finished.length));
+    const root=app.getState(),w=readingStats(root,year,wrappedMonth),months=Array.from({length:12},(_,i)=>readingStats(root,year,i+1)),max=Math.max(1,...months.map(m=>m.completedReads));
     awardHeader(root);
     const dnf=dnfTags(root);
     return `<div class="bj-section-heading"><div><h2>${wrappedMonth?monthName(wrappedMonth)+" "+year:year+" in stories"}</h2><p>Your reading memories, one page at a time.</p></div>${yearPicker(root)}<label>Period<select data-bj-month><option value="0">Full year</option>${months.map((m,i)=>`<option value="${i+1}" ${wrappedMonth===i+1?"selected":""}>${monthName(i+1)}</option>`).join("")}</select></label></div>
-      <div class="bj-wrapped-stats">${[[w.finished.length,"Finished reads"],[w.pages,"Pages logged"],[w.minutes,"Listening minutes"],[w.chapters,"Chapters logged"],[w.volumes,"Volumes logged"],[w.logs,"Reading sessions"],[w.authors.length,"Known authors"],[w.average===null?"—":w.average.toFixed(2),"Average rating / 5"]].map(([n,label])=>`<div><strong>${n.toLocaleString("en")}</strong><span>${label}</span></div>`).join("")}</div>
-      <section class="bj-wrap-panel"><h3>Your year in books</h3><div class="bj-month-chart">${months.map((m,i)=>`<button type="button" data-bj-month-button="${i+1}" aria-pressed="${wrappedMonth===i+1}" aria-label="${monthName(i+1)}: ${m.finished.length} finished reads"><strong>${m.finished.length}</strong><span class="bj-month-track"><i style="height:${100*m.finished.length/max}%"></i></span><small>${monthName(i+1).slice(0,3)}</small></button>`).join("")}</div><small>Select a month to explore it.</small></section>
+      <div class="bj-wrapped-stats">${[[w.completedReads,"Finished reads"],[w.rereads,"Rereads"],[w.finished.length,"Distinct finished titles"],[w.pages,"Pages logged"],[w.minutes,"Listening minutes"],[w.chapters,"Chapters logged"],[w.volumes,"Volumes logged"],[w.logs,"Reading sessions"],[w.authors.length,"Known authors"],[w.average===null?"—":w.average.toFixed(2),"Average rating / 5"]].map(([n,label])=>`<div><strong>${n.toLocaleString("en")}</strong><span>${label}</span></div>`).join("")}</div>
+      <section class="bj-wrap-panel"><h3>Your year in books</h3><div class="bj-month-chart">${months.map((m,i)=>`<button type="button" data-bj-month-button="${i+1}" aria-pressed="${wrappedMonth===i+1}" aria-label="${monthName(i+1)}: ${m.completedReads} finished reads"><strong>${m.completedReads}</strong><span class="bj-month-track"><i style="height:${100*m.completedReads/max}%"></i></span><small>${monthName(i+1).slice(0,3)}</small></button>`).join("")}</div><small>Select a month to explore it.</small></section>
       <section class="bj-wrap-panel"><h3>Cover memories</h3><div class="bj-cover-wall">${w.finished.length?w.finished.map(book=>`<button type="button" data-bj-open="${esc(book.id)}">${cover(book)}<small>${esc(book.title)}</small></button>`).join(""):"<p>No finished reads in this period yet.</p>"}</div></section>
       ${wrappedMonth?awardCard(root,monthlyAward(wrappedMonth)):""}${awardStatus()}
       <div class="bj-wrap-grid"><section class="bj-wrap-panel"><h3>Rating distribution</h3>${rankBars(w.ratingBins)}</section><section class="bj-wrap-panel"><h3>Most-read authors</h3>${rankBars(w.authors)}</section><section class="bj-wrap-panel"><h3>Tags &amp; enjoyment</h3>${rankBars(w.tags,true)}<small>Ratings describe your tagged reads, not a causal relationship.</small></section><section class="bj-wrap-panel"><h3>Character types</h3>${rankBars(w.characters,true)}</section></div>
-      <h3>Highest rated finished reads</h3><div class="bj-shelf">${w.rated.slice(0,10).map(({book,score})=>`<button class="bj-shelf-card" data-bj-open="${esc(book.id)}">${cover(book)}<span><strong>${esc(book.title)}</strong><small>★ ${score} / 5</small></span></button>`).join("")||"<p>No rated finished reads yet.</p>"}</div><section class="bj-wrap-panel"><h3>Books set aside · all time</h3><p>${dnf.count} current DNF entries. Tags describe these books, not necessarily why you stopped reading.</p>${rankBars(dnf.tags)}</section><p>Based on retained Library logs, current finish dates and current journal ratings. Deleted logs and earlier rereads may not be represented. DNF dates are not recorded reliably, so no dated DNF claims are made.</p>`;
+      <h3>Highest rated finished reads</h3><div class="bj-shelf">${w.rated.slice(0,10).map(({book,score})=>`<button class="bj-shelf-card" data-bj-open="${esc(book.id)}">${cover(book)}<span><strong>${esc(book.title)}</strong><small>★ ${score} / 5</small></span></button>`).join("")||"<p>No rated finished reads yet.</p>"}</div><section class="bj-wrap-panel"><h3>Books set aside · all time</h3><p>${dnf.count} current DNF entries. Tags describe these books, not necessarily why you stopped reading.</p>${rankBars(dnf.tags)}</section><p>Based on retained Library logs, recorded completed rounds and current journal ratings. Cover and rating summaries count distinct titles. Deleted logs and rereads before this feature may not be represented. DNF dates are not recorded reliably, so no dated DNF claims are made.</p>`;
   }
   const ADVENTURE_TASKS = [
     ["dragons","🐉","Through the Dragon's Gate","Read a book featuring dragons."],
@@ -785,7 +819,7 @@
     feedback.textContent=seriesMessage;
   }
 
-  const tabs=[["ratings","Ratings"],["thoughts","Reflections"],["import","ChatGPT import"],["notes","Reading diary"],["quotes","Highlights"],["characters","Characters"],["scrapbook","Scrapbook"],["rewards","Rewards"]];
+  const tabs=[["ratings","Ratings"],["thoughts","Reflections"],["import","ChatGPT import"],["notes","Reading diary"],["quotes","Highlights"],["history","Reading history"],["characters","Characters"],["scrapbook","Scrapbook"],["rewards","Rewards"]];
   function render(resetScroll=true) {
     if(!dialog)return;
     const main=content();
@@ -793,7 +827,7 @@
     dialog.querySelector("[data-bj-nav]").innerHTML=mode==="detail"?`<button type="button" data-bj-mode="shelf">← Bookshelf</button>${tabs.map(([k,label])=>`<button type="button" data-bj-tab="${k}" aria-pressed="${tab===k}">${label}</button>`).join("")}`:[["shelf","Bookshelf"],["collection","Quote collection"],["characters","Character Collection"],["series","Series Journal"],["adventure","Reading Challenges"],["wrapped","Reading Wrapped"],["awards","Book Awards"]].map(([k,label])=>`<button type="button" data-bj-mode="${k}" aria-pressed="${mode===k}">${label}</button>`).join("");
     if(mode==="detail"&&draft) {
       const book=currentBook();
-      main.innerHTML=`<header class="bj-book-header" data-theme="${draft.theme}">${cover(book)}<div><span class="bj-kicker">${esc(book.kind||"book")} · ${esc(book.status||"archived")}</span><h2>${esc(book.title)}</h2><p>${esc(book.author||"")}</p>${book.startedAt||book.finishedAt?`<small>${[book.startedAt,book.finishedAt].filter(Boolean).map(d=>new Date(d).toLocaleDateString()).join(" – ")}</small>`:""}</div></header><div class="bj-page">${({ratings,thoughts,import:importPage,notes:()=>entries("notes"),quotes:()=>entries("quotes"),characters:characterEditor,scrapbook,rewards:rewardPage})[tab]()}</div>`;
+      main.innerHTML=`<header class="bj-book-header" data-theme="${draft.theme}">${cover(book)}<div><span class="bj-kicker">${esc(book.kind||"book")} · ${esc(book.status||"archived")}</span><h2>${esc(book.title)}</h2><p>${esc(book.author||"")}</p>${book.startedAt||book.finishedAt?`<small>${[book.startedAt,book.finishedAt].filter(Boolean).map(d=>new Date(d).toLocaleDateString()).join(" – ")}</small>`:""}</div></header><div class="bj-page">${({ratings,thoughts,import:importPage,notes:()=>entries("notes"),quotes:()=>entries("quotes"),history:readingHistoryPage,characters:characterEditor,scrapbook,rewards:rewardPage})[tab]()}</div>`;
     }else main.innerHTML=mode==="collection"?quoteCollection():mode==="wrapped"?wrapped():mode==="awards"?awardsPage():mode==="characters"?characterCollection():mode==="adventure"?adventurePage():mode==="series"?seriesPage():shelf();
     dialog.querySelector("[data-bj-footer]").hidden=mode!=="detail";
     updateFeedback();
@@ -850,6 +884,7 @@
       touch();
       return;
     }
+    if(d.bjRunNote!==undefined||d.bjRunRating!==undefined){const note=runAnnotation(d.bjRunNote??d.bjRunRating);if(!note)return;if(d.bjRunNote!==undefined)note.text=t.value;else note.rating=val(t.value);touch();return;}
     if(d.bjImportText!==undefined){importText=t.value;importPreview=null;importError="";const apply=dialog.querySelector("[data-bj-apply]");if(apply)apply.disabled=true;return;}
     if(own(TITLES,d.bjRating)){const v=val(t.value);if(v===null)delete draft.ratings[d.bjRating];else draft.ratings[d.bjRating]=v;}
     else if(own(FEELS,d.bjFeel)){const v=feel(t.value);if(v===null)delete draft.feels[d.bjFeel];else draft.feels[d.bjFeel]=v;}
@@ -889,6 +924,7 @@
     }
     if(mode==="adventure"&&Object.keys(d).some(key=>key.startsWith("bjAdventure")))return adventureClick(d,b);
     if(!draft)return;
+    if(d.bjRereadStart!==undefined){if(dirty||retry){updateFeedback("Save your journal before starting a reread.");return;}const bookId=draft.bookId;if(window.LifeRPGLibrary?.startReread?.(bookId)){if(open(bookId)){tab="history";render();}}return;}
     if(d.bjClippingPreview!==undefined){
       try{clippingPreview=parseClippings(clippingText);clippingMessage=clippingPreview.groups.length?"Select the matching book header.":"No supported highlight entries found.";}catch(error){clippingPreview=null;clippingMessage=error.message;}clippingGroup="";render(false);return;
     }
@@ -937,7 +973,7 @@
     }
     if(d.bjPreview!==undefined){try{importPreview=prepareImport(importText,draft,currentBook());importError="";}catch(e){importPreview=null;importError=e.message;}render(false);return;}
     if(d.bjApply!==undefined){if(!importPreview||!importPreview.changes.length)return;draft=importPreview.next;importPreview=null;importText="";importError="Added to draft. Save journal when ready.";touch();render(false);return;}
-    if(["notes","quotes"].includes(d.bjAdd)){draft[d.bjAdd].unshift({id:id(),date:today(),position:position(bookFor(draft.bookId)),text:""});}
+    if(["notes","quotes"].includes(d.bjAdd)){draft[d.bjAdd].unshift({id:id(),date:today(),position:position(bookFor(draft.bookId)),text:"",...(currentBook().activeReread?.id?{readId:currentBook().activeReread.id}:{})});}
     else if(d.bjDelete){const [type,i]=d.bjDelete.split(":");if(!["notes","quotes"].includes(type)||!window.confirm("Remove this entry? Earned rewards stay yours."))return;draft[type].splice(Number(i),1);}
     else if(own(DECOS,d.bjNewDeco)&&draft.decorations.length<20){selectedDeco=id();draft.decorations.push({id:selectedDeco,key:d.bjNewDeco,x:20+Math.random()*60,y:12+Math.random()*15,angle:0});}
     else if(d.bjRemoveDeco!==undefined){draft.decorations=draft.decorations.filter(x=>x.id!==selectedDeco);selectedDeco=null;}
@@ -979,6 +1015,6 @@
     window.addEventListener("beforeunload",e=>{if(dialog.open&&(dirty||retry||seriesDirty)){e.preventDefault();e.returnValue="";}});
   }
   document.addEventListener("click",e=>{const b=e.target.closest?.("[data-open-book-journal]");if(b){e.preventDefault();open(b.dataset.openBookJournal||null);}});
-  window.LifeRPGBookJournal={open,effort,milestones,skillReceipts,wrap,summary,allTags,prepareImport,mergeCatalogTags,seriesGroups,readingStats,awardCandidates,awardsForBook,parseClippings,mergeClippings};
+  window.LifeRPGBookJournal={open,effort,milestones,skillReceipts,wrap,summary,allTags,prepareImport,mergeCatalogTags,seriesGroups,readingStats,awardCandidates,awardsForBook,parseClippings,mergeClippings,completedReads};
   if (typeof window.dispatchEvent === "function" && typeof CustomEvent === "function") window.dispatchEvent(new CustomEvent("life-rpg:book-journal-ready"));
 })();

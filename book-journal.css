@@ -151,3 +151,7 @@
 .bj-clipping-preview{padding:12px;background:#f5eedb;border-radius:8px;margin:10px 0;overflow-wrap:anywhere}
 .bj-clipping-preview blockquote{margin:10px 0;padding:8px 10px;border-left:3px solid #c8a34c;white-space:pre-wrap}
 .bj-clipping-preview small{display:block}
+.bj-history-timeline{display:grid;gap:14px;margin:18px 0;padding-left:14px;border-left:2px solid #d6bd8b}
+.bj-history-card{position:relative;display:grid;gap:10px}
+.bj-history-card:before{content:"";position:absolute;left:-21px;top:24px;width:10px;height:10px;border-radius:50%;background:#c29756;border:2px solid var(--paper)}
+.bj-history-card h3{margin:0}.bj-history-card p{margin:0}

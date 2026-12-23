@@ -368,6 +368,10 @@
         return;
       }
 
+      const reread = event.target.closest?.("[data-book-reread]");
+      if (reread) { startReread(reread.dataset.bookReread); return; }
+      const finishRound = event.target.closest?.("[data-book-finish-reread]");
+      if (finishRound) { finishReread(finishRound.dataset.bookFinishReread); return; }
       const start = event.target.closest?.("[data-book-start]");
       if (start) {
         setBookStatus(start.dataset.bookStart, "reading");
@@ -500,6 +504,7 @@
       if (!book.updatedAt) { book.updatedAt = book.createdAt; changed = true; }
       if (book.status === "reading" && !book.startedAt) { book.startedAt = book.updatedAt; changed = true; }
       if (book.status === "finished" && !book.finishedAt) { book.finishedAt = book.updatedAt; changed = true; }
+      if (archiveReread(book)) changed = true;
       if (typeof book.continueSeries !== "boolean") { book.continueSeries = false; changed = true; }
       const normalizedSeriesTotal = safePositive(book.seriesTotal);
       if (book.seriesTotal !== normalizedSeriesTotal) { book.seriesTotal = normalizedSeriesTotal; changed = true; }
@@ -900,6 +905,8 @@
     const readingLink = safeExternalUrl(book.externalUrl);
     const isAudio = book.source === "audio";
     return `          <div class="library-book-actions-v16">
+            ${book.status==="finished"&&!book.activeReread?`<button class="secondary-button" type="button" data-book-reread="${escAttr(book.id)}">↻ Start reread</button>`:""}
+            ${book.activeReread?`<span class="muted">↻ Rereading</span><button class="text-button" type="button" data-book-finish-reread="${escAttr(book.id)}">Finish reread</button>`:""}
             ${["want", "owned"].includes(book.status) ? `<button class="primary-button" data-book-start="${escAttr(book.id)}" type="button">Start reading</button>` : ""}
             ${book.status === "reading" && serial && !caughtUp ? `
               <button class="primary-button" data-book-quick-log="${escAttr(book.id)}" data-book-log-type="${unit === "volumes" ? "volume" : "chapter"}" data-book-log-amount="1" type="button">+1 ${unit === "volumes" ? "volume" : "chapter"}</button>
@@ -1877,6 +1884,7 @@
       finishedAt: status === "finished" ? (existing?.finishedAt || now) : status !== "finished" ? null : existing?.finishedAt
     };
 
+    archiveReread(next);
     const possession = byId("bookOwnership")?.value || "unknown";
     next.ownership = possession === "kindle" || status === "owned" && possession === "unknown" ? "owned" : Object.hasOwn(OWNERSHIP, possession) ? possession : "unknown";
     if (next.status === "owned" && next.ownership === "unowned") next.status = "want";
@@ -1954,6 +1962,49 @@
     showToast("Removed from Library", book.title);
   }
 
+  // Preserve the completed run when the user explicitly starts a reread.
+  // Existing book IDs, lifetime session count, reward receipt and logs remain.
+  function completedRun(book,id,reread,startedAt,baseline=0) {
+    return {id,reread,startedAt:startedAt||null,finishedAt:book.finishedAt||null,lastReadAt:book.lastReadAt||null,
+      currentPage:Number(book.currentPage)||0,currentChapter:Number(book.currentChapter)||0,currentVolume:Number(book.currentVolume)||0,
+      sessions:Math.max(0,(Number(book.sessions)||0)-baseline),source:book.source,progressUnit:book.progressUnit};
+  }
+  function archiveReread(book) {
+    const run=book.activeReread;
+    if(!run?.id||book.status!=="finished")return false;
+    const history=Array.isArray(book.readingHistory)?book.readingHistory:[];
+    if(!history.some(row=>row?.id===run.id))book.readingHistory=[...history,completedRun(book,run.id,true,run.startedAt,Number(run.sessionBaseline)||0)];
+    delete book.activeReread;
+    return true;
+  }
+  function beginReread(book,now=Date.now()) {
+    if(!book||book.status!=="finished"||book.activeReread)return false;
+    const history=Array.isArray(book.readingHistory)?book.readingHistory:[];
+    // The existing finish date is the only evidence for a legacy completion.
+    // Do not guess additional historical reads.
+    if(!history.length)book.readingHistory=[completedRun(book,makeId("read-run"),false,book.startedAt)];
+    book.activeReread={id:makeId("read-run"),startedAt:now,sessionBaseline:Number(book.sessions)||0};
+    book.status="reading";book.startedAt=now;book.finishedAt=null;book.updatedAt=now;
+    book.currentPage=0;book.currentChapter=0;book.currentVolume=0;
+    return true;
+  }
+  function startReread(id) {
+    const book=findBook(id);
+    if(!book||book.status!=="finished"||book.activeReread)return false;
+    if(!window.confirm("Start a new reading round? Your earlier read, journal and highlights will be preserved. Only the current reading position starts at zero."))return false;
+    if(!beginReread(book))return false;
+    const saved=persist("book-library-reread");
+    showToast(saved===false?"Local save failed":"Reread started",saved===false?"Your progress is still in memory. Retry saving or export it.":book.title);
+    return saved!==false;
+  }
+  function finishReread(id) {
+    const book=findBook(id);
+    if(!book?.activeReread)return false;
+    if(!window.confirm("Mark this reread as complete? No additional pages, minutes or completion bonus will be logged."))return false;
+    setBookStatus(id,"finished");
+    return true;
+  }
+
   function setBookStatus(id, status) {
     const book = findBook(id);
     if (!book || !STATUSES[status]) return;
@@ -1962,8 +2013,9 @@
     book.updatedAt = now;
     if (status === "reading" && !book.startedAt) book.startedAt = now;
     if (status === "finished") book.finishedAt = now;
-    persist("book-library-status");
-    showToast(status === "reading" ? "Now reading" : "Book updated", book.title);
+    archiveReread(book);
+    const saved=persist("book-library-status");
+    showToast(saved===false?"Local save failed":status === "reading" ? "Now reading" : "Book updated",saved===false?"Retry saving or export your progress.":book.title);
   }
 
   function renderQuickPreview() {
@@ -2902,6 +2954,7 @@
   function logBook(book, { pages = 0, minutes = 0, chapter = false, chapters = 0, volumes = 0, source = "manual" } = {}) {
     const now = Date.now();
     const wasFinished = book.status === "finished";
+    const readId = book.activeReread?.id || null;
     if (isSerial(book)) {
       const unit = progressUnitFor(book);
       const before = Number(unit === "volumes" ? book.currentVolume : book.currentChapter) || 0;
@@ -2936,7 +2989,7 @@
     if ((!isSerial(book) && book.totalPages && book.currentPage >= book.totalPages) ||
         (isSerial(book) && book.publicationStatus === "complete" && totalSerial && currentSerial >= totalSerial)) {
       book.status = "finished";
-      book.finishedAt = now;
+      if (!wasFinished || !book.finishedAt) book.finishedAt = now;
     }
 
     const reward = app.awardActivity?.(readingRewardSpec(book, {
@@ -2949,7 +3002,7 @@
     })) || { xp: 0, realmXP: 0, statXP: 0, storyEnergy: 0, rawStoryEnergy: 0, coins: 0 };
 
     let finishReward = null;
-    if (!wasFinished && book.status === "finished" && !book.finishRewardEventId) {
+    if (!wasFinished && book.status === "finished" && !book.finishRewardEventId && !readId && !book.readingHistory?.length) {
       finishReward = app.awardActivity?.({
         source: "book-finish",
         sourceId: book.id,
@@ -2968,7 +3021,9 @@
       book.finishRewardEventId = finishReward?.eventId || `local-book-finish-${now}`;
     }
 
+    archiveReread(book);
     model().logs.push({
+      ...(readId?{readId}:{}),
       id: makeId("read"), bookId: book.id, at: now, date: dateKey(new Date(now)),
       pages: actualPages, minutes: Number(minutes || 0), chapter: Boolean(chapter || chapters || volumes), chapters, volumes, source,
       xp: Number(reward.xp || 0), realmXP: Number(reward.realmXP || 0), statXP: Number(reward.statXP || 0),
@@ -3021,6 +3076,7 @@
       findBook,
       roleMeta: role => ROLES[role] || ROLES.fun,
       statusMeta: status => STATUSES[status] || STATUSES.want,
+      startReread,
       searchCatalog: lookupBooks
     };
   }
