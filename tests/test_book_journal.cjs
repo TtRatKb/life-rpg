@@ -165,8 +165,8 @@ assert.equal(api.readingStats(historical,2026,6).completedReads,1);
 assert.equal(api.awardCandidates(historical,2026,"book").length,1);
 assert.equal(api.wrap(historical,2025).finished.length,1);
 const html=read("index.html"),sw=read("service-worker.js");
-for(const asset of ["book-journal.js?v=13","book-journal.css?v=8","skills.js?v=0.31.4-book-journal1","library.js?v=0.31.4-quickreview1","cloud-save.js?v=0.31.4-book-journal1","activity-log.js?v=0.31.4-book-journal1"]) {assert.ok(html.includes(asset),asset);assert.ok(sw.includes(asset),asset);}
-assert.ok(html.indexOf("book-journal.js?v=13")<html.indexOf("skills.js?v="));
+for(const asset of ["book-journal.js?v=14","book-journal.css?v=9","skills.js?v=0.31.4-book-journal1","library.js?v=0.31.4-readingtracker1","cloud-save.js?v=0.31.4-book-journal1","activity-log.js?v=0.31.4-book-journal1"]) {assert.ok(html.includes(asset),asset);assert.ok(sw.includes(asset),asset);}
+assert.ok(html.indexOf("book-journal.js?v=14")<html.indexOf("skills.js?v="));
 assert.ok(read("skills.js").includes("bookJournalRewardIds.has(reward.id)"));
 assert.ok(read("bullet-journal-collections.js").includes("data-open-book-journal"));
 console.log("Book Journal: 12 milestones, 75 XP/coins, 31 distinct Skill XP, receipt recovery, no repeat awards, no quote rewards, Wrapped and PWA wiring passed.");
@@ -183,3 +183,21 @@ const collected={bookLibrary:{items:[
   {bookId:"archived",book:{title:"Archived",status:"finished"},prompts:{review:"Keep"}}
 ]}};
 assert.deepEqual(Array.from(api.reviewIndexRows(collected),r=>r.bookId).sort(),["archived","dnf","done","rated"]);
+
+const trackerFixture={bookLibrary:{items:[
+  {id:"b",title:"Example",createdAt:"2026-02-01",status:"finished",finishedAt:"2026-02-03"}
+],logs:[
+  {bookId:"b",date:"2026-02-02",pages:20},{bookId:"b",date:"2026-02-02",pages:31},{bookId:"b",date:"2026-02-03",volumes:1},
+  {bookId:"b",date:"2025-12-31",pages:500},{bookId:"b",date:"2026-02-30",pages:99}
+]},bookJournalV1:{entries:[{bookId:"b",updatedAt:"2026-02-05",notes:[{date:"2026-02-04",text:"A note"}]}]}};
+const tracker=api.readingActivity(trackerFixture,2026);
+assert.equal(tracker.size,5);
+assert.equal(tracker.get("2026-02-02").pages,51);
+assert.equal(tracker.get("2026-02-02").sessions,2);
+assert.equal(api.pageTone(51),3);
+assert.equal(tracker.get("2026-02-03").volumes,1);
+assert.equal(tracker.get("2026-02-03").finished.length,1);
+assert.equal(tracker.get("2026-02-04").diary.length,1);
+assert.equal(tracker.get("2026-02-05").journal.length,1);
+assert.equal(tracker.get("2026-02-01").added.length,1);
+assert.equal(tracker.has("2026-03-02"),false);
