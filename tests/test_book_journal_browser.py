@@ -161,7 +161,9 @@ class BookJournalBrowserTests(unittest.TestCase):
         p.locator(chip).click()
         p.locator("[data-bj-save]").click()
         p.locator("[data-bj-close]").click()
-        p.evaluate("LifeRPGApp.getState().bookLibrary.items[1].author='Example Writer';LifeRPGApp.saveState();LifeRPGApp.showView('library');LifeRPGApp.renderAll()")
+        p.evaluate("""() => {const s=LifeRPGApp.getState();s.bookLibrary.items[1].author='Example Writer';
+          s.bookLibrary.items.push({id:'missing',title:'Unmatched Novel',author:'Other Writer',kind:'book',status:'want',role:'fun',source:'kindle'});
+          LifeRPGApp.saveState();LifeRPGApp.showView('library');LifeRPGApp.renderAll();}""")
         p.route("https://openlibrary.org/search.json?**",lambda route:route.fulfill(json={"docs":[{"key":"/works/OL1W","title":"Synthetic Audiobook","author_name":["Example Writer"],"cover_i":123}]}))
         p.route("https://www.googleapis.com/books/v1/volumes?**",lambda route:route.fulfill(json={"items":[]}))
         p.locator("#libraryCoverRecovery summary").click()
@@ -174,6 +176,9 @@ class BookJournalBrowserTests(unittest.TestCase):
         p.wait_for_function("window.LifeRPGBookJournal")
         self.assertEqual("https://covers.openlibrary.org/b/id/123-M.jpg",p.evaluate("LifeRPGApp.getState().bookLibrary.items[1].coverUrl"))
         self.assertEqual("finished",p.evaluate("LifeRPGApp.getState().bookLibrary.items[1].status"))
+        self.assertIn("0 not searched",p.locator("#libraryCoverCounts").inner_text())
+        self.assertIn("1 no match",p.locator("#libraryCoverCounts").inner_text())
+        self.assertTrue(p.locator("#libraryCoverFind").is_disabled())
         p.evaluate("LifeRPGBookJournal.open('audio','tags')")
         self.assertEqual("true",p.locator(chip).get_attribute("aria-pressed"))
 

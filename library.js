@@ -195,6 +195,8 @@
   let lookupDetailController = null;
   let lookupResultsCollapsed = false;
 
+  let recoveryRoot=null,recoveryRows=[],recoveryController=null;
+
   init();
 
   function init() {
@@ -210,10 +212,12 @@
   }
 
   function bindEvents() {
-    byId("libraryCoverFind")?.addEventListener("click",findMissingCovers);
+    byId("libraryCoverFind")?.addEventListener("click",()=>findMissingCovers());
+    byId("libraryCoverAll")?.addEventListener("click",()=>findMissingCovers(true));
     byId("libraryCoverCancel")?.addEventListener("click",()=>recoveryController?.abort());
     byId("libraryCoverApply")?.addEventListener("click",applyMissingCovers);
-    byId("libraryCoverRetry")?.addEventListener("click",()=>{syncRecoveryRoot();recoveryRows=[];recoverySeen.clear();renderRecovery();findMissingCovers();});
+    byId("libraryCoverRetry")?.addEventListener("click",()=>findMissingCovers(true,true));
+    els.board?.addEventListener("error",event=>{if(event.target.tagName==="IMG")event.target.hidden=true;},true);
     window.addEventListener("hashchange", consumeAo3Import);
     els.ao3Copy?.addEventListener("click", async () => {
       const code = makeAo3BookmarkletUrl();
@@ -566,6 +570,7 @@
     syncViewControls();
     renderSummary();
     renderBoard();
+    renderRecoveryCounts();
   }
 
   function renderSummary() {
@@ -649,8 +654,8 @@
     els.board.classList.toggle("collection-grid-mode-v291", viewMode === "grid");
     els.board.classList.toggle("library-shelf-mode", viewMode === "shelf");
     els.board.classList.toggle("library-overview-mode", viewMode === "overview");
-    const stats = viewMode === "overview" ? journalStatsById(items) : new Map();
-    const markup = viewMode === "shelf" ? shelfMarkup : books => books.map(book => viewMode === "grid" ? galleryMarkup(book) : viewMode === "overview" ? overviewBookMarkup(book, stats.get(String(book.id))) : bookCardMarkup(book)).join("");
+    const stats = journalStatsById(items);
+    const markup = viewMode === "shelf" ? (books,key)=>shelfMarkup(books,key,stats) : books => books.map(book => viewMode === "grid" ? galleryMarkup(book,stats.get(String(book.id))) : viewMode === "overview" ? overviewBookMarkup(book, stats.get(String(book.id))) : bookCardMarkup(book,stats.get(String(book.id)))).join("");
     // Do not destroy all of the clickable books on unrelated app renders.
     // Keeping their DOM nodes preserves native dialog return focus and scroll.
     const html = status === "dnf" && viewMode !== "overview" ? groupedDnfMarkup(items, markup) : markup(items, status);
@@ -712,7 +717,7 @@
     const ink = [50,150,300,600,1000,2000].filter(n => stats.characters >= n).length;
     const tooltip = [book.title,book.author,status.label,overall,stats.notes+" diary "+(stats.notes===1?"note":"notes"),stats.characters+" written characters"].filter(Boolean).join(" · ");
     return `<button type="button" class="library-map-book map-status-${escAttr(book.status)}" data-library-detail="${escAttr(book.id)}" title="${escAttr(tooltip)}" aria-label="${escAttr(tooltip)}">
-      <span class="library-map-book-status">${status.icon} ${esc(status.label)}</span>
+      ${coverFace(book,stats)}<span class="library-map-book-status">${status.icon} ${esc(status.label)}</span>
       <strong>${esc(book.title)}</strong><small>${esc(book.author || "Unknown author")}</small>
       <span class="library-map-book-rating">${esc(overall)}</span>
       ${bookAwardBadges(book)}
@@ -756,16 +761,28 @@
     return [...String(book.id || book.title || "")].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) >>> 0, 0) % 8;
   }
 
-  function galleryMarkup(book) {
-    const cover = safeCoverUrl(book.coverUrl), status = STATUSES[book.status] || STATUSES.want;
+  function bookMarks(book,stats){
+    stats ||= journalStats(book,null);
+    const marks=[];
+    if(book.status==="finished")marks.push(["finished","✓","Finished"]);
+    if(stats.ratingCount)marks.push(["rated","★",stats.overall!==null?"Rated "+stats.overall+"/5":"Rated"]);
+    if(stats.characters||stats.notes||stats.reflections)marks.push(["journal","✎","Written journal"]);
+    if(stats.quotes)marks.push(["quotes","❞","Highlights saved"]);
+    return marks.map(([key,symbol,label])=>`<span class="library-book-sticker sticker-${key}" title="${escAttr(label)}" aria-label="${escAttr(label)}">${symbol}</span>`).join("");
+  }
+  function coverFace(book,stats){
+    const cover=safeCoverUrl(book.coverUrl),status=STATUSES[book.status]||STATUSES.want;
+    return `<span class="library-gallery-cover book-color-${bookColorIndex(book)} map-status-${escAttr(book.status)}">
+      <span class="library-cover-placeholder"><span>${bookSpineMark(book)}</span><strong>${esc(book.title)}</strong><small>${esc(book.author||"")}</small></span>
+      ${cover?`<img src="${escAttr(cover)}" alt="" loading="lazy" decoding="async">`:""}
+      <span class="library-gallery-status" title="${escAttr(status.label)}">${status.icon}</span>
+      <span class="library-cover-stickers">${bookMarks(book,stats)}</span></span>`;
+  }
+  function galleryMarkup(book,stats) {
     const progress = bookProgress(book);
     const title = esc(book.title);
     return `<button type="button" class="library-gallery-book" data-library-detail="${escAttr(book.id)}" aria-label="Open ${escAttr(book.title)}">
-      <span class="library-gallery-cover book-color-${bookColorIndex(book)}">
-        <span class="library-cover-placeholder"><span>${bookSpineMark(book)}</span><strong>${title}</strong></span>
-        ${cover ? `<img src="${escAttr(cover)}" alt="" loading="lazy">` : ""}
-        <span class="library-gallery-status" title="${escAttr(status.label)}">${status.icon}</span>
-      </span>
+      ${coverFace(book,stats)}
       <span class="library-gallery-title">${title}</span>
       ${bookAwardBadges(book)}
       <small>${esc(book.author || "Author not added")}</small>
@@ -774,7 +791,7 @@
     </button>`;
   }
 
-  function shelfMarkup(items, status) {
+  function shelfMarkup(items, status, stats=new Map()) {
     if (!items.length) return "";
     const keys = status === "all" ? ["reading","want","owned","paused","finished","dnf"] : [status];
     return keys.map(key => {
@@ -782,9 +799,9 @@
       if (!books.length) return "";
       const spines = books.map(book => {
         const color = bookColorIndex(book);
-        const width = Math.max(34, Math.min(65, 36 + Math.floor((Number(book.totalPages) || (color + 2) * 55) / 28)));
-        const height = 118 + (color % 5) * 7;
-        return `<div class="library-shelf-slot"><button class="library-shelf-spine book-color-${color}" type="button" style="--spine-w:${width}px;--spine-h:${height}px" data-library-detail="${escAttr(book.id)}" title="${escAttr(book.title + (book.author ? " — " + book.author : "") + " · " + ownershipLabel(book))}" aria-label="Open ${escAttr(book.title)}"><span class="shelf-spine-title">${esc(book.title)}</span><span class="shelf-spine-decoration" aria-hidden="true">✦</span></button></div>`;
+        const width = Math.max(39, Math.min(72, 39 + Math.floor((Number(book.totalPages) || (color + 2) * 55) / 28)));
+        const height = 136 + (color % 5) * 9;
+        return `<div class="library-shelf-slot"><button class="library-shelf-spine book-color-${color}" type="button" style="--spine-w:${width}px;--spine-h:${height}px" data-library-detail="${escAttr(book.id)}" title="${escAttr(book.title + (book.author ? " — " + book.author : "") + " · " + ownershipLabel(book))}" aria-label="Open ${escAttr(book.title)}"><span class="shelf-spine-decoration" aria-hidden="true">${["✦","❧","◇","☾","✿","✧","◆","❈"][color]}</span><span class="shelf-spine-title">${esc(book.title)}</span><span class="shelf-spine-author">${esc(book.author||"")}</span><span class="shelf-spine-marks">${bookMarks(book,stats.get(String(book.id)))}</span></button></div>`;
       }).join("");
       return `<section class="library-shelf-section" aria-label="${escAttr(STATUSES[key]?.label || key)}"><header><h3>${STATUSES[key]?.icon || ""} ${esc(STATUSES[key]?.label || key)}</h3><span>${books.length} ${books.length === 1 ? "book" : "books"}</span></header><div class="library-shelf-wood">${spines}</div></section>`;
     }).join("");
@@ -851,7 +868,7 @@
     return Number(b.updatedAt || 0) - Number(a.updatedAt || 0);
   }
 
-  function bookCardMarkup(book) {
+  function bookCardMarkup(book,stats) {
     const status = STATUSES[book.status] || STATUSES.want;
     const role = ROLES[book.role] || ROLES.fun;
     const source = SOURCES[book.source] || SOURCES.other;
@@ -883,7 +900,7 @@
           <div class="library-book-copy-v16">
             <h3><button type="button" class="library-title-open" data-library-detail="${escAttr(book.id)}">${esc(book.title)}</button></h3>
             <p class="library-author-v16">${book.author ? esc(book.author) : "Author not added"}</p>
-            ${bookAwardBadges(book)}
+            ${bookAwardBadges(book)}<span class="library-list-stickers">${bookMarks(book,stats)}</span>
             ${seriesText ? `<p class="library-series-v16">✦ ${seriesText}</p>` : ""}
             ${book.fandom ? `<p class="library-series-v16">♡ ${esc(book.fandom)}</p>` : ""}
             ${seriesInfo ? `<p class="library-series-progress-v291">${esc(seriesInfo)}</p>` : ""}
@@ -1242,7 +1259,7 @@
     const seriesSearch = Boolean(detail?.seriesSearch);
     const cacheKey = BOOK_SEARCH_CACHE_PREFIX + normalizeLookupCacheKey(JSON.stringify([query,detail?.title||"",author,seriesSearch,Boolean(detail?.authorOnly)]));
     const cached = readLookupCache(cacheKey);
-    if (cached?.length) return { items: cached, failed: [] };
+    if (!detail?.bypassCache && cached?.length) return { items: cached, failed: [] };
     const isbn = normalizeIsbn(query);
     const quote = value => String(value || "").replace(/["\\]/g, " ");
     const baseTitle = detail?.title || query;
@@ -1788,8 +1805,8 @@
     return /^https:\/\/(?:covers\.openlibrary\.org|cdn\.myanimelist\.net|books\.google\.com|books\.googleusercontent\.com)\//i.test(url) ? url : "";
   }
 
-  // Opt-in bulk enrichment. Never change identity, progress, ratings or rewards.
-  let recoveryRoot=null,recoverySeen=new Set(),recoveryRows=[],recoveryController=null;
+  // Search outcomes belong to the book identity, and survive reloads.
+
   function exactCoverMatch(book, candidates) {
     const isbn=normalizeIsbn(book.isbn), title=catalogNorm(book.title), author=catalogNorm(book.author);
     return candidates.find(candidate=>safeCoverUrl(candidate.coverUrl) &&
@@ -1798,54 +1815,103 @@
   }
   function coverKey(book){return JSON.stringify([book.id,book.title,book.author,book.isbn]);}
   function coverEligible(book){return (book.kind||"book")==="book"&&!safeCoverUrl(book.coverUrl)&&(normalizeIsbn(book.isbn)||catalogNorm(book.title)&&catalogNorm(book.author));}
+  function coverOutcome(book){return book.coverLookup?.key===coverKey(book)?book.coverLookup.status:"";}
+  function coverReviewMatch(book,candidates){
+    const author=catalogNorm(book.author),title=titleIdentity(book.title);
+    if(!author||!title)return null;
+    // Allow a leading article or an advertised subtitle to differ, but never a fuzzy author.
+    const short=value=>titleIdentity(String(value||"").split(/\s*[:–—]\s*/)[0]);
+    return candidates.find(c=>safeCoverUrl(c.coverUrl)&&catalogNorm(c.author)===author&&
+      (titleIdentity(c.title)===title || short(c.title)===title || titleIdentity(c.title)===short(book.title)))||null;
+  }
   function syncRecoveryRoot(){
     const root=app.getState();
-    if(root!==recoveryRoot){recoveryController?.abort();recoveryRoot=root;recoverySeen=new Set();recoveryRows=[];}
+    if(root!==recoveryRoot){recoveryController?.abort();recoveryRoot=root;recoveryRows=[];}
     return root;
+  }
+  function coverCounts(items,rows=[]){
+    const books=items.filter(b=>(b.kind||"book")==="book"), missing=books.filter(b=>!safeCoverUrl(b.coverUrl));
+    const pending=new Set(rows.map(r=>r.key));
+    const eligible=missing.filter(coverEligible);
+    return {total:books.length,covered:books.length-missing.length,unknown:missing.length-eligible.length,
+      untried:eligible.filter(b=>!coverOutcome(b)&&!pending.has(coverKey(b))).length,
+      noMatch:eligible.filter(b=>coverOutcome(b)==="no-match").length,
+      unavailable:eligible.filter(b=>coverOutcome(b)==="unavailable").length,
+      declined:eligible.filter(b=>coverOutcome(b)==="declined").length,pending:eligible.filter(b=>pending.has(coverKey(b))).length};
+  }
+  function renderRecoveryCounts(){
+    const target=byId("libraryCoverCounts");if(!target)return;
+    if(recoveryRoot!==app.getState()){syncRecoveryRoot();byId("libraryCoverResults").innerHTML="";byId("libraryCoverApply").hidden=true;}
+    const c=coverCounts(model().items,recoveryRows);
+    target.innerHTML=`<div class="library-cover-counts"><strong>${c.covered} / ${c.total} with covers</strong><progress max="${Math.max(c.total,1)}" value="${c.covered}"></progress><span>${c.untried} not searched · ${c.noMatch} no match · ${c.unavailable} provider unavailable · ${c.declined} skipped by you · ${c.unknown} missing title/author or ISBN${c.pending?" · "+c.pending+" ready to review":""}</span>${c.untried===0&&!c.pending&&!recoveryController?'<b>Scan complete. Unmatched books can be retried separately.</b>':""}</div>`;
+    for(const id of ["libraryCoverFind","libraryCoverAll"])byId(id).disabled=!!recoveryController||c.untried===0||!!recoveryRows.length;
+    byId("libraryCoverRetry").disabled=!!recoveryController||!!recoveryRows.length||!(c.noMatch+c.unavailable);
   }
   function renderRecovery(){
     const target=byId("libraryCoverResults");if(!target)return;
-    target.innerHTML=recoveryRows.map((r,i)=>`<label class="library-cover-option"><input type="checkbox" data-cover-row="${i}" checked><img src="${escAttr(r.url)}" alt="" loading="lazy"><span><strong>${esc(r.title)}</strong><small>${esc(r.author)}</small></span></label>`).join("");
+    target.innerHTML=recoveryRows.map((r,i)=>`<label class="library-cover-option"><input type="checkbox" data-cover-row="${i}" ${r.review?"":"checked"}><img src="${escAttr(r.url)}" alt="" loading="lazy" decoding="async"><span><strong>${esc(r.title)}</strong><small>${esc(r.author)}</small>${r.review?'<small>Possible edition / subtitle match — check first</small>':""}</span></label>`).join("");
     byId("libraryCoverApply").hidden=!recoveryRows.length;
+    renderRecoveryCounts();
   }
   function recoveryStatus(message){byId("libraryCoverStatus").textContent=message;}
-  async function findMissingCovers(){
-    const root=syncRecoveryRoot();if(recoveryController)return;
-    if(recoveryRows.length){recoveryStatus("Save or discard this batch before finding more.");return;}
-    const batch=model().items.filter(b=>coverEligible(b)&&!recoverySeen.has(coverKey(b))).slice(0,12).map(b=>({...b}));
-    if(!batch.length){recoveryStatus("No more untried books with a title and author or ISBN. Retry skipped books if desired.");return;}
+  async function findMissingCovers(all=false,retry=false){
+    const root=syncRecoveryRoot();if(recoveryController||recoveryRows.length)return;
+    if(retry){
+      for(const b of model().items)if(coverEligible(b)&&["no-match","unavailable"].includes(coverOutcome(b)))delete b.coverLookup;
+      persist("book-library-cover-retry",{render:false});
+    }
+    const candidates=model().items.filter(b=>coverEligible(b)&&!coverOutcome(b));
+    const batch=(all?candidates:candidates.slice(0,12)).map(b=>({...b}));
+    if(!batch.length){recoveryStatus("No untried books remaining.");renderRecoveryCounts();return;}
     const controller=new AbortController();recoveryController=controller;
-    byId("libraryCoverFind").disabled=true;byId("libraryCoverRetry").disabled=true;byId("libraryCoverCancel").hidden=false;
-    let done=0;
+    byId("libraryCoverCancel").hidden=false;renderRecoveryCounts();
+    let done=0,miss=0,unavailable=0;
     recoveryStatus("Searching 0/"+batch.length+" books…");
     try{
-      // Three parallel books at most, using the existing bounded catalog requests.
-      for(let i=0;i<batch.length&&!controller.signal.aborted;i+=3){
-        await Promise.all(batch.slice(i,i+3).map(async book=>{
+      for(let i=0;i<batch.length&&!controller.signal.aborted;i+=2){
+        await Promise.all(batch.slice(i,i+2).map(async book=>{
+          let candidate=null,review=false,failed=false;
           try{
-            const result=await searchBookCatalogs(normalizeIsbn(book.isbn)||book.title,controller.signal,{title:book.title,author:book.author});
-            if(controller.signal.aborted||root!==app.getState())return;
-            const candidate=exactCoverMatch(book,result.items);
-            if(candidate)recoveryRows.push({id:book.id,key:coverKey(book),title:book.title,author:book.author,url:safeCoverUrl(candidate.coverUrl)});
-          }catch{/* Keep unavailable or ambiguous books untouched. */}
-          if(!controller.signal.aborted&&root===app.getState()){recoverySeen.add(coverKey(book));done++;recoveryStatus("Searching "+done+"/"+batch.length+" books…");}
+            const detail={title:book.title,author:book.author,bypassCache:retry};
+            let result=await searchBookCatalogs(normalizeIsbn(book.isbn)||book.title,controller.signal,detail);
+            failed=!!result.failed?.length;
+            candidate=exactCoverMatch(book,result.items);
+            if(!candidate&&normalizeIsbn(book.isbn)&&book.title&&book.author){
+              result=await searchBookCatalogs(book.title,controller.signal,detail);
+              failed=failed||!!result.failed?.length;
+            }
+            if(!candidate){candidate=coverReviewMatch(book,result.items);review=!!candidate;}
+          }catch{failed=true;}
+          if(controller.signal.aborted||root!==app.getState())return;
+          const live=findBook(book.id);
+          if(!live||!coverEligible(live)||coverKey(live)!==coverKey(book))return;
+          if(candidate)recoveryRows.push({id:book.id,key:coverKey(book),title:book.title,author:book.author,url:safeCoverUrl(candidate.coverUrl),review});
+          else{live.coverLookup={key:coverKey(book),status:failed?"unavailable":"no-match"};if(failed)unavailable++;else miss++;}
+          done++;recoveryStatus("Searching "+done+"/"+batch.length+" books…");
         }));
+        if(root===app.getState()){renderRecoveryCounts();if((i+2)%12===0)persist("book-library-cover-scan",{render:false});}
       }
       if(root!==app.getState()){syncRecoveryRoot();recoveryStatus("Library changed. Start another search.");}
-      else recoveryStatus(`${recoveryRows.length} matching covers found · ${done-recoveryRows.length} without a clear match. ${controller.signal.aborted?"Search stopped. ":""}Review the covers, then save selected.`);
+      else{
+        const saved=persist("book-library-cover-scan",{render:false});
+        recoveryStatus(`${recoveryRows.length} matching covers found · ${miss} without a clear match · ${unavailable} provider unavailable. ${controller.signal.aborted?"Search stopped. ":""}${recoveryRows.length?"Review and save selected covers.":""}${saved===false?" Progress could not be saved locally.":""}`);
+      }
     }finally{
       if(recoveryController===controller)recoveryController=null;
-      byId("libraryCoverFind").disabled=false;byId("libraryCoverRetry").disabled=false;byId("libraryCoverCancel").hidden=true;renderRecovery();
+      byId("libraryCoverCancel").hidden=true;renderRecovery();
     }
   }
   function applyMissingCovers(){
     const root=app.getState();if(root!==recoveryRoot){syncRecoveryRoot();renderRecovery();recoveryStatus("Library changed. Search again.");return;}
-    const chosen=[...byId("libraryCoverResults").querySelectorAll("[data-cover-row]:checked")].map(e=>recoveryRows[Number(e.dataset.coverRow)]).filter(Boolean);
+    const chosen=new Set([...byId("libraryCoverResults").querySelectorAll("[data-cover-row]:checked")].map(e=>Number(e.dataset.coverRow)));
     let count=0;
-    for(const row of chosen){const book=findBook(row.id);if(book&&coverEligible(book)&&coverKey(book)===row.key){book.coverUrl=row.url;count++;}}
+    recoveryRows.forEach((row,i)=>{const book=findBook(row.id);if(book&&coverEligible(book)&&coverKey(book)===row.key){
+      if(chosen.has(i)){book.coverUrl=row.url;delete book.coverLookup;count++;}
+      else book.coverLookup={key:row.key,status:"declined"};
+    }});
     recoveryRows=[];renderRecovery();
-    const saved=count?persist("book-library-cover-recovery"):true;
-    recoveryStatus(saved===false?"Covers applied in memory; save failed. Resolve the save issue before reloading.":count+" covers saved. Find missing covers to continue.");
+    const saved=persist("book-library-cover-recovery");
+    recoveryStatus(saved===false?"Covers applied in memory; save failed. Resolve the save issue before reloading.":count+" covers saved. "+(coverCounts(model().items).untried?"Continue with unsearched books.":"Scan complete."));
   }
 
   function openBookDialog(id = "") {

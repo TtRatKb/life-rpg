@@ -35,7 +35,7 @@ const document = { getElementById() { return null; }, addEventListener() {} };
 const storage = { getItem: () => null, setItem() {}, removeItem() {} };
 const injected = librarySource.replace(/\n\}\)\(\);\s*$/, `
   window.__readingTest = { beginReread, archiveReread, logBook, bookProgress, progressUnitFor, safeExternalUrl, bookCardMarkup, epubMetadata,
-    captureAo3Bookmarklet, makeAo3BookmarkletUrl, parseAo3ImportHash, ao3WorkId, mapMangaResult, mapGoogleBook, mapLookupDoc, mergeCatalogResults, mapSeriesMembers, exactPageMatch, normalizeIsbn, safeCoverUrl, exactCoverMatch, sameCatalogWork, authorMatches, relevance:relevantMatch, extractBookSeries, parseBulkText, fillMissingBookDetails, shelfMarkup, galleryMarkup, duplicateCandidates, importOwnership, dnfSeries, groupedDnfMarkup, compareBooks, overviewBookMarkup, overviewSummaryMarkup, bookSpreadMarkup };
+    captureAo3Bookmarklet, makeAo3BookmarkletUrl, parseAo3ImportHash, ao3WorkId, mapMangaResult, mapGoogleBook, mapLookupDoc, mergeCatalogResults, mapSeriesMembers, exactPageMatch, normalizeIsbn, safeCoverUrl, exactCoverMatch, coverReviewMatch, coverCounts, coverKey, sameCatalogWork, authorMatches, relevance:relevantMatch, extractBookSeries, parseBulkText, fillMissingBookDetails, shelfMarkup, galleryMarkup, duplicateCandidates, importOwnership, dnfSeries, groupedDnfMarkup, compareBooks, overviewBookMarkup, overviewSummaryMarkup, bookSpreadMarkup };
 })();`);
 assert.notEqual(injected, librarySource, "test-only exports inserted");
 class FakeXmlParser {
@@ -61,6 +61,12 @@ assert.equal(api.exactCoverMatch({title:"Synthetic Book",author:"Example Writer"
 assert.equal(api.exactCoverMatch({title:"Synthetic Book",author:"Example Writer",isbn:"9781234567890"},[coverCandidate]),null);
 
 
+assert.equal(api.coverReviewMatch({title:"The Synthetic Book: A Novel",author:"Example Writer"},[coverCandidate]),coverCandidate);
+assert.equal(api.coverReviewMatch({title:"Synthetic Book",author:"Other Writer"},[coverCandidate]),null);
+const noCover={id:"miss",title:"Missing",author:"Writer",kind:"book"};
+noCover.coverLookup={key:api.coverKey(noCover),status:"no-match"};
+assert.equal(api.coverCounts([noCover]).noMatch,1);
+assert.equal(api.coverCounts([{...noCover,title:"Changed"}]).untried,1);
 const sortingFixture=[
  {title:"Zebra",author:"Adams",series:"Cycle",seriesNumber:"2.5"},
  {title:"Alpha",author:"Adams",series:"Cycle",seriesNumber:"0"},
@@ -105,7 +111,7 @@ assert.equal(members[0].title,"First");
 assert.equal(members[0].totalPages,null,"conflicting metadata stays unknown");
 assert.equal(members[1].seriesNumber,"2");
 assert.match(html,/id="bookCatalogEnrich"/);
-assert.ok(worker.includes("book-catalog.css?v=4"));
+assert.ok(worker.includes("book-catalog.css?v=5"));
 
 assert.ok(api.authorMatches("Kathryn Moon","Catherine Moon"));
 assert.ok(!api.authorMatches("Kathryn Jones","Catherine Moon"));
@@ -301,7 +307,7 @@ for (const id of ["bookKind", "libraryKindFilters", "bookCurrentChapter", "bookT
   assert.match(html, new RegExp(`id="${id}"`));
 }
 for (const name of ["library.js", "daily.js", "shop.js"]) {
-  const version = name === "library.js" ? "0.31.4-journalux1" : name === "shop.js" ? "0.31.4-kindle1" : "0.31.4-reading1";
+  const version = name === "library.js" ? "0.31.4-libraryux2" : name === "shop.js" ? "0.31.4-kindle1" : "0.31.4-reading1";
   assert.ok(html.includes(`${name}?v=${version}`));
   assert.ok(worker.includes(`${name}?v=${version}`));
 }

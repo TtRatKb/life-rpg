@@ -47,7 +47,7 @@
   <link rel="stylesheet" href="bullet-journal-monthly.css?v=0.31.4-monthly-preview1" />
   <link rel="stylesheet" href="bullet-journal-collections.css?v=0.31.4-collection-shelves2" />
   <link rel="stylesheet" href="book-journal.css?v=5" />
-  <link rel="stylesheet" href="book-catalog.css?v=4" />
+  <link rel="stylesheet" href="book-catalog.css?v=5" />
   <link rel="stylesheet" href="bullet-journal-habit-tracker.css?v=0.31.4-journalux2b" />
   <link rel="stylesheet" href="bullet-journal-daily-tracker.css?v=0.31.4-atelier-preview1" />
   <link rel="stylesheet" href="bullet-journal-atelier.css?v=0.31.4-atelier-direct-handles1" />
@@ -551,10 +551,11 @@
 
           <details class="library-advanced-details-v16 library-cover-recovery" id="libraryCoverRecovery">
             <summary>Find missing book covers</summary>
-            <p class="muted">Search up to 12 novels or audiobooks per batch by ISBN or exact title and author. Review matches before saving; existing covers stay untouched.</p>
-            <button type="button" class="secondary-button" id="libraryCoverFind">Find missing covers</button>
+            <p class="muted">Search by ISBN or title and author. Progress is saved between sessions; existing covers stay untouched.</p>
+            <div id="libraryCoverCounts"></div><button type="button" class="secondary-button" id="libraryCoverFind">Find next 12 covers</button>
+            <button type="button" class="secondary-button" id="libraryCoverAll">Scan all remaining</button>
             <button type="button" class="secondary-button" id="libraryCoverCancel" hidden>Stop</button>
-            <button type="button" class="text-button" id="libraryCoverRetry">Discard batch &amp; retry skipped</button>
+            <button type="button" class="text-button" id="libraryCoverRetry">Retry unmatched / unavailable</button>
             <p id="libraryCoverStatus" role="status"></p><div id="libraryCoverResults" class="library-cover-results"></div>
             <button type="button" class="primary-button" id="libraryCoverApply" hidden>Save selected covers</button>
           </details>
@@ -590,6 +591,7 @@
             <button type="button" data-library-kind="webtoon">📱 Webtoons</button>
           </div>
 
+          <p class="library-mark-legend muted" aria-label="Book sticker legend"><span class="library-book-sticker sticker-finished">✓</span> Finished <span class="library-book-sticker sticker-rated">★</span> Rated <span class="library-book-sticker sticker-journal">✎</span> Written journal <span class="library-book-sticker sticker-quotes">❞</span> Highlights</p>
           <div id="libraryOverviewSummary" class="library-overview-summary hidden"></div>
           <div id="libraryBoard" class="library-board-v16"></div>
           <div id="libraryEmpty" class="library-empty-v16 hidden">
@@ -3619,7 +3621,7 @@ League of Legends — PC" required></textarea></label>
   <script src="habits.js?v=0.31.4-realhabits1"></script>
   <script src="adventures.js?v=0.31.4ag"></script>
   <script src="adventure-workspace.js?v=0.31.4c"></script>
-  <script src="library.js?v=0.31.4-journalux1"></script>
+  <script src="library.js?v=0.31.4-libraryux2"></script>
   <script src="book-journal.js?v=10"></script>
   <script src="games.js?v=0.31.4dz43"></script>
   <script src="series-library.js?v=0.31.4-series10"></script>
@@ -3695,7 +3697,7 @@ League of Legends — PC" required></textarea></label>
   <script type="module" src="cloud-save.js?v=0.31.4-book-journal1"></script>
   <script src="health-import-core.js?v=0.31.4-healthbatch1"></script>
   <script type="module" src="health-bridge-dz44.js?v=0.31.4-health-echo1"></script>
-  <script src="pwa.js?v=0.31.4-journalux1"></script>
+  <script src="pwa.js?v=0.31.4-libraryux2"></script>
   <script src="life-hub-v314dk.js?v=0.31.4-renewal-chapter1"></script>
   <script src="creative-hub-v314dl.js?v=0.31.4dz50c"></script>
   <script src="knowledge-workshop.js?v=0.31.4do"></script>
