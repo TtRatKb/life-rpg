@@ -165,8 +165,8 @@ assert.equal(api.readingStats(historical,2026,6).completedReads,1);
 assert.equal(api.awardCandidates(historical,2026,"book").length,1);
 assert.equal(api.wrap(historical,2025).finished.length,1);
 const html=read("index.html"),sw=read("service-worker.js");
-for(const asset of ["book-journal.js?v=16","book-journal.css?v=11","skills.js?v=0.31.4-book-journal1","library.js?v=0.31.4-readingtracker1","cloud-save.js?v=0.31.4-book-journal1","activity-log.js?v=0.31.4-book-journal1"]) {assert.ok(html.includes(asset),asset);assert.ok(sw.includes(asset),asset);}
-assert.ok(html.indexOf("book-journal.js?v=16")<html.indexOf("skills.js?v="));
+for(const asset of ["book-journal.js?v=17","book-journal.css?v=12","skills.js?v=0.31.4-book-journal1","library.js?v=0.31.4-readingtracker1","cloud-save.js?v=0.31.4-book-journal1","activity-log.js?v=0.31.4-book-journal1"]) {assert.ok(html.includes(asset),asset);assert.ok(sw.includes(asset),asset);}
+assert.ok(html.indexOf("book-journal.js?v=17")<html.indexOf("skills.js?v="));
 assert.ok(read("skills.js").includes("bookJournalRewardIds.has(reward.id)"));
 assert.ok(read("bullet-journal-collections.js").includes("data-open-book-journal"));
 console.log("Book Journal: 12 milestones, 75 XP/coins, 31 distinct Skill XP, receipt recovery, no repeat awards, no quote rewards, Wrapped and PWA wiring passed.");
@@ -237,3 +237,11 @@ assert.deepEqual(selectedFavorites("boyfriends"),["Hero A"]);
 assert.deepEqual(selectedFavorites("quotes"),["A quote"]);
 assert.notEqual(api.characterKey("a","hero"),api.characterKey("b","hero"));
 assert.equal(api.personalFavorites({}).books.length,0);
+
+const moodFixture={bookJournalV1:{moodBoards:[{bookId:null,paper:"rose",items:[{id:"note",kind:"note",text:"Keep me"}]},{bookId:"b",paper:"sage",items:[]}]}};
+assert.equal(api.moodBoard(moodFixture).items[0].text,"Keep me");
+assert.equal(api.moodBoard(moodFixture,"b").paper,"sage");
+assert.equal(api.moodBoard(moodFixture,"unknown").items.length,0);
+assert.equal(api.moodBoard({}).paper,"linen");
+assert.equal(api.moodGeometry({x:-10,y:110,width:300,angle:500}).width,85);
+assert.equal(api.moodGeometry({x:-10,y:110,width:300,angle:500}).angle,180);
