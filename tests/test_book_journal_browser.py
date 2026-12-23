@@ -80,6 +80,39 @@ class BookJournalBrowserTests(unittest.TestCase):
         return self.page.evaluate("LifeRPGApp.getState().rewardLedger.events.filter(e=>e.source==='book-journal').length")
 
 
+    def test_collected_reading_journal_index_and_reviews(self):
+        p=self.page
+        p.evaluate("""() => {
+          const s=LifeRPGApp.getState();
+          for(let i=1;i<=7;i++)s.bookLibrary.items.push({id:"review-"+i,title:"Volume "+i,author:"Example",status:"finished",kind:"book",role:"fun",source:"physical",createdAt:Date.now(),updatedAt:Date.now(),historicalStatus:true});
+          LifeRPGApp.saveState();LifeRPGBookJournal.open();
+        }""")
+        self.assertEqual("My Reading Journal",p.locator(".bj-reading-page h2").first.text_content())
+        pages=p.locator(".bj-reading-page")
+        self.assertEqual(2,pages.count())
+        self.assertAlmostEqual(pages.nth(0).bounding_box()["width"],pages.nth(1).bounding_box()["width"],delta=1)
+        p.locator(".bj-index-contents [data-bj-chapter=reviews]").click()
+        self.assertEqual(6,p.locator(".bj-index-review").count())
+        p.locator(".bj-reading-turn button").last.click()
+        self.assertEqual(2,p.locator(".bj-index-review").count())
+        first_id=p.locator(".bj-index-review").first.get_attribute("data-bj-review")
+        next_id=p.locator(".bj-index-review").nth(1).get_attribute("data-bj-review")
+        p.locator(".bj-index-review").first.click()
+        self.assertEqual("Book Review",p.locator(".bj-reading-page h2").first.text_content())
+        self.assertEqual(first_id,p.evaluate("LifeRPGBookJournal.reviewIndexRows().at(-2).bookId"))
+        p.locator("[data-bj-review-step='1']").click()
+        self.assertIn(p.evaluate("(id)=>LifeRPGLibrary.findBook(id).title",next_id),p.locator(".bj-reading-page").first.inner_text())
+        p.locator("[data-bj-mode=index]").click()
+        self.assertEqual(2,p.locator(".bj-index-review").count())
+        p.locator(".bj-reading-register [data-bj-journal-spread='0']").click()
+        p.locator(".bj-index-contents [data-bj-chapter=adventure]").click()
+        self.assertTrue(p.locator("[data-bj-mode=adventure]").get_attribute("aria-pressed")=="true")
+        p.locator("[data-bj-mode=index]").click()
+        p.locator(".bj-index-contents [data-bj-chapter=bookshelf]").click()
+        self.assertFalse(p.locator("#bookJournalDialog").is_visible())
+        self.assertEqual("true",p.locator('[data-library-view="shelf"]').get_attribute("aria-pressed"))
+        self.assertEqual(0,self.count())
+
     def test_long_reading_pages_keep_all_text_and_character_notes(self):
         p=self.page
         review="".join(f"Paragraph {i}: This is a longer thought about the book.\n" for i in range(160))
@@ -183,6 +216,7 @@ class BookJournalBrowserTests(unittest.TestCase):
         p.locator("[data-bj-close]").click()
         # A tracker removal neither erases nor rewards the journal archive.
         p.evaluate("LifeRPGApp.getState().bookLibrary.items=LifeRPGApp.getState().bookLibrary.items.filter(b=>b.id!=='m');LifeRPGApp.saveState();LifeRPGBookJournal.open()")
+        p.locator("[data-bj-mode=shelf]").click()
         p.locator("[data-bj-open=m]").click()
         p.locator("[data-bj-nav] [data-bj-tab=ratings]").click()
         self.assertEqual("4.5",p.locator("[data-bj-rating=overall]").input_value())
