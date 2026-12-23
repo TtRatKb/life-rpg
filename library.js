@@ -688,6 +688,11 @@
       <div class="library-map-legend">${OVERVIEW_STATUSES.map(key=>`<span><i class="map-status-${key}"></i>${esc(STATUSES[key].label)} <b>${counts[key]}</b></span>`).join("")}</div>`;
   }
 
+  function bookAwardBadges(book) {
+    const awards=window.LifeRPGBookJournal?.awardsForBook?.(app.getState(),book)||[];
+    return awards.length ? `<span class="library-award-badges">${awards.map(a=>`<span>✦ ${esc(a.year)} · ${esc(a.label)}</span>`).join("")}</span>` : "";
+  }
+
   function overviewBookMarkup(book, stats) {
     stats ||= journalStats(book,null);
     const status = STATUSES[book.status] || STATUSES.want;
@@ -701,6 +706,7 @@
       <span class="library-map-book-status">${status.icon} ${esc(status.label)}</span>
       <strong>${esc(book.title)}</strong><small>${esc(book.author || "Unknown author")}</small>
       <span class="library-map-book-rating">${esc(overall)}</span>
+      ${bookAwardBadges(book)}
       <span class="library-map-ink" aria-hidden="true">${Array.from({length:6},(_,i)=>`<i class="${i<ink?"ink-filled":""}"></i>`).join("")}</span>
       <small>${esc(noteText)}${stats.notes ? " · "+stats.notes+(stats.notes===1?" note":" notes") : ""}</small>
     </button>`;
@@ -752,6 +758,7 @@
         <span class="library-gallery-status" title="${escAttr(status.label)}">${status.icon}</span>
       </span>
       <span class="library-gallery-title">${title}</span>
+      ${bookAwardBadges(book)}
       <small>${esc(book.author || "Author not added")}</small>
       ${book.ownership && book.ownership !== "unknown" ? `<small class="library-ownership-label">${esc(ownershipLabel(book))}</small>` : ""}
       ${book.status === "reading" && progress !== null && book.totalPages ? `<span class="library-gallery-progress" aria-label="${progress}% read"><span style="width:${progress}%"></span></span>` : ""}
@@ -867,6 +874,7 @@
           <div class="library-book-copy-v16">
             <h3><button type="button" class="library-title-open" data-library-detail="${escAttr(book.id)}">${esc(book.title)}</button></h3>
             <p class="library-author-v16">${book.author ? esc(book.author) : "Author not added"}</p>
+            ${bookAwardBadges(book)}
             ${seriesText ? `<p class="library-series-v16">✦ ${seriesText}</p>` : ""}
             ${book.fandom ? `<p class="library-series-v16">♡ ${esc(book.fandom)}</p>` : ""}
             ${seriesInfo ? `<p class="library-series-progress-v291">${esc(seriesInfo)}</p>` : ""}
@@ -935,6 +943,7 @@
       </section>
       <section class="library-book-page library-book-page-right" aria-label="Book Journal summary">
         <h3>My reading journal</h3>
+        ${bookAwardBadges(book)}
         <p class="library-spread-overall">${stats.overall !== null ? `<strong>★ ${stats.overall}</strong> / 5` : "No overall rating yet"}</p>
         ${ratingMarkup}
         <dl class="library-spread-journal">
