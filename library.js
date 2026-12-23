@@ -334,6 +334,10 @@
         renderBoard();
         return;
       }
+      const quickCover = event.target.closest?.("[data-quick-cover]");
+      if(quickCover){event.preventDefault();queueQuickCover(quickCover.dataset.quickCover);return;}
+      const wrongCover=event.target.closest?.("[data-wrong-cover]");
+      if(wrongCover){const book=findBook(wrongCover.dataset.wrongCover);if(book&&confirm("Remove this cover and search again?")){book.rejectedCoverUrl=book.coverUrl;delete book.coverUrl;delete book.coverLookup;persist("book-cover-rejected");closeBookDetail();queueQuickCover(book.id);}return;}
       const detail = event.target.closest?.("[data-library-detail]");
       if (detail) { openBookDetail(detail.dataset.libraryDetail, detail); return; }
       if (event.target.closest?.("#libraryBookDetail [data-open-book-journal]")) closeBookDetail();
@@ -786,14 +790,14 @@
   function galleryMarkup(book,stats) {
     const progress = bookProgress(book);
     const title = esc(book.title);
-    return `<button type="button" class="library-gallery-book" data-library-detail="${escAttr(book.id)}" aria-label="Open ${escAttr(book.title)}">
+    return `<div class="library-gallery-slot"><button type="button" class="library-gallery-book" data-library-detail="${escAttr(book.id)}" aria-label="Open ${escAttr(book.title)}">
       ${coverFace(book,stats)}
       <span class="library-gallery-title">${title}</span>
       ${bookAwardBadges(book)}
       <small>${esc(book.author || "Author not added")}</small>
       ${book.ownership && book.ownership !== "unknown" ? `<small class="library-ownership-label">${esc(ownershipLabel(book))}</small>` : ""}
       ${book.status === "reading" && progress !== null && book.totalPages ? `<span class="library-gallery-progress" aria-label="${progress}% read"><span style="width:${progress}%"></span></span>` : ""}
-    </button>`;
+    </button>${coverEligible(book)?`<button type="button" class="secondary-button" data-quick-cover="${escAttr(book.id)}" ${quickCoverPending.has(String(book.id))?"disabled":""}>${esc(quickCoverPending.has(String(book.id))?"Searching…":quickCoverMessages.get(String(book.id))||"Find cover")}</button>`:""}</div>`;
   }
 
 
@@ -1028,7 +1032,7 @@
       <section class="library-book-page library-book-page-left" aria-label="Book information">
         <div class="library-spread-top"><div class="library-spread-cover book-color-${bookColorIndex(book)}"><span>${bookSpineMark(book)}</span><strong>${esc(book.title)}</strong>${cover ? `<img src="${escAttr(cover)}" alt="" loading="lazy">` : ""}</div>
           <div class="library-spread-title"><h2>${esc(book.title)}</h2><p>${esc(book.author || "Author not added")}</p>${book.fandom ? `<p>${esc(book.fandom)}</p>` : ""}</div></div>
-        <label class="library-cover-upload"><span>${cover?"Replace cover":"Upload my cover"}</span><input type="file" accept="image/jpeg,image/png,image/webp" data-book-cover-upload="${escAttr(book.id)}"></label>${coverEligible(book)?`<button type="button" class="secondary-button" data-book-find-cover="${escAttr(book.id)}">Find this cover</button>`:""}<p class="muted" id="libraryCoverUploadStatus" role="status"></p>
+        <label class="library-cover-upload"><span>${cover?"Replace cover":"Upload my cover"}</span><input type="file" accept="image/jpeg,image/png,image/webp" data-book-cover-upload="${escAttr(book.id)}"></label>${coverEligible(book)?`<button type="button" class="secondary-button" data-book-find-cover="${escAttr(book.id)}">Find this cover</button>`:""}${cover?`<button type="button" class="secondary-button" data-wrong-cover="${escAttr(book.id)}">Wrong cover</button>`:""}<p class="muted" id="libraryCoverUploadStatus" role="status"></p>
         <dl class="library-spread-meta">${meta.map(([k,v])=>`<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>
         ${seriesInfo ? `<p class="library-spread-series">${esc(seriesInfo)}</p>` : ""}
         ${progressMarkup(book,bookProgress(book))}
@@ -1963,8 +1967,38 @@
     renderRecoveryCounts();
   }
   function recoveryStatus(message){byId("libraryCoverStatus").textContent=message;}
+  const quickCoverPending=new Set(),quickCoverMessages=new Map();
+  let quickCoverChain=Promise.resolve();
+  async function lookupCover(book,signal,scan){
+    const detail={title:book.title,author:book.author,bypassCache:true,coverScan:scan};
+    let failed=false,anySuccess=false,items=[];
+    for(const query of [...new Set([normalizeIsbn(book.isbn),book.title].filter(Boolean))]){
+      try{const result=await searchBookCatalogs(query,signal,detail);anySuccess=true;failed=failed||!!result.failed?.length;items.push(...result.items);}catch{failed=true;}
+      const eligible=items.filter(c=>safeCoverUrl(c.coverUrl)!==book.rejectedCoverUrl);
+      const exact=exactCoverMatch(book,eligible);if(exact)return {candidate:exact,review:false,failed,anySuccess};
+    }
+    const candidate=coverReviewMatch(book,items.filter(c=>safeCoverUrl(c.coverUrl)!==book.rejectedCoverUrl));
+    return {candidate,review:!!candidate,failed,anySuccess};
+  }
+  function queueQuickCover(id){
+    id=String(id);if(quickCoverPending.has(id)||recoveryController)return;
+    const book=findBook(id);if(!book||!coverEligible(book))return;
+    const root=app.getState(),snapshot={...book};quickCoverPending.add(id);renderBoard();
+    quickCoverChain=quickCoverChain.catch(()=>{}).then(async()=>{
+      try{
+        if(root!==app.getState())return;
+        const scan={blocked:new Set(),last:{},errors:{},reasons:{}};
+        const found=await lookupCover(snapshot,new AbortController().signal,scan);
+        const live=findBook(id);
+        if(root!==app.getState()||!live||!coverEligible(live)||coverKey(live)!==coverKey(snapshot))return;
+        if(found.candidate){live.coverUrl=safeCoverUrl(found.candidate.coverUrl);delete live.coverLookup;persist("book-cover-quick",{render:false});quickCoverMessages.delete(id);}
+        else quickCoverMessages.set(id,found.failed?"Retry cover":"No match · retry");
+      }catch{quickCoverMessages.set(id,"Retry cover");}
+      finally{quickCoverPending.delete(id);renderBoard();}
+    });
+  }
   async function findMissingCovers(all=false,retry=false,onlyId=""){
-    const root=syncRecoveryRoot();if(recoveryController||recoveryRows.length)return;
+    const root=syncRecoveryRoot();if(recoveryController||recoveryRows.length||quickCoverPending.size)return;
     const candidates=model().items.filter(b=>coverEligible(b)&&(onlyId?String(b.id)===onlyId:retry?["no-match","unavailable","partial"].includes(coverOutcome(b)):!coverOutcome(b))).sort((a,b)=>retry?(Number(a.coverLookup?.checkedAt)||0)-(Number(b.coverLookup?.checkedAt)||0):0);
     const batch=(all?candidates:candidates.slice(0,12)).map(b=>({...b}));
     if(!batch.length){recoveryStatus("No untried books remaining.");renderRecoveryCounts();return;}
@@ -1977,16 +2011,8 @@
         await Promise.all(batch.slice(i,i+1).map(async book=>{
           let candidate=null,review=false,failed=false,anySuccess=false;
           try{
-            const detail={title:book.title,author:book.author,bypassCache:retry,coverScan:scan};
-            let result=await searchBookCatalogs(normalizeIsbn(book.isbn)||book.title,controller.signal,detail);
-            failed=!!result.failed?.length;anySuccess=true;
-            candidate=exactCoverMatch(book,result.items);
-            if(!candidate&&normalizeIsbn(book.isbn)&&book.title&&book.author){
-              result=await searchBookCatalogs(book.title,controller.signal,detail);
-              failed=failed||!!result.failed?.length;anySuccess=true;
-              candidate=exactCoverMatch(book,result.items);
-            }
-            if(!candidate){candidate=coverReviewMatch(book,result.items);review=!!candidate;}
+            const found=await lookupCover(book,controller.signal,scan);
+            ({candidate,review,failed,anySuccess}=found);
           }catch{failed=true;}
           if(controller.signal.aborted||root!==app.getState())return;
           const live=findBook(book.id);
