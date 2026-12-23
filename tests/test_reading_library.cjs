@@ -111,7 +111,7 @@ assert.equal(members[0].title,"First");
 assert.equal(members[0].totalPages,null,"conflicting metadata stays unknown");
 assert.equal(members[1].seriesNumber,"2");
 assert.match(html,/id="bookCatalogEnrich"/);
-assert.ok(worker.includes("book-catalog.css?v=9"));
+assert.ok(worker.includes("book-catalog.css?v=10"));
 
 assert.ok(api.authorMatches("Kathryn Moon","Catherine Moon"));
 assert.ok(!api.authorMatches("Kathryn Jones","Catherine Moon"));
@@ -307,7 +307,7 @@ for (const id of ["bookKind", "libraryKindFilters", "bookCurrentChapter", "bookT
   assert.match(html, new RegExp(`id="${id}"`));
 }
 for (const name of ["library.js", "daily.js", "shop.js"]) {
-  const version = name === "library.js" ? "0.31.4-readingpolish1" : name === "shop.js" ? "0.31.4-kindle1" : "0.31.4-journalpaper2";
+  const version = name === "library.js" ? "0.31.4-shelfspines1" : name === "shop.js" ? "0.31.4-kindle1" : "0.31.4-journalpaper2";
   assert.ok(html.includes(`${name}?v=${version}`));
   assert.ok(worker.includes(`${name}?v=${version}`));
 }
@@ -420,6 +420,16 @@ const manga2=api.shelfSpineSpec({id:"b",kind:"manga",title:"Ouran High School Ho
 assert.equal(manga1.height,manga2.height);
 assert.equal(manga1.width,manga2.width);
 assert.equal(manga1.color,manga2.color);
+assert.notEqual(manga1.cloth,manga2.cloth);
+const haven=api.shelfSpineSpec({kind:"book",title:"Haven",series:"Kindled",seriesNumber:"1",author:"Claire Kent"});
+const hero=api.shelfSpineSpec({kind:"book",title:"Hero",series:"Kindled",seriesNumber:"2",author:"Claire Kent"});
+const mist=api.shelfSpineSpec({kind:"book",title:"A Court of Mist and Fury",series:"A Court of Thorns and Roses",seriesNumber:"2",author:"Sarah J. Maas"});
+assert.equal(haven.lines.join(" "),"Haven");
+assert.equal(haven.subtitle,"Kindled");
+assert.equal(haven.width,hero.width);assert.equal(haven.height,hero.height);
+assert.notEqual(haven.cloth,hero.cloth);
+assert.equal(mist.lines.join(" "),"A Court of Mist and Fury");
+assert.notDeepEqual([haven.width,haven.height],[mist.width,mist.height]);
 assert.equal(manga1.lines[0],"OHSHC");
 assert.equal(manga2.number,"2");
 assert.ok(api.shelfSpineSpec({kind:"book",title:"Example"}).height>manga1.height);
