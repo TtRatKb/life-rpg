@@ -22,7 +22,7 @@
   ];
   const TAG_GROUPS = {character:"Character types",relationship:"Relationship dynamics",setting:"World & setting",experience:"Reading experience"};
   const tagList = tags => { const seen=new Set();return arr(tags).filter(t=>typeof t==="string"&&t.trim()).map(t=>t.trim()).filter(t=>{const key=t.toLowerCase();if(seen.has(key))return false;seen.add(key);return true;}); };
-  const allTags = record => tagList([...arr(record?.tags),...Object.keys(TAG_GROUPS).flatMap(k=>arr(record?.tagGroups?.[k]))]);
+  const allTags = record => tagList([...groupTags(record,"general"),...Object.keys(TAG_GROUPS).flatMap(k=>groupTags(record,k))]);
   const WRITING = [[50,3,2],[150,5,3],[300,7,4],[600,10,5],[1000,10,5],[2000,15,6]];
   const DECOS = {clip:{label:"Ink paperclip",text:"📎"},tape:{label:"Rose washi tape",text:""},leaf:{label:"Little leaf",text:"🌿"},star:{label:"Golden star",text:"✦"},moon:{label:"Moon",text:"☾"},heart:{label:"Heart",text:"♡"},flower:{label:"Wildflower",text:"✿"},bookmark:{label:"Bookmark",text:"🔖"}};
   const THEMES = {parchment:"Parchment",rose:"Rose garden",sage:"Woodland",midnight:"Moonlight"};
@@ -54,11 +54,11 @@
     if (!incoming) return false;
     const existing = find(String(book.id), root);
     const next = normalized(existing, String(book.id), book);
-    const merge = (old, added) => tagList([...arr(old), ...arr(added)]);
+    const merge = (old, added,k) => canonicalTags([...arr(old), ...arr(added)],k);
     const before = JSON.stringify([next.tags, next.tagGroups]);
-    next.tags = merge(next.tags, incoming.tags);
+    next.tags = merge(next.tags, incoming.tags,"general");
     for (const key of Object.keys(TAG_GROUPS)) {
-      if (arr(incoming.tagGroups?.[key]).length) next.tagGroups[key] = merge(next.tagGroups[key], incoming.tagGroups[key]);
+      if (arr(incoming.tagGroups?.[key]).length) next.tagGroups[key] = merge(next.tagGroups[key], incoming.tagGroups[key],key);
     }
     if (before === JSON.stringify([next.tags, next.tagGroups])) return false;
     next.updatedAt = Date.now();
@@ -300,33 +300,60 @@
     setting:["Magic","Dragons","Fae","Shifters","Witches","Demons","Vampires","Academy","Royalty","Small Town","Urban Fantasy","Otherworld","Historical","Quest","Mythology","Cozy Village","Space"],
     experience:["Cozy","Funny","Heartwarming","Angsty","Emotional Damage","Spicy","Suspenseful","Addictive","Comfort Read","Reread Worthy","Slow Paced","Fast Paced","Plot Heavy","Character Driven","Romance Focused","Wholesome","Dark"]
   };
-  const groupTags=(r,k)=>k==="general"?arr(r?.tags):arr(r?.tagGroups?.[k]);
+  // Normalize spelling and explicit roles without guessing character gender.
+  const tagIdentity=value=>String(value||"").normalize("NFKC").toLowerCase().replace(/[-_]+/g," ").replace(/\s+/g," ").trim();
+  function canonicalTag(value,k="general"){
+    if(typeof value!=="string"||!value.trim())return "";
+    let raw=value.trim().replace(/\s+/g," "),role="";
+    if(k==="character"){
+      const suffix=raw.match(/\s*\(?\b(MMC|FMC)\)?$/i),prefix=raw.match(/^(MMC|FMC)\s*[:–-]?\s+/i);
+      if(suffix&&suffix.index>0){role=suffix[1].toUpperCase();raw=raw.slice(0,suffix.index).trim();}
+      else if(prefix){role=prefix[1].toUpperCase();raw=raw.slice(prefix[0].length).trim();}
+    }
+    const key=tagIdentity(raw),known=[...Object.values(STARTER_TAGS).flat(),"Competent","Strong"];
+    const label=known.find(t=>tagIdentity(t)===key)||raw;
+    return label+(role?" ("+role+")":"");
+  }
+  function canonicalTags(values,k){
+    const map=new Map();
+    for(const value of arr(values)){const label=canonicalTag(value,k),key=tagIdentity(label);if(label&&!map.has(key))map.set(key,label);}
+    return [...map.values()];
+  }
+  const groupTags=(r,k)=>canonicalTags(k==="general"?r?.tags:r?.tagGroups?.[k],k);
+  function tagVocabulary(root=app.getState()){
+    return "Existing tag vocabulary (reuse exact labels; add a new English tag only if none fits):\n"+Object.keys(STARTER_TAGS).map(k=>(k==="general"?"Genres & tropes":TAG_GROUPS[k])+": "+tagPool(root,k).join(", ")).join("\n");
+  }
   function tagPool(root,k,extra=[]){
     if(!own(STARTER_TAGS,k))return [];
-    return tagList([...STARTER_TAGS[k],...arr(root.bookJournalV1?.tagPool?.[k]),...records(root).flatMap(r=>groupTags(r,k)),...extra]);
+    return canonicalTags([...STARTER_TAGS[k],...arr(root.bookJournalV1?.tagPool?.[k]),...records(root).flatMap(r=>groupTags(r,k)),...extra],k);
   }
   function rememberedTags(root,next,extra={}){
     const pool={...obj(root.bookJournalV1?.tagPool)};
     for(const k of Object.keys(STARTER_TAGS))pool[k]=tagPool(root,k,[...groupTags(next,k),...arr(extra[k])]);
     return pool;
   }
-  let tagDraftPool={},tagSearch={};
+  let tagDraftPool={},tagSearch={},tagExpanded={},tagRole="any";
   function tagChips(k){
     const selected=groupTags(draft,k),chosen=new Set(selected.map(x=>String(x).toLowerCase()));
     const term=String(tagSearch[k]||"").trim().toLowerCase();
     const pool=tagPool(app.getState(),k,[...selected,...arr(tagDraftPool[k])]);
-    return pool.filter(t=>!term||t.toLowerCase().includes(term)).sort((a,b)=>Number(chosen.has(b.toLowerCase()))-Number(chosen.has(a.toLowerCase()))).map(t=>`<button type="button" class="bj-tag-chip" data-bj-tag-toggle="${esc(k)}" data-tag-value="${esc(t)}" aria-pressed="${chosen.has(t.toLowerCase())}">${esc(t)}</button>`).join("")||"<small>No matching tags. Add your own below.</small>";
+    const options=k==="character"&&tagRole!=="any"?canonicalTags([...selected,...pool.filter(t=>! /\((?:MMC|FMC)\)$/.test(t)).map(t=>t+" ("+tagRole+")"),...pool.filter(t=>t.endsWith("("+tagRole+")"))],k):pool;
+    const starter=new Set(canonicalTags(STARTER_TAGS[k],k).map(tagIdentity));
+    const matches=options.filter(t=>!term||t.toLowerCase().includes(term)).sort((a,b)=>Number(chosen.has(b.toLowerCase()))-Number(chosen.has(a.toLowerCase()))||Number(!starter.has(tagIdentity(b)))-Number(!starter.has(tagIdentity(a))));
+    const visible=term||tagExpanded[k]?matches:matches.slice(0,selected.length+12);
+    return visible.map(t=>`<button type="button" class="bj-tag-chip" data-bj-tag-toggle="${esc(k)}" data-tag-value="${esc(t)}" aria-pressed="${chosen.has(t.toLowerCase())}">${esc(t)}</button>`).join("")+(visible.length<matches.length?'<button type="button" class="bj-tag-chip" data-bj-tag-expand="'+k+'">Show '+(matches.length-visible.length)+' more</button>':tagExpanded[k]&&!term?'<button type="button" class="bj-tag-chip" data-bj-tag-expand="'+k+'">Show less</button>':"") || "<small>No matching tags. Add your own below.</small>";
   }
   function tagPage(){
-    return `<div class="bj-section-heading"><div><h3>What makes this story yours?</h3><p>Tap the tags that fit. New tags become available for every other book after saving.</p></div><strong data-bj-tag-count>${allTags(draft).length} selected</strong></div><div class="bj-tag-grid">${Object.entries({general:"Genres & tropes",...TAG_GROUPS}).map(([k,label])=>`<section class="bj-tag-panel"><h3>${label}</h3><div class="bj-tag-actions"><input type="search" data-bj-tag-search="${k}" value="${esc(tagSearch[k]||"")}" placeholder="Find or type a new tag…" aria-label="Find or add ${label}"><button type="button" data-bj-tag-create="${k}">+ Add</button></div><div class="bj-tag-chips" data-bj-tag-chips="${k}">${tagChips(k)}</div></section>`).join("")}</div>`;
+    return `<div class="bj-section-heading"><div><h3>What makes this story yours?</h3><p>Choose the tags that fit. Search for more or add your own. Character tags are neutral unless you choose MMC or FMC.</p></div><strong data-bj-tag-count>${allTags(draft).length} selected</strong></div><div class="bj-tag-grid">${Object.entries({general:"Genres & tropes",...TAG_GROUPS}).map(([k,label])=>`<section class="bj-tag-panel"><h3>${label}</h3>${k==="character"?`<div class="bj-tag-roles">${["any","MMC","FMC"].map(role=>`<button type="button" data-bj-tag-role="${role}" aria-pressed="${role===tagRole}">${role==="any"?"Any character":role}</button>`).join("")}</div>`:""}<div class="bj-tag-actions"><input type="search" data-bj-tag-search="${k}" value="${esc(tagSearch[k]||"")}" placeholder="Find or type a new tag…" aria-label="Find or add ${label}"><button type="button" data-bj-tag-create="${k}">+ Add</button></div><div class="bj-tag-chips" data-bj-tag-chips="${k}">${tagChips(k)}</div></section>`).join("")}</div>`;
   }
-  function setGroupTags(k,values){if(k==="general")draft.tags=tagList(values);else draft.tagGroups[k]=tagList(values);}
+  function setGroupTags(k,values){if(k==="general")draft.tags=canonicalTags(values,k);else draft.tagGroups[k]=canonicalTags(values,k);}
   function refreshTags(k){dialog.querySelector(`[data-bj-tag-chips="${k}"]`).innerHTML=tagChips(k);dialog.querySelector("[data-bj-tag-count]").textContent=allTags(draft).length+" selected";touch();}
   function createTag(k){
     if(!own(STARTER_TAGS,k))return;
     const field=dialog.querySelector(`[data-bj-tag-search="${k}"]`),value=field.value.trim();
     if(!value||value.length>100)return;
-    const tag=tagPool(app.getState(),k,groupTags(draft,k)).find(t=>t.toLowerCase()===value.toLowerCase())||value;
+    const canonical=canonicalTag(k==="character"&&tagRole!=="any"&&!/\b(?:MMC|FMC)\b/i.test(value)?value+" ("+tagRole+")":value,k);
+    const tag=tagPool(app.getState(),k,groupTags(draft,k)).find(t=>tagIdentity(t)===tagIdentity(canonical))||canonical;
     tagDraftPool[k]=tagList([...arr(tagDraftPool[k]),tag]);setGroupTags(k,[...groupTags(draft,k),tag]);
     tagSearch[k]="";field.value="";refreshTags(k);field.focus();
   }
@@ -353,7 +380,7 @@
     if(!probe||!book)return;
     const pages=[],registers=[],link=readingLink,stars=readingStars;
     const header=(title,key,label)=>'<div class="bj-reading-page-heading"><h2>'+esc(title)+'</h2>'+link(key,label)+'</div>';
-    const dates=[["Started",book.startedAt],["Finished",book.finishedAt]].filter(([,d])=>readingDate(d)).map(([l,d])=>'<p><small>'+l+'</small> '+esc(readingDate(d).toLocaleDateString())+'</p>').join("");
+    const dates=[["Started",book.startedAt],["Finished",book.finishedAt]].filter(([,d])=>readingDate(d)).map(([l,d])=>'<p><small>'+l+'</small> '+esc(readingDate(d).toLocaleDateString())+'</p>').join("")+link("history","Edit reading dates");
     const add=(html)=>pages.push(html);
     const register=(label)=>registers.push({label,page:pages.length});
     const body=(value,cls="")=>'<p class="bj-reading-text '+cls+'">'+esc(value)+'</p>';
@@ -441,17 +468,7 @@
     quotes: "Favourite quotes"
   };
 
-  function characterPrompt(record, book) {
-    return [
-      "I’m going to talk freely about characters from this book. Wait for my voice note, then turn my reactions into character profiles in my language. Use first person for why I love them and preserve my enthusiasm and phrasing. Use only what I actually say. Do not invent details, quotes, tags, or spoilers. Leave optional fields out when I don’t mention them. Include a rating from 0.5 to 5 in half-star steps only if I explicitly give one. Mark favorite as true only if I call them a favourite. Return one JSON object with the exact schema and bookId below.",
-      JSON.stringify({
-        schema: "life-rpg-book-characters-v1",
-        bookId: record.bookId,
-        book: { title: book.title, author: book.author },
-        characters: [{ name: "", personality: "", whyILoveThem: "", moments: "", quotes: "", tags: [], rating: null, favorite: false }]
-      }, null, 2)
-    ].join("\n\n");
-  }
+  function characterPrompt(record, book){return importPrompt(record,book);}
 
   function prepareCharacterImport(data, record) {
     if (!Array.isArray(data.characters) || !data.characters.length || data.characters.length > 30) {
@@ -506,7 +523,7 @@
 
   function characterEditor() {
     return `<div class="bj-section-heading"><h3>Characters</h3><div>
-      <button type="button" data-bj-character-prompt>ChatGPT character prompt</button>
+      <button type="button" data-bj-character-prompt>ChatGPT journal interview</button>
       <button type="button" data-bj-add-character>Add character</button>
     </div></div><div class="bj-entry-list">${draft.characters.map((character, i) => `
       <article class="bj-entry">
@@ -551,16 +568,26 @@
 
   function importPrompt(record,book) {
     return [
-      "I will dictate my thoughts about this book in a voice message. Listen until I have finished. Turn only my own opinions into a natural, first-person journal entry in my language. Do not invent details, ratings, quotes, tags or pad the text. If I only want to tag a TBR book, omit the journal entry. Output one JSON object, without commentary, using the following schema. Omit unknown fields. Keep bookId exactly as supplied.",
-      JSON.stringify({schema:"life-rpg-book-notes-v1",bookId:record.bookId,book:{title:book.title,author:book.author},ratings:{overall:4.5},feels:{spice:3},tagGroups:{character:["Golden Retriever"],relationship:[],setting:[],experience:[]},tags:[],prompts:{review:"Only if dictated"},notes:[{text:"My own thoughts",position:"",date:today()}],quotes:[]},null,2),
-      "The values above are examples, not facts. Optional rating keys: "+ratingKeys(book).join(", ")+". Use half stars 0.5–5. Intensity keys (whole numbers 0–5): "+Object.keys(FEELS).join(", ")+". Reflection keys: "+PROMPTS.map(p=>p[0]).join(", ")+". Use either reflections or diary entries, not both for identical text. Include only exact quotes I supply. If uncertain about tags, omit them. Never include receipts, XP, IDs for notes, or unrelated fields."
+      "Act as my reading journal interviewer. FIRST wait for my voice message. I may ramble about the whole book, story, relationship, characters and reading experience in one go. Keep my own tone and language, including enthusiasm. Do not invent details, ratings, quotes, tags or opinions. Ask a small grouped set of follow-up questions ONLY about meaningful gaps not already answered, e.g. a rating if I want one, interesting moments or favourite characters. Never repeat questions I already answered; let me skip any question. Do not ask me to repeat a separate character interview. If I say DNF, ask what didn't work and why I stopped, not ending questions. If I say TBR, only tag if requested. After I say EXPORT (or that I am done), return exactly ONE JSON object, no commentary. Sort my thoughts into the matching reflection fields, and named character profiles. Keep a natural free review if I actually gave one; avoid pasting the same paragraph into several fields. Omit unanswered fields, never fill placeholders.",
+      JSON.stringify({schema:"life-rpg-book-notes-v1",bookId:record.bookId,book:{title:book.title,author:book.author},ratings:{},feels:{},tagGroups:{character:[],relationship:[],setting:[],experience:[]},tags:[],prompts:{},notes:[],quotes:[],characters:[]},null,2),
+      "Keep bookId and schema exactly. Current reading status: "+(book.status||"unknown")+". Rating keys: "+ratingKeys(book).join(", ")+" (0.5–5 in half-stars, only if explicitly given). Intensity keys (whole numbers 0–5): "+Object.keys(FEELS).join(", ")+". Reflection keys and meanings: "+PROMPTS.map(p=>p[0]+" = "+p[1]).join("; ")+". Each diary or quote object can contain text, position and date (YYYY-MM-DD if known); quotes only exact text I supply. Each character object may contain name (required), personality, whyILoveThem, moments, quotes, tags, rating and favorite (true only if explicitly named a favourite). Use distinct, first-person character reflections. No receipts, XP, IDs for notes, or unrelated fields. Never invent or pad content. Prefer existing tags. MMC/FMC qualifiers only if supported; otherwise neutral. Do not add a synonym when an existing tag fits.",
+      tagVocabulary()
     ].join("\n\n");
+  }
+  function parseImportJson(raw){
+    const clean=raw.trim().replace(/^\uFEFF/,"");
+    try{return JSON.parse(clean);}catch{}
+    const blocks=[...clean.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi)];
+    if(blocks.length===1){try{return JSON.parse(blocks[0][1].trim());}catch{}}
+    if(!blocks.length){const start=clean.indexOf("{"),end=clean.lastIndexOf("}");if(start>=0&&end>start)try{return JSON.parse(clean.slice(start,end+1));}catch{}}
+    throw Error("Invalid JSON: no valid export found. Ask ChatGPT to EXPORT one complete JSON object, then copy it here.");
   }
   function prepareImport(raw,record,book) {
     if(typeof raw!=="string"||raw.length>200000)throw Error("Paste a JSON object of at most 200,000 characters.");
     let data;
-    try{data=JSON.parse(raw.trim().replace(/^```(?:json)?\s*/i,"").replace(/\s*```$/,""));}catch{throw Error("Invalid JSON. Copy the complete ChatGPT response.");}
-    if(!data||!["life-rpg-book-notes-v1","life-rpg-book-characters-v1"].includes(data.schema)||data.bookId!==record.bookId)throw Error("This import belongs to another book or uses an unsupported format.");
+    data=parseImportJson(raw);
+    if(!data||!["life-rpg-book-notes-v1","life-rpg-book-characters-v1"].includes(data.schema))throw Error("Unsupported or missing schema. Use the book’s current ChatGPT prompt and ask it to EXPORT.");
+    if(data.bookId!==record.bookId)throw Error("The export belongs to another book or has no matching bookId. Copy the prompt from this book and ask ChatGPT to export using that exact bookId.");
     if (data.schema === "life-rpg-book-characters-v1") return prepareCharacterImport(data, record);
     const next=copy(record), changes=[], skipped=[];
     const textValue=(value,max=20000)=>typeof value==="string"&&value.trim()&&value.length<=max?value.trim():null;
@@ -572,14 +599,14 @@
     for(const k of ratingKeys(book))if(typeof data.ratings?.[k]==="number")setMissing("ratings",k,val(data.ratings[k]));
     for(const k of Object.keys(FEELS))if(typeof data.feels?.[k]==="number")setMissing("feels",k,feel(data.feels[k]));
     for(const [k] of PROMPTS)setMissing("prompts",k,textValue(data.prompts?.[k]));
-    const mergeTags=(old,incoming,label)=>{
-      const known=new Set(tagList(old).map(t=>t.toLowerCase()));
-      const added=tagList(arr(incoming).slice(0,100).filter(x=>typeof x==="string"&&x.length<=100)).filter(t=>!known.has(t.toLowerCase()));
+    const mergeTags=(old,incoming,label,k)=>{
+      const existing=canonicalTags(old,k),known=new Set(existing.map(tagIdentity));
+      const added=canonicalTags(arr(incoming).slice(0,100).filter(x=>typeof x==="string"&&x.length<=100),k).filter(t=>!known.has(tagIdentity(t)));
       if(added.length)changes.push(label+": "+added.join(", "));
-      return [...arr(old),...added];
+      return [...existing,...added];
     };
-    next.tags=mergeTags(next.tags,data.tags,"Tags");
-    for(const k of Object.keys(TAG_GROUPS))if(Array.isArray(data.tagGroups?.[k]))next.tagGroups[k]=mergeTags(next.tagGroups[k],data.tagGroups[k],TAG_GROUPS[k]);
+    next.tags=mergeTags(next.tags,data.tags,"Tags","general");
+    for(const k of Object.keys(TAG_GROUPS))if(Array.isArray(data.tagGroups?.[k]))next.tagGroups[k]=mergeTags(next.tagGroups[k],data.tagGroups[k],TAG_GROUPS[k],k);
     for(const type of ["notes","quotes"]){
       const seen=new Set(arr(next[type]).map(n=>String(n?.text||"").trim().replace(/\s+/g," ")));
       for(const row of arr(data[type]).slice(0,100)){
@@ -589,11 +616,15 @@
         changes.push(type+": "+tx);
       }
     }
+    if(Array.isArray(data.characters)&&data.characters.length){
+      const imported=prepareCharacterImport(data,next);
+      return {next:imported.next,changes:[...changes,...imported.changes],skipped:[...skipped,...imported.skipped]};
+    }
     return {next,changes,skipped};
   }
   let importText="",importError="",importPreview=null,importingCharacters=false;
   function importPage(){
-    return `<section class="bj-thoughts"><h3>${importingCharacters ? "Talk about your favourite characters" : "Voice notes & ChatGPT"}</h3><p>Copy the prompt into ChatGPT, dictate your thoughts, then paste the JSON here. Preview the changes, add them to your draft, and choose Save journal.</p><label class="bj-prompt"><strong>Copy this prompt</strong><textarea data-bj-copy-source readonly rows="4">${esc((importingCharacters ? characterPrompt : importPrompt)(draft,currentBook()))}</textarea></label><button type="button" data-bj-copy-prompt>Copy ChatGPT prompt</button><label class="bj-prompt"><strong>Paste JSON</strong><textarea data-bj-import-text rows="6" placeholder="Paste the complete JSON…">${esc(importText)}</textarea></label><button type="button" data-bj-preview>Preview import</button><p role="status" data-bj-import-feedback>${esc(importError)}</p>${importPreview?`<div class="bj-paper-grid"><section><h3>New content</h3>${importPreview.changes.length?importPreview.changes.map(x=>`<p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(x)}</p>`).join(""):"<p>No new content.</p>"}</section><section><h3>Preserved content</h3>${importPreview.skipped.map(x=>`<p>${esc(x)}</p>`).join("")||"<p>No conflicts.</p>"}</section></div><button type="button" data-bj-apply ${importPreview.changes.length?"":"disabled"}>Add to journal draft</button>`:""}</section>`;
+    return `<section class="bj-thoughts"><h3>One conversation · whole book journal</h3><p>Copy the prompt into ChatGPT. Talk freely about everything, answer optional follow-ups and say EXPORT when done. Paste the final JSON here. Review and save the combined reflections, ratings, tags and character profiles.</p><label class="bj-prompt"><strong>Copy this prompt</strong><textarea data-bj-copy-source readonly rows="4">${esc((importingCharacters ? characterPrompt : importPrompt)(draft,currentBook()))}</textarea></label><button type="button" data-bj-copy-prompt>Copy ChatGPT prompt</button><label class="bj-prompt"><strong>Paste JSON</strong><textarea data-bj-import-text rows="6" placeholder="Paste the complete JSON…">${esc(importText)}</textarea></label><button type="button" data-bj-preview>Preview import</button><p role="status" data-bj-import-feedback>${esc(importError)}</p>${importPreview?`<div class="bj-paper-grid"><section><h3>New content</h3>${importPreview.changes.length?importPreview.changes.map(x=>`<p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(x)}</p>`).join(""):"<p>No new content.</p>"}</section><section><h3>Preserved content</h3>${importPreview.skipped.map(x=>`<p>${esc(x)}</p>`).join("")||"<p>No conflicts.</p>"}</section></div><button type="button" data-bj-apply ${importPreview.changes.length?"":"disabled"}>Add to journal draft</button>`:""}</section>`;
   }
   function position(book) {
     if(["fanfiction","manga","manhwa","webtoon"].includes(book?.kind))return book.progressUnit==="volumes"?`Volume ${book.currentVolume||""}`:`Chapter ${book.currentChapter||""}`;
@@ -963,7 +994,9 @@
     const book=currentBook(),history=completedReads(book),active=book.activeReread;
     const rows=[...history,...(active?[{...active,reread:true,active:true}]:[])];
     const dateLabel=value=>readingDate(value)?.toLocaleDateString()||"Unknown";
+    const dateInput=value=>{const d=readingDate(value);return d?[d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-"):"";};
     return `<div class="bj-section-heading"><div><h3>Reading history</h3><p>Every recorded reading round has its own dates and optional reflection. Your main ratings and earlier highlights stay intact.</p></div></div>
+      ${bookFor(draft.bookId)?`<section class="bj-date-correction"><h3>Correct reading dates</h3><div><label>Started<input type="date" data-bj-date-start value="${dateInput(book.startedAt)}" max="${today()}"></label><label>Finished<input type="date" data-bj-date-finish value="${dateInput(book.finishedAt)}" max="${today()}" ${book.status!=="finished"||active?"disabled":""}></label><button type="button" data-bj-date-save>Save dates</button></div><small>Leave unknown dates blank. Corrects the current/latest reading round, without logging pages or rewards.</small><p data-bj-date-feedback role="status"></p></section>`:""}
       ${book.status==="finished"&&bookFor(draft.bookId)&&!active?`<button type="button" data-bj-reread-start>↻ Start reread</button>`:""}
       <div class="bj-history-timeline">${rows.length?rows.map((run,i)=>{
         const note=arr(draft.rereadNotes).find(n=>n?.readId===run.id)||{};
@@ -1440,7 +1473,7 @@
       rootAtOpen=app.getState();baseJSON=JSON.stringify(record||null);
       draft=normalized(record,bookId,book);mode="detail";tab=tabs.some(([k])=>k===initialTab)?initialTab:"ratings";selectedDeco=null;
     }else{mode="index";journalSpread=0;draft=null;}
-    dirty=false;retry=false;tagDraftPool={};tagSearch={};resetClippings();importText="";importError="";importPreview=null;importingCharacters=false;
+    dirty=false;retry=false;tagDraftPool={};tagSearch={};tagExpanded={};tagRole="any";resetClippings();importText="";importError="";importPreview=null;importingCharacters=false;
     if(!dialog.open) { if(window.LifeRPGModalManager?.show) window.LifeRPGModalManager.show(dialog); else dialog.showModal(); }
     render();return true;
   }
@@ -1551,12 +1584,19 @@
     }
     if(mode==="adventure"&&Object.keys(d).some(key=>key.startsWith("bjChallenge")))return challengeClick(d);
     if(!draft)return;
+    if(d.bjTagRole!==undefined&&["any","MMC","FMC"].includes(d.bjTagRole)){tagRole=d.bjTagRole;render(false);return;}
+    if(d.bjTagExpand!==undefined&&own(STARTER_TAGS,d.bjTagExpand)){const k=d.bjTagExpand;tagExpanded[k]=!tagExpanded[k];dialog.querySelector(`[data-bj-tag-chips="${k}"]`).innerHTML=tagChips(k);return;}
     if(d.bjTagToggle!==undefined&&own(STARTER_TAGS,d.bjTagToggle)){
       const k=d.bjTagToggle,tag=d.tagValue,current=groupTags(draft,k),has=current.some(t=>t.toLowerCase()===tag.toLowerCase());
       setGroupTags(k,has?current.filter(t=>t.toLowerCase()!==tag.toLowerCase()):[...current,tag]);b.setAttribute("aria-pressed",String(!has));dialog.querySelector("[data-bj-tag-count]").textContent=allTags(draft).length+" selected";touch();return;
     }
     if(d.bjTagCreate!==undefined){createTag(d.bjTagCreate);return;}
     if(d.bjScore!==undefined){const [kind,k,n]=d.bjScore.split(":");const el=dialog.querySelector(kind==="rating"?`[data-bj-rating="${k}"]`:`[data-bj-feel="${k}"]`);if(el){el.value=n;input({target:el});}return;}
+    if(d.bjDateSave!==undefined){
+      const feedback=dialog.querySelector("[data-bj-date-feedback]");
+      if(rootAtOpen!==app.getState()){feedback.textContent="Your save changed. Reopen this book.";return;}
+      try{const saved=window.LifeRPGLibrary?.correctReadingDates(draft.bookId,dialog.querySelector("[data-bj-date-start]").value,dialog.querySelector("[data-bj-date-finish]").disabled?"":dialog.querySelector("[data-bj-date-finish]").value);render(false);dialog.querySelector("[data-bj-date-feedback]").textContent=saved===false?"Save failed. Retry or export progress.":"Dates corrected.";}catch(error){feedback.textContent=error.message;}return;
+    }
     if(d.bjRereadStart!==undefined){if(dirty||retry){updateFeedback("Save your journal before starting a reread.");return;}const bookId=draft.bookId;if(window.LifeRPGLibrary?.startReread?.(bookId)){if(open(bookId)){tab="history";render();}}return;}
     if(d.bjClippingPreview!==undefined){
       try{clippingPreview=parseClippings(clippingText);clippingMessage=clippingPreview.groups.length?"Select the matching book header.":"No supported highlight entries found.";}catch(error){clippingPreview=null;clippingMessage=error.message;}clippingGroup="";render(false);return;
@@ -1657,6 +1697,6 @@
     window.addEventListener("beforeunload",e=>{if(dialog.open&&(dirty||retry||seriesDirty||favoriteRetry||moodRetry)){e.preventDefault();e.returnValue="";}});
   }
   document.addEventListener("click",e=>{const b=e.target.closest?.("[data-open-book-journal]");if(b){e.preventDefault();if(open(b.dataset.openBookJournal||null,b.dataset.journalTab||"memory")&&b.dataset.journalMode)changeMode(b.dataset.journalMode);}});
-  window.LifeRPGBookJournal={open,effort,milestones,skillReceipts,wrap,summary,allTags,prepareImport,mergeCatalogTags,seriesGroups,readingStats,awardCandidates,awardsForBook,parseClippings,mergeClippings,completedReads,tagPool,reviewIndexRows,readingActivity,pageTone,challengeReadRows,challengeLetter,challengeBooks,challengeTasks,challengeProgress,bingoLines,personalFavorites,favoriteRows,authorKey,characterKey,moodBoard,moodGeometry};
+  window.LifeRPGBookJournal={open,effort,milestones,skillReceipts,wrap,summary,allTags,prepareImport,mergeCatalogTags,seriesGroups,readingStats,awardCandidates,awardsForBook,parseClippings,mergeClippings,completedReads,tagPool,reviewIndexRows,readingActivity,pageTone,challengeReadRows,challengeLetter,challengeBooks,challengeTasks,challengeProgress,bingoLines,personalFavorites,favoriteRows,authorKey,characterKey,moodBoard,moodGeometry,canonicalTag,tagVocabulary};
   if (typeof window.dispatchEvent === "function" && typeof CustomEvent === "function") window.dispatchEvent(new CustomEvent("life-rpg:book-journal-ready"));
 })();
