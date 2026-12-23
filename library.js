@@ -1350,7 +1350,7 @@
       }
       try {
         const scan=detail?.coverScan;
-        if(scan?.blocked.has(provider)){failed.add(provider);return [];}
+        if(scan?.blocked.has(provider)){if(Date.now()-(scan.last[provider]||0)<60000){failed.add(provider);return [];}scan.blocked.delete(provider);scan.errors[provider]=0;}
         if(scan){const delay=Math.max(0,1200-(Date.now()-(scan.last[provider]||0)));if(delay)await new Promise(r=>setTimeout(r,delay));if(signal?.aborted)return [];scan.last[provider]=Date.now();}
         let data,editionSearch=provider==="Open Library"&&isbn&&scan;
         if(editionSearch){
@@ -1377,7 +1377,7 @@
     if(signal?.aborted) throw new Error("Search canceled.");
     // Series author searches need a second route: many volumes don't index a series name.
     // Fuzzy Solr tokens are escaped by normalization above. Retry successful providers only.
-    const likely=collected.some(item=>relevantMatch(item,baseTitle)&&authorMatches(item.author,author));
+    const likely=collected.some(item=>relevantMatch(item,baseTitle)&&authorMatches(item.author,author)&&(!detail?.coverScan||safeCoverUrl(item.coverUrl)));
     if(!isbn && (seriesSearch && author || !likely)) {
       const tasks=[];
       const authorTokens=searchTokens(author);
