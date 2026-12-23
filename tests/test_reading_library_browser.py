@@ -89,6 +89,57 @@ class ReadingLibraryBrowserTests(unittest.TestCase):
         self.assertEqual(before[1]["currentPage"], after[1]["currentPage"])
         self.assertEqual([], p.evaluate("LifeRPGApp.getState().bookLibrary.logs"))
 
+    def test_quick_edit_series_suggestions_filters_and_purpose(self):
+        p = self.page
+        p.set_viewport_size({"width": 1280, "height": 900})
+        p.add_style_tag(path=str(ROOT / "styles.css"))
+        p.add_style_tag(path=str(ROOT / "book-catalog.css"))
+        p.evaluate("""() => {
+          const s=LifeRPGApp.getState();
+          for(const [id,title,author] of [["a1","Example Cycle 1","Writer"],["a2","Example Cycle 2","Writer"],["a3","Example Cycle 3","Writer"],["different","Example Cycle 4","Other"],["single","Knowledge Example","Writer"]]){
+            s.bookLibrary.items.push({id,title,author,kind:"book",role:"fun",status:"want",source:"physical",ownership:"owned",createdAt:Date.now(),updatedAt:Date.now(),currentPage:12,totalPages:190,finishedAt:null});
+          }
+          LifeRPGApp.saveState();LifeRPGApp.renderAll();
+        }""")
+        p.locator("#libraryBulkEditOpen").click()
+        dialog=p.locator("#libraryBulkEditDialog")
+        self.assertGreater(dialog.bounding_box()["width"],1100)
+        self.assertGreater(p.locator("#libraryBulkEditAll").bounding_box()["width"],20)
+        p.locator("#libraryBulkFilter-structure").select_option("series")
+        group=p.locator(".library-edit-group").filter(has_text="Example Cycle")
+        self.assertEqual(1,group.count())
+        self.assertIn("Suggested series",group.inner_text())
+        group.locator("[data-group-manga]").click()
+        group.locator("[data-select-group]").check()
+        p.locator("#libraryBulkEdit-role").select_option("japanese")
+        p.locator("#libraryBulkEdit-status").select_option("finished")
+        p.locator("#libraryBulkEditApply").click()
+        group.locator("[data-expand-group]").click()
+        p.locator('[data-classification-id="a2"] [data-field="status"]').select_option("want")
+        group.locator("[data-group-done]").click()
+        self.assertEqual(0,group.count())
+        p.locator("#libraryBulkEditSave").click()
+        self.assertTrue(dialog.is_visible())
+        items=p.evaluate("LifeRPGLibrary.getItems()")
+        by_id={x["id"]:x for x in items}
+        self.assertEqual("manga",by_id["a1"]["kind"])
+        self.assertEqual("Example Cycle",by_id["a1"]["series"])
+        self.assertEqual("2",by_id["a2"]["seriesNumber"])
+        self.assertEqual("want",by_id["a2"]["status"])
+        self.assertEqual("finished",by_id["a3"]["status"])
+        self.assertIsNone(by_id["a3"]["finishedAt"])
+        self.assertEqual("japanese",by_id["a1"]["role"])
+        self.assertEqual(12,by_id["a1"]["currentPage"])
+        self.assertEqual("book",by_id["different"]["kind"])
+        p.locator("#libraryBulkFilter-review").select_option("reviewed")
+        self.assertEqual(1,group.count())
+        p.locator("#libraryBulkFilter-review").select_option("pending")
+        p.locator("#libraryBulkFilter-structure").select_option("single")
+        p.locator("#libraryBulkEditSearch").fill("Knowledge Example")
+        p.locator('[data-classification-id="single"] [data-field="role"]').select_option("knowledge")
+        p.locator("#libraryBulkEditSave").click()
+        self.assertEqual("knowledge",p.evaluate("LifeRPGLibrary.findBook('single').role"))
+
     def test_catalog_search_series_import_and_duplicate_safety(self):
         # Simulated independent providers (no personal data or live third-party calls).
         def google(route):

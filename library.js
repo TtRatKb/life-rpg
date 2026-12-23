@@ -2884,6 +2884,10 @@
     let changed=false;
     const set=(key,value)=>{if(book[key]!==value){book[key]=value;changed=true;}};
     if(Object.hasOwn(KINDS,patch.kind))set("kind",patch.kind);
+    if(Object.hasOwn(ROLES,patch.role))set("role",patch.role);
+    if(!book.series&&typeof patch.series==="string"&&patch.series.trim())set("series",patch.series.trim());
+    if(!book.seriesNumber&&typeof patch.seriesNumber==="string"&&/^\d{1,3}$/.test(patch.seriesNumber))set("seriesNumber",patch.seriesNumber);
+    if(patch.reviewed===true&&!book.classificationReviewedAt)set("classificationReviewedAt",now);
     if(Object.hasOwn(OWNERSHIP,patch.ownership)){
       set("ownership",patch.ownership);
       set("ownedSource",patch.ownership==="owned"?(book.ownedSource||book.source):"");
@@ -2897,53 +2901,144 @@
     return changed;
   }
 
+  // Explicit series are authoritative. Infer candidates only when the same
+  // known author has at least two distinct numbered titles with a common stem.
+  // Never infer that a numbered series is manga: the user chooses the medium.
+  function classificationGroups(items){
+    const map=new Map(), singles=[];
+    const norm=value=>String(value||"").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu," ").trim();
+    for(const book of items){
+      const title=String(book.title||"").trim(),author=norm(book.author);
+      const tail=title.match(/^(.+?)\s+(?:(?:vol(?:ume)?\.?|band|bd\.?|#)\s*)?\(?(\d{1,3})\)?$/i) ||
+        title.match(/^(.+?)\s*[-–—:]\s*(?:(?:vol(?:ume)?\.?|band|bd\.?|#)\s*)?(\d{1,3})$/i);
+      const stem=tail?.[1]?.replace(/\s*[-–—:,]\s*$/,"").trim()||"";
+      const explicit=String(book.series||"").trim(),name=explicit||stem,key=norm(name);
+      const number=String(book.seriesNumber||((!explicit||norm(stem)===key)&&tail?Number(tail[2]):""));
+      if(!key||(!explicit&&(!author||!tail||Number(tail[2])<1))){singles.push(book);continue;}
+      const groupKey=JSON.stringify([key,author]);
+      const group=map.get(groupKey)||{key:groupKey,name,author:book.author||"",explicit:false,members:[]};
+      if(explicit){group.name=explicit;group.explicit=true;}
+      group.members.push({book,number});map.set(groupKey,group);
+    }
+    const groups=[];
+    for(const g of map.values()){
+      const distinct=new Set(g.members.map(m=>m.number).filter(Boolean));
+      if(g.members.length<2||(!g.explicit&&distinct.size<2)){singles.push(...g.members.map(m=>m.book));continue;}
+      g.members.sort((a,b)=>a.number.localeCompare(b.number,undefined,{numeric:true})||String(a.book.title).localeCompare(String(b.book.title)));
+      groups.push(g);
+    }
+    groups.sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
+    singles.sort((a,b)=>String(a.title).localeCompare(String(b.title),undefined,{numeric:true}));
+    return {groups,singles};
+  }
+
   function bindBulkEdit(){
     const dialog=byId("libraryBulkEditDialog");
     if(!dialog)return;
     const table=byId("libraryBulkEditRows"), search=byId("libraryBulkEditSearch");
     const count=byId("libraryBulkEditCount"), selectAll=byId("libraryBulkEditAll");
-    const fields={kind:KINDS,status:STATUSES,ownership:OWNERSHIP};
-    let root=null, drafts=new Map(), selected=new Set(), visible=[];
+    const fields={kind:KINDS,status:STATUSES,ownership:OWNERSHIP,role:ROLES};
+    const filterNames=["kind","status","role","structure","review"];
+    let root=null,drafts=new Map(),selected=new Set(),visible=[],expanded=new Set(),catalog={groups:[],singles:[]},byBook=new Map(),groupByBook=new Map(),shownGroups=new Map(),page=0;
+    const pageSize=50;
     const opts=(field,value,blank=false)=> (blank?'<option value="">Keep unchanged</option>':"")+Object.entries(fields[field]).map(([key,meta])=>`<option value="${key}" ${key===value?"selected":""}>${esc(meta.label||meta)}</option>`).join("");
     const current=(book,field)=>drafts.get(book.id)?.[field]??book[field];
+    const reviewed=book=>Boolean(book.classificationReviewedAt||drafts.get(book.id)?.reviewed);
+    const filters=()=>Object.fromEntries(filterNames.map(f=>[f,byId("libraryBulkFilter-"+f).value]));
     const updateCount=()=>{
       let n=0;for(const id of visible)if(selected.has(id))n++;
       selectAll.checked=visible.length>0&&n===visible.length;
       selectAll.indeterminate=n>0&&n<visible.length;
-      count.textContent=`${visible.length} shown · ${selected.size} selected · ${drafts.size} edited`;
+      count.textContent=`${visible.length} matching · ${selected.size} selected · ${drafts.size} unsaved`;
       byId("libraryBulkEditSave").disabled=!drafts.size;
+      byId("libraryBulkEditApply").disabled=!selected.size;
+      byId("libraryBulkEditDone").disabled=!selected.size;
+    };
+    const row=(book)=>`<tr data-classification-id="${escAttr(book.id)}"><td><label class="library-edit-check"><input type="checkbox" data-select aria-label="Select ${escAttr(book.title)}" ${selected.has(book.id)?"checked":""}></label></td><th scope="row">${esc(book.title)}<small>${esc([book.author,current(book,"series"),current(book,"seriesNumber")].filter(Boolean).join(" · "))}${reviewed(book)?" · ✓ Reviewed":""}</small></th>${Object.keys(fields).map(f=>`<td><select data-field="${f}" aria-label="${f} for ${escAttr(book.title)}" ${f==="status"&&book.activeReread?"disabled title='Active reread — use reading controls'":""}>${opts(f,current(book,f))}</select></td>`).join("")}</tr>`;
+    const groupRow=unit=>{
+      const g=unit.group,ids=unit.items.map(b=>b.id),checked=ids.every(id=>selected.has(id)),open=expanded.has(g.key);
+      const summary=Object.entries(KINDS).map(([k,v])=>[v.label,unit.items.filter(b=>current(b,"kind")===k).length]).filter(([,n])=>n).map(([l,n])=>n+" "+l).join(" · ");
+      return `<tr class="library-edit-group" data-group-key="${escAttr(g.key)}"><td><label class="library-edit-check"><input type="checkbox" data-select-group aria-label="Select ${escAttr(g.name)}" ${checked?"checked":""}></label></td><td colspan="5"><div class="library-edit-group-line"><button type="button" class="library-edit-expand" data-expand-group aria-expanded="${open}"><span aria-hidden="true">${open?"▾":"▸"}</span><span><strong>${esc(g.name)}</strong><small>${esc(g.author)} · ${ids.length} of ${g.members.length} volumes · ${esc(summary)}${g.explicit?"":" · Suggested series"}</small></span></button><button type="button" data-group-manga>Set Manga</button><button type="button" data-group-done>✓ Done</button></div></td></tr>`+(open?unit.items.map(row).join(""):"");
     };
     const draw=()=>{
-      const q=search.value.trim().toLowerCase();
-      const books=model().items.filter(b=>[b.title,b.author,b.series].join(" ").toLowerCase().includes(q))
-        .sort((a,b)=>(a.series||a.title).localeCompare(b.series||b.title,undefined,{numeric:true})||String(a.seriesNumber||a.title).localeCompare(String(b.seriesNumber||b.title),undefined,{numeric:true}));
-      visible=books.map(b=>b.id);
-      table.innerHTML=books.map(b=>`<tr data-classification-id="${escAttr(b.id)}"><td><input type="checkbox" data-select aria-label="Select ${escAttr(b.title)}" ${selected.has(b.id)?"checked":""}></td><th scope="row">${esc(b.title)}<small>${esc([b.author,b.series,b.seriesNumber].filter(Boolean).join(" · "))}</small></th>${Object.keys(fields).map(f=>`<td><select data-field="${f}" aria-label="${f} for ${escAttr(b.title)}" ${f==="status"&&b.activeReread?"disabled title='Active reread — use reading controls'":""}>${opts(f,current(b,f))}</select></td>`).join("")}</tr>`).join("");
+      const q=search.value.trim().toLowerCase(),f=filters();
+      const matches=(b,g)=>[b.title,b.author,current(b,"series"),g?.name].join(" ").toLowerCase().includes(q)&&
+        (!f.kind||current(b,"kind")===f.kind)&&(!f.status||current(b,"status")===f.status)&&(!f.role||current(b,"role")===f.role)&&
+        (f.review==="all"|| (f.review==="reviewed"?reviewed(b):!reviewed(b)));
+      const units=[];
+      if(f.structure!=="single")for(const group of catalog.groups){
+        const items=group.members.map(m=>m.book).filter(b=>matches(b,group));if(items.length)units.push({group,items});
+      }
+      if(f.structure!=="series")for(const book of catalog.singles)if(matches(book))units.push({items:[book]});
+      visible=units.flatMap(u=>u.items.map(b=>b.id));
+      const visibleSet=new Set(visible);for(const id of selected)if(!visibleSet.has(id))selected.delete(id);
+      const max=Math.max(0,Math.ceil(units.length/pageSize)-1);page=Math.max(0,Math.min(max,page));
+      const onPage=units.slice(page*pageSize,(page+1)*pageSize);
+      shownGroups=new Map(onPage.filter(u=>u.group).map(u=>[u.group.key,u]));
+      table.innerHTML=onPage.map(u=>u.group?groupRow(u):row(u.items[0])).join("")||'<tr><td colspan="6">No matching entries. Change filters to see other books.</td></tr>';
+      byId("libraryBulkEditPage").textContent=`Page ${page+1} of ${max+1} · ${units.length} groups / single entries`;
+      byId("libraryBulkEditPrev").disabled=page===0;byId("libraryBulkEditNext").disabled=page===max;
+      for(const check of table.querySelectorAll("[data-select-group]")){
+        const u=shownGroups.get(check.closest("[data-group-key]").dataset.groupKey),n=u.items.filter(b=>selected.has(b.id)).length;check.indeterminate=n>0&&n<u.items.length;
+      }
       updateCount();
     };
     const stage=(book,field,value)=>{
       const patch=drafts.get(book.id)||{};
-      if(value===book[field])delete patch[field];else patch[field]=value;
+      if(value===book[field]||(field==="reviewed"&&book.classificationReviewedAt))delete patch[field];else patch[field]=value;
       if(Object.keys(patch).length)drafts.set(book.id,patch);else drafts.delete(book.id);
     };
+    const classify=(book,field,value)=>{
+      if(field==="status"&&book.activeReread)return;
+      stage(book,field,value);
+      if(field==="kind"&&value==="manga"){
+        const group=groupByBook.get(book.id),member=group?.members.find(m=>m.book.id===book.id);
+        if(group&&!book.series)stage(book,"series",group.name);
+        if(member&&!book.seriesNumber&&/^\d{1,3}$/.test(member.number))stage(book,"seriesNumber",member.number);
+      }else if(field==="kind"){
+        const patch=drafts.get(book.id);if(patch){delete patch.series;delete patch.seriesNumber;if(!Object.keys(patch).length)drafts.delete(book.id);}
+      }
+    };
     for(const field of Object.keys(fields))byId("libraryBulkEdit-"+field).innerHTML=opts(field,"",true);
-    const open=()=>{root=app.getState();drafts.clear();selected.clear();search.value="";for(const f of Object.keys(fields))byId("libraryBulkEdit-"+f).value="";draw();showLibraryDialog(dialog);search.focus();};
+    for(const field of ["kind","status","role"])byId("libraryBulkFilter-"+field).innerHTML='<option value="">All</option>'+opts(field,"");
+    const refreshCatalog=()=>{
+      const items=model().items;byBook=new Map(items.map(b=>[b.id,b]));catalog=classificationGroups(items);
+      groupByBook=new Map(catalog.groups.flatMap(g=>g.members.map(m=>[m.book.id,g])));
+    };
+    const open=()=>{root=app.getState();drafts.clear();selected.clear();expanded.clear();page=0;search.value="";for(const f of Object.keys(fields))byId("libraryBulkEdit-"+f).value="";for(const f of filterNames)byId("libraryBulkFilter-"+f).value=f==="review"?"pending":f==="structure"?"all":"";refreshCatalog();draw();showLibraryDialog(dialog);search.focus();};
     for(const id of ["libraryBulkEditOpen","libraryMobileEdit"])byId(id)?.addEventListener("click",open);
-    search.addEventListener("input",draw);
+    const refilter=()=>{page=0;draw();};
+    search.addEventListener("input",refilter);
+    for(const f of filterNames)byId("libraryBulkFilter-"+f).addEventListener("change",refilter);
+    byId("libraryBulkEditPrev").addEventListener("click",()=>{page--;draw();});
+    byId("libraryBulkEditNext").addEventListener("click",()=>{page++;draw();});
+    byId("libraryBulkEditSize").addEventListener("click",e=>{const compact=dialog.classList.toggle("library-edit-compact");e.currentTarget.textContent=compact?"Expand":"Compact";});
     selectAll.addEventListener("change",()=>{for(const id of visible){if(selectAll.checked)selected.add(id);else selected.delete(id);}draw();});
     table.addEventListener("change",e=>{
-      const row=e.target.closest("[data-classification-id]"),book=row&&findBook(row.dataset.classificationId);if(!book)return;
+      const group=shownGroups.get(e.target.closest("[data-group-key]")?.dataset.groupKey);
+      if(group&&e.target.matches("[data-select-group]")){for(const book of group.items){if(e.target.checked)selected.add(book.id);else selected.delete(book.id);}draw();return;}
+      const r=e.target.closest("[data-classification-id]"),book=r&&byBook.get(r.dataset.classificationId);if(!book)return;
       if(e.target.matches("[data-select]")){if(e.target.checked)selected.add(book.id);else selected.delete(book.id);}
-      else if(e.target.dataset.field)stage(book,e.target.dataset.field,e.target.value);
+      else if(e.target.dataset.field)classify(book,e.target.dataset.field,e.target.value);
+      // Do not steal focus on keyboard row edits. Filters refresh on batch apply or Done.
       updateCount();
-    });
-    byId("libraryBulkEditApply").addEventListener("click",()=>{
-      for(const book of model().items)if(selected.has(book.id))for(const field of Object.keys(fields)){
-        const value=byId("libraryBulkEdit-"+field).value;
-        if(value&&!(field==="status"&&book.activeReread))stage(book,field,value);
+      for(const check of table.querySelectorAll("[data-select-group]")){
+        const u=shownGroups.get(check.closest("[data-group-key]").dataset.groupKey),n=u.items.filter(b=>selected.has(b.id)).length;check.checked=n===u.items.length;check.indeterminate=n>0&&n<u.items.length;
       }
+    });
+    table.addEventListener("click",e=>{
+      const button=e.target.closest("button"),u=button&&shownGroups.get(button.closest("[data-group-key]")?.dataset.groupKey);if(!u)return;
+      if(button.hasAttribute("data-expand-group")){if(expanded.has(u.group.key))expanded.delete(u.group.key);else expanded.add(u.group.key);}
+      else if(button.hasAttribute("data-group-manga"))for(const book of u.items)classify(book,"kind","manga");
+      else if(button.hasAttribute("data-group-done"))for(const book of u.items)stage(book,"reviewed",true);
       draw();
     });
+    byId("libraryBulkEditApply").addEventListener("click",()=>{
+      for(const id of selected){const book=byBook.get(id);if(!book)continue;
+        for(const field of Object.keys(fields)){const value=byId("libraryBulkEdit-"+field).value;if(value)classify(book,field,value);}
+      }draw();
+    });
+    byId("libraryBulkEditDone").addEventListener("click",()=>{for(const id of selected){const book=byBook.get(id);if(book)stage(book,"reviewed",true);}draw();});
     const close=()=>{if(!drafts.size||window.confirm("Discard unsaved classification changes?"))dialog.close();};
     byId("libraryBulkEditClose").addEventListener("click",close);
     dialog.addEventListener("cancel",e=>{e.preventDefault();close();});
@@ -2952,7 +3047,7 @@
       let n=0;for(const book of model().items)if(drafts.has(book.id)&&applyClassification(book,drafts.get(book.id)))n++;
       const saved=persist("book-library-bulk-classification");
       if(saved===false){showToast("Local save failed","Changes are in memory. Resolve the save issue before closing.");return;}
-      drafts.clear();dialog.close();showToast("Library updated",`${n} entries corrected. Reading records preserved.`);
+      drafts.clear();selected.clear();refreshCatalog();draw();showToast("Library updated",`${n} entries saved. Reading records preserved.`);
     });
   }
 
