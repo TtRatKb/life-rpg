@@ -1,4 +1,4 @@
-const CACHE_NAME = "life-rpg-v0.31.4-readingbook2";
+const CACHE_NAME = "life-rpg-v0.31.4-bulkclass1";
 const ASSET_CACHE_NAME = "life-rpg-assets-v6";
 const MAX_RUNTIME_ASSETS = 96;
 const CORE = [
@@ -182,7 +182,7 @@ const CORE = [
   "./journal-daily-spread-v1.css?v=0.31.4-journal-v12-illustrations1",
   "./journal-art-background-v2.css?v=0.31.4-artpaper1",
   "./journal-art-editable.css?v=0.31.4-artpaper1",
-  "./journal-art-editable.js?v=0.31.4-journalpaper2",
+  "./journal-art-editable.js?v=0.31.4-bulkclass1",
   "./assets/journal/illustrations/jasmine-bouquet-v2.webp",
   "./assets/journal/illustrations/moon-window-v2.webp",
   "./assets/journal/illustrations/flower-teacup-v2.webp",
@@ -195,7 +195,7 @@ const CORE = [
   "./bullet-journal-daily-tracker.css?v=0.31.4-atelier-preview1",
   "./weekly-review.js?v=0.31.4ag",
   "./manifest.webmanifest?v=0.30.3a",
-  "./pwa.js?v=0.31.4-readingbook2",
+  "./pwa.js?v=0.31.4-bulkclass1",
   "./focus-dock.css?v=0.31.4dz16",
   "./focus-dock.js?v=0.31.4dz50c",
   "./visual-performance.js?v=0.31.4bu",
@@ -209,11 +209,11 @@ const CORE = [
   "./habits.js?v=0.31.4-realhabits1",
   "./adventures.js?v=0.31.4ag",
   "./adventure-workspace.js?v=0.31.4c",
-  "./library.js?v=0.31.4-journalpaper2",
+  "./library.js?v=0.31.4-bulkclass1",
   "./book-journal.js?v=12",
   "./book-journal.css?v=7",
   "./journal-paper-notebook.css?v=2",
-  "./book-catalog.css?v=6",
+  "./book-catalog.css?v=7",
   "./games.js?v=0.31.4dz43",
   "./time.js?v=0.31.4-task-time2",
   "./my-week.css?v=0.31.4cu",
@@ -240,7 +240,7 @@ const CORE = [
   "./daily.js?v=0.31.4-journalpaper2",
   "./data/year-journal-questions.js?v=0.31.4ar",
   "./journal.js?v=0.31.4-soft-floral1",
-  "./bullet-journal-book.js?v=0.31.4-journalpaper2",
+  "./bullet-journal-book.js?v=0.31.4-bulkclass1",
   "./bullet-journal-monthly.js?v=0.31.4-monthly-preview1",
   "./bullet-journal-collections.js?v=0.31.4-book-journal1",
   "./story-engine.js?v=0.31.4dz16",
