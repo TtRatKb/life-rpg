@@ -285,6 +285,40 @@ class BookJournalBrowserTests(unittest.TestCase):
         self.assertEqual("4.5",p.locator("[data-bj-series-rating]").input_value())
         self.assertEqual("ongoing",p.locator("[data-bj-series-publication]").input_value())
 
+    def test_kindle_clippings_and_annotated_highlights(self):
+        p=self.page
+        p.locator("[data-bj-tab=quotes]").click()
+        p.locator(".bj-clipping-panel summary").click()
+        raw="Synthetic Manga (Writer)\n- Your Highlight on page 12 | Location 42-43 | Added on January 1\n\nA synthetic passage.\n==========\nOther Book (Another Writer)\n- Your Highlight on page 3\n\nWrong book excerpt.\n=========="
+        p.locator("[data-bj-clipping-file]").set_input_files({"name":"My Clippings.txt","mimeType":"text/plain","buffer":raw.encode()})
+        p.locator("[data-bj-clipping-group]").select_option("0")
+        p.locator("[data-bj-clipping-apply]").click()
+        self.assertEqual(1,p.locator(".bj-highlight-card").count())
+        self.assertEqual("A synthetic passage.",p.locator('[data-bj-entry="quotes:0:text"]').input_value())
+        p.locator('[data-bj-entry="quotes:0:comment"]').fill("My margin note")
+        p.locator('[data-bj-entry="quotes:0:color"]').select_option("rose")
+        p.locator('[data-bj-entry="quotes:0:favorite"]').check()
+        p.locator('[data-bj-sticker="0:heart"]').click()
+        p.locator("[data-bj-clipping-apply]").click()
+        self.assertIn("1 already present",p.locator("[data-bj-clipping-feedback]").inner_text())
+        self.assertEqual("My margin note",p.locator('[data-bj-entry="quotes:0:comment"]').input_value())
+        self.assertEqual("true",p.locator('[data-bj-sticker="0:heart"]').get_attribute("aria-pressed"))
+        p.locator("[data-bj-save]").click()
+        self.assertEqual(0,self.count())
+        p.reload(wait_until="domcontentloaded")
+        p.wait_for_function("window.LifeRPGBookJournal")
+        p.evaluate("LifeRPGBookJournal.open()")
+        p.locator("[data-bj-mode=collection]").click()
+        p.locator("[data-bj-quote-query]").fill("margin note")
+        p.locator("[data-bj-quote-favorites]").check()
+        self.assertIn("A synthetic passage.",p.locator("[data-bj-quote-cards]").inner_text())
+        self.assertNotIn("Wrong book excerpt",p.locator("[data-bj-quote-cards]").inner_text())
+        p.locator("[data-bj-open-quotes=m]").click()
+        self.assertEqual("rose",p.locator('[data-bj-entry="quotes:0:color"]').input_value())
+        self.assertEqual("My margin note",p.locator('[data-bj-entry="quotes:0:comment"]').input_value())
+        p.set_viewport_size({"width":390,"height":844})
+        self.assertTrue(p.locator("[data-bj-content]").evaluate("el=>el.scrollWidth<=el.clientWidth+1"))
+
     def test_wrapped_month_and_award_persistence(self):
         p=self.page
         p.locator("[data-bj-mode=shelf]").click()

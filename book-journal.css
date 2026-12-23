@@ -127,3 +127,27 @@
 @media(max-width:680px){.bj-wrap-grid,.bj-award-grid{grid-template-columns:1fr}.bj-month-chart{grid-template-columns:repeat(6,minmax(0,1fr));row-gap:10px}.book-journal-dialog .bj-month-chart button{grid-template-rows:auto 62px auto}.bj-wrap-panel,.bj-award-card{padding:12px}}
 
 .library-award-badges{display:flex;flex-wrap:wrap;gap:4px;margin:5px 0;max-width:100%;min-width:0}.library-award-badges span{display:inline-block;font-size:.73rem;line-height:1.35;color:#68461d;background:#f7e6bd;border:1px solid #d5b87b;border-radius:6px;padding:3px 6px;overflow-wrap:anywhere;max-width:100%}
+/* Highlight cards echo marked paper, with a personal margin note and sticker tray. */
+.bj-highlight-card{--highlight:#f5e1a3;--mark:#c8a34c;border-left:5px solid var(--mark)!important}
+.bj-highlight-card[data-highlight-color=rose]{--highlight:#f3d9d9;--mark:#bb7886}
+.bj-highlight-card[data-highlight-color=sage]{--highlight:#e0e9ce;--mark:#7e9c70}
+.bj-highlight-card[data-highlight-color=blue]{--highlight:#dce7f3;--mark:#7897b6}
+.bj-highlight-card[data-highlight-color=lavender]{--highlight:#e8dff2;--mark:#9e86bf}
+.bj-highlight-card textarea[data-bj-entry$=":text"],.bj-highlight-card blockquote{background:var(--highlight);border-color:var(--mark);border-radius:5px;padding:12px}
+.bj-highlight-options{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:12px 0}
+.bj-highlight-options>label:first-child{flex:1}
+.book-journal-dialog .bj-highlight-favorite{display:flex;flex-direction:row;align-items:center;gap:8px;min-width:0}
+.book-journal-dialog .bj-highlight-favorite input{width:20px;height:20px;accent-color:var(--accent);flex:none}
+.bj-highlight-note textarea{background:repeating-linear-gradient(0deg,#fffcf4 0 25px,#eee2cc 25px 26px);line-height:26px}
+.bj-highlight-stickers{display:flex;flex-wrap:wrap;gap:5px;margin:12px 0 6px}
+.book-journal-dialog .bj-highlight-stickers button{font-size:1.2rem;padding:5px;min-width:40px;background:transparent}
+.book-journal-dialog .bj-highlight-stickers button[aria-pressed=true]{background:var(--highlight);border-color:var(--mark);box-shadow:0 2px 3px #4e392b22}
+.bj-highlight-source{overflow-wrap:anywhere;display:block}
+.bj-margin-preview{white-space:pre-wrap;overflow-wrap:anywhere;padding:10px 12px;border-left:2px solid var(--mark);background:#fffaf0;font-style:italic}
+.bj-highlight-glyphs{font-size:1.2rem;margin-bottom:8px}
+.bj-clipping-panel{padding:14px;border:1px dashed var(--line);border-radius:10px;margin-bottom:16px;background:#fff9ed}
+.bj-clipping-panel summary{cursor:pointer;font-weight:600;margin-bottom:8px}
+.bj-clipping-panel label{margin:8px 0}
+.bj-clipping-preview{padding:12px;background:#f5eedb;border-radius:8px;margin:10px 0;overflow-wrap:anywhere}
+.bj-clipping-preview blockquote{margin:10px 0;padding:8px 10px;border-left:3px solid #c8a34c;white-space:pre-wrap}
+.bj-clipping-preview small{display:block}

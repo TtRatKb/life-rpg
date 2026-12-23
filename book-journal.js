@@ -83,6 +83,7 @@
       if (key==="final") final=n;
     }
     for (const note of arr(record.notes)) characters+=ownChars(note?.text);
+    for (const quote of arr(record.quotes)) characters+=ownChars(quote?.comment);
     const ratingCount=ratingKeys(book).filter(key=>val(record.ratings?.[key])!==null).length;
     return {characters,fields,final,ratingCount,overall:val(record.ratings?.overall)!==null};
   }
@@ -408,9 +409,71 @@
     if(["fanfiction","manga","manhwa","webtoon"].includes(book?.kind))return book.progressUnit==="volumes"?`Volume ${book.currentVolume||""}`:`Chapter ${book.currentChapter||""}`;
     return book?.source==="audio"?"Listening session":book?.currentPage?`Page ${book.currentPage}`:"";
   }
+  // Kindle's plain-text clipping file contains book headers, metadata and user
+  // selected excerpts. This is a local parser, not a Kindle account connector.
+  const HIGHLIGHT_COLORS={yellow:"Golden",rose:"Rose",sage:"Sage",blue:"Blue",lavender:"Lavender"};
+  const HIGHLIGHT_STICKERS={heart:"♡",star:"✦",flower:"✿",moon:"☾",laugh:"😂",cry:"🥲",fire:"🔥",shock:"😳",bookmark:"🔖",butterfly:"🦋"};
+  function parseClippings(raw){
+    if(typeof raw!=="string"||raw.length>2000000)throw Error("Choose a text file or paste up to 2 million characters.");
+    const groups=new Map();let skipped=0;
+    for(const block of raw.replace(/^\uFEFF/,"").replace(/\r\n?/g,"\n").split(/^\s*={10,}\s*$/m)){
+      const lines=block.trim().split("\n");
+      if(!lines.some(line=>line.trim()))continue;
+      const header=lines.shift()?.trim(),meta=lines.shift()?.trim();
+      const text=lines.join("\n").trim();
+      if(!header||!meta||!text||!/^[-–]\s*(?:your highlight\b|(?:deine|ihre|meine) markierung\b|markierung\b|highlight\b)/i.test(meta)){skipped++;continue;}
+      // Preserve the original timestamp wording; avoid guessing ambiguous dates.
+      const positionMatch=meta.match(/\b(?:on page|page|auf seite|seite)\s+([\d.,]+(?:\s*[-–]\s*[\d.,]+)?)/i);
+      const locationMatch=meta.match(/\b(?:location|loc\.?|position)\s+([\d.,]+(?:\s*[-–]\s*[\d.,]+)?)/i);
+      const position=[positionMatch?"Page "+positionMatch[1]:"",locationMatch?"Location "+locationMatch[1]:""].filter(Boolean).join(" · ");
+      if(!groups.has(header))groups.set(header,[]);
+      groups.get(header).push({text,position,date:"",source:"kindle",sourceHeader:header,sourceMeta:meta});
+    }
+    return {groups:[...groups].map(([header,quotes])=>({header,quotes})),skipped};
+  }
+  function mergeClippings(record,group){
+    const norm=value=>String(value||"").trim().replace(/\s+/gu," ");
+    const next=copy(record),added=[];let duplicates=0;
+    // Existing manual quotes without positions also match the same passage.
+    // Once positions are present, repeated wording at distinct locations is kept.
+    const known=new Map();
+    const remember=q=>{const key=norm(q?.text);if(!known.has(key))known.set(key,new Set());known.get(key).add(norm(q?.position));};
+    for(const q of arr(next.quotes))remember(q);
+    for(const q of arr(group?.quotes)){
+      const key=norm(q.text),pos=norm(q.position),positions=known.get(key);
+      if(!key)continue;
+      if(positions&&(positions.has(pos)||positions.has("")||!pos)){duplicates++;continue;}
+      const item={...q,id:id(),color:"yellow",stickers:[]};
+      remember(item);added.push(item);
+    }
+    next.quotes=[...added,...arr(next.quotes)];
+    return {next,added:added.length,duplicates};
+  }
+  let clippingText="",clippingPreview=null,clippingGroup="",clippingMessage="";
+  function resetClippings(){clippingText="";clippingPreview=null;clippingGroup="";clippingMessage="";}
+  function clippingPanel(){
+    const group=clippingPreview?.groups[Number(clippingGroup)];
+    return `<details class="bj-clipping-panel" ${clippingPreview||clippingText||clippingMessage?"open":""}><summary>Import Kindle highlights</summary>
+      <p>Choose your My Clippings.txt file or paste its text. The file is parsed locally; saved highlights follow your usual Life RPG save and sync. Select the matching book before adding highlights. Kindle notes and bookmarks are skipped.</p>
+      <label>Clippings text file<input type="file" accept=".txt,text/plain" data-bj-clipping-file></label>
+      <label>Or paste clippings text<textarea rows="4" data-bj-clipping-text placeholder="Paste Kindle clippings…">${esc(clippingText)}</textarea></label>
+      <button type="button" data-bj-clipping-preview>Read clippings</button>
+      ${clippingPreview?`<p>${clippingPreview.groups.length} book header(s) found · ${clippingPreview.skipped} unsupported or empty entries skipped.</p>
+        <label>Source book<select data-bj-clipping-group><option value="">Select a book header…</option>${clippingPreview.groups.map((g,i)=>`<option value="${i}" ${clippingGroup===String(i)?"selected":""}>${esc(g.header)} (${g.quotes.length})</option>`).join("")}</select></label>
+        ${clippingGroup!==""&&group?`<div class="bj-clipping-preview"><strong>${group.quotes.length} highlight(s) → ${esc(currentBook().title)}</strong>${group.quotes.slice(0,3).map(q=>`<blockquote>${esc(q.text.slice(0,360))}${q.text.length>360?"…":""}<small>${esc(q.position)}</small></blockquote>`).join("")}</div><button type="button" data-bj-clipping-apply>Add these highlights to draft</button>`:""}`:""}
+      <p role="status" data-bj-clipping-feedback>${esc(clippingMessage)}</p></details>`;
+  }
+  function highlightDetails(q,i){
+    const color=own(HIGHLIGHT_COLORS,q.color)?q.color:"yellow";
+    return `<div class="bj-highlight-options"><label>Highlight colour<select data-bj-entry="quotes:${i}:color">${Object.entries(HIGHLIGHT_COLORS).map(([key,label])=>`<option value="${key}" ${key===color?"selected":""}>${label}</option>`).join("")}</select></label>
+      <label class="bj-highlight-favorite"><input type="checkbox" data-bj-entry="quotes:${i}:favorite" ${q.favorite?"checked":""}> Favourite passage</label></div>
+      <label class="bj-highlight-note">My margin notes<textarea data-bj-entry="quotes:${i}:comment" rows="3" placeholder="Why this part stayed with me…">${esc(q.comment||"")}</textarea></label>
+      <div class="bj-highlight-stickers" aria-label="Passage stickers">${Object.entries(HIGHLIGHT_STICKERS).map(([key,glyph])=>`<button type="button" data-bj-sticker="${i}:${key}" aria-label="${key} sticker" aria-pressed="${arr(q.stickers).includes(key)}">${glyph}</button>`).join("")}</div>
+      ${q.source==="kindle"?`<small class="bj-highlight-source">Kindle · ${esc(q.sourceHeader||"")} · ${esc(q.sourceMeta||"")}</small>`:""}`;
+  }
   function entries(type) {
     const quote=type==="quotes", rows=arr(draft[type]);
-    return `<div class="bj-section-heading"><div><h3>${quote?"Favourite quotes":"Reading diary"}</h3><p>${quote?"Save passages you want to remember. Quotes do not count as your own writing.":"Record chapter thoughts, theories and moments whenever you read."}</p></div><button type="button" data-bj-add="${type}">＋ ${quote?"Quote":"Diary entry"}</button></div><div class="bj-entry-list">${rows.length?rows.map((n,i)=>`<article class="bj-entry"><div class="bj-entry-header"><label>Date<input type="date" data-bj-entry="${type}:${i}:date" value="${esc(n.date||"")}"></label><label>Page / chapter / location<input data-bj-entry="${type}:${i}:position" value="${esc(n.position||"")}" placeholder="Optional"></label><button type="button" data-bj-delete="${type}:${i}" aria-label="Remove ${quote?"quote":"diary entry"}">Remove</button></div><label>${quote?"Quote":"Entry"}<textarea data-bj-entry="${type}:${i}:text" rows="5">${esc(n.text||"")}</textarea></label></article>`).join(""):`<p class="bj-empty">Your ${quote?"quote collection":"reading diary"} is waiting for its first entry.</p>`}</div>`;
+    return `<div class="bj-section-heading"><div><h3>${quote?"Highlights & margin notes":"Reading diary"}</h3><p>${quote?"Save passages, add margin notes and decorate them. Only your own notes count towards writing milestones.":"Record chapter thoughts, theories and moments whenever you read."}</p></div><button type="button" data-bj-add="${type}">＋ ${quote?"Quote":"Diary entry"}</button></div>${quote?clippingPanel():""}<div class="bj-entry-list">${rows.length?rows.map((n,i)=>`<article class="bj-entry ${quote?"bj-highlight-card":""}" ${quote?`data-highlight-color="${own(HIGHLIGHT_COLORS,n.color)?n.color:"yellow"}"`:""}><div class="bj-entry-header"><label>Date<input type="date" data-bj-entry="${type}:${i}:date" value="${esc(n.date||"")}"></label><label>Page / chapter / location<input data-bj-entry="${type}:${i}:position" value="${esc(n.position||"")}" placeholder="Optional"></label><button type="button" data-bj-delete="${type}:${i}" aria-label="Remove ${quote?"quote":"diary entry"}">Remove</button></div><label>${quote?"Quote":"Entry"}<textarea data-bj-entry="${type}:${i}:text" rows="5">${esc(n.text||"")}</textarea></label>${quote?highlightDetails(n,i):""}</article>`).join(""):`<p class="bj-empty">Your ${quote?"quote collection":"reading diary"} is waiting for its first entry.</p>`}</div>`;
   }
   function decoMarkup(d) {
     if(!own(DECOS,d?.key))return "";
@@ -423,11 +486,16 @@
   }
   function rewardPage() {
     const e=effort(draft,currentBook()),ms=milestones(draft,currentBook());
-    return `<h3>Journal milestones</h3><p>${e.characters.toLocaleString("en")} own characters · ${e.ratingCount} quality ratings · ${e.fields} written reflections. Earn rewards once per book, never lose rewards by editing. Quotes, tags and decorations do not pay XP.</p><div class="bj-reward-list">${ms.map(m=>`<div><span>${own(draft.receipts,m.key)?"✓":m.earned?"✦":"○"} <strong>${esc(m.label)}</strong><small>${own(draft.receipts,m.key)?"Earned":m.earned?"Ready on save":"Optional"}</small></span><span>+${m.xp} XP · ${m.coins} 🪙</span></div>`).join("")}</div>`;
+    return `<h3>Journal milestones</h3><p>${e.characters.toLocaleString("en")} own characters · ${e.ratingCount} quality ratings · ${e.fields} written reflections. Earn rewards once per book, never lose rewards by editing. Copied passages, tags and decorations do not pay XP; your own margin notes count as writing.</p><div class="bj-reward-list">${ms.map(m=>`<div><span>${own(draft.receipts,m.key)?"✓":m.earned?"✦":"○"} <strong>${esc(m.label)}</strong><small>${own(draft.receipts,m.key)?"Earned":m.earned?"Ready on save":"Optional"}</small></span><span>+${m.xp} XP · ${m.coins} 🪙</span></div>`).join("")}</div>`;
   }
-  function quoteCollection() {
-    const rows=bookList().flatMap(({book,bookId,record})=>arr(record?.quotes).filter(q=>q?.text?.trim()).map(q=>({book,bookId,q}))).sort((a,b)=>String(b.q.date||"").localeCompare(String(a.q.date||"")));
-    return `<h2>Quote collection</h2><div class="bj-quote-list">${rows.length?rows.map(({book,bookId,q})=>`<article><blockquote>${esc(q.text)}</blockquote><button type="button" data-bj-open="${esc(bookId)}">${esc(book.title)} ↗</button><small>${esc([q.position,q.date].filter(Boolean).join(" · "))}</small></article>`).join(""):"<p>Save favourite quotes in any book's journal to see them here.</p>"}</div>`;
+  let quoteQuery="",quoteFavorites=false;
+  function quoteCards(){
+    const keyword=quoteQuery.trim().toLowerCase();
+    const rows=bookList().flatMap(({book,bookId,record})=>arr(record?.quotes).filter(q=>typeof q?.text==="string"&&q.text.trim()).map(q=>({book,bookId,q}))).filter(({book,q})=>(!quoteFavorites||q.favorite)&&[book.title,book.author,q.text,q.comment,q.position].join(" ").toLowerCase().includes(keyword)).sort((a,b)=>String(b.q.date||"").localeCompare(String(a.q.date||"")));
+    return rows.length?rows.map(({book,bookId,q})=>`<article class="bj-highlight-card" data-highlight-color="${own(HIGHLIGHT_COLORS,q.color)?q.color:"yellow"}"><blockquote>${esc(q.text)}</blockquote>${q.comment?`<p class="bj-margin-preview">${esc(q.comment)}</p>`:""}<div class="bj-highlight-glyphs">${q.favorite?"★ ":""}${arr(q.stickers).filter(k=>own(HIGHLIGHT_STICKERS,k)).map(k=>HIGHLIGHT_STICKERS[k]).join(" ")}</div><button type="button" data-bj-open-quotes="${esc(bookId)}">${esc(book.title)} ↗</button><small>${esc([q.position,q.date,q.source==="kindle"?"Kindle":""].filter(Boolean).join(" · "))}</small></article>`).join(""):"<p>No matching highlights. Add passages in any book's journal.</p>";
+  }
+  function quoteCollection(){
+    return `<h2>Quote collection</h2><div class="bj-tools"><label>Search highlights<input type="search" data-bj-quote-query value="${esc(quoteQuery)}" placeholder="Book, passage or margin note…"></label><label class="bj-highlight-favorite"><input type="checkbox" data-bj-quote-favorites ${quoteFavorites?"checked":""}> Favourites only</label></div><div class="bj-quote-list" data-bj-quote-cards>${quoteCards()}</div>`;
   }
   // Calendar-based views use retained logs; no estimates or synthetic reading history.
   function readingDate(value) {
@@ -717,7 +785,7 @@
     feedback.textContent=seriesMessage;
   }
 
-  const tabs=[["ratings","Ratings"],["thoughts","Reflections"],["import","ChatGPT import"],["notes","Reading diary"],["quotes","Quotes"],["characters","Characters"],["scrapbook","Scrapbook"],["rewards","Rewards"]];
+  const tabs=[["ratings","Ratings"],["thoughts","Reflections"],["import","ChatGPT import"],["notes","Reading diary"],["quotes","Highlights"],["characters","Characters"],["scrapbook","Scrapbook"],["rewards","Rewards"]];
   function render(resetScroll=true) {
     if(!dialog)return;
     const main=content();
@@ -743,7 +811,7 @@
       rootAtOpen=app.getState();baseJSON=JSON.stringify(record||null);
       draft=normalized(record,bookId,book);mode="detail";tab="ratings";selectedDeco=null;
     }else{mode="shelf";draft=null;}
-    dirty=false;retry=false;importText="";importError="";importPreview=null;importingCharacters=false;
+    dirty=false;retry=false;resetClippings();importText="";importError="";importPreview=null;importingCharacters=false;
     if(!dialog.open) { if(window.LifeRPGModalManager?.show) window.LifeRPGModalManager.show(dialog); else dialog.showModal(); }
     render();return true;
   }
@@ -756,6 +824,9 @@
   function close() {if(!canLeave())return;dialog.close();draft=null;dirty=false;retry=false;seriesDirty=false;}
   function input(e) {
     const t=e.target,d=t.dataset;
+    if(d.bjQuoteQuery!==undefined||d.bjQuoteFavorites!==undefined){if(d.bjQuoteQuery!==undefined)quoteQuery=t.value;else quoteFavorites=t.checked;dialog.querySelector("[data-bj-quote-cards]").innerHTML=quoteCards();return;}
+    if(d.bjClippingText!==undefined){clippingText=t.value;clippingPreview=null;clippingGroup="";clippingMessage="";const apply=dialog.querySelector("[data-bj-clipping-apply]");if(apply)apply.disabled=true;const select=dialog.querySelector("[data-bj-clipping-group]");if(select)select.disabled=true;return;}
+    if(d.bjClippingGroup!==undefined){clippingGroup=t.value;render(false);return;}
     if(d.bjSearch!==undefined){query=t.value;dialog.querySelector("[data-bj-shelf]").innerHTML=shelfCards();return;}
     if(d.bjFilter!==undefined){tagFilter=t.value;dialog.querySelector("[data-bj-shelf]").innerHTML=shelfCards();return;}
     if(d.bjYear!==undefined){year=Number(t.value);awardFeedback="";render();return;}
@@ -785,7 +856,12 @@
     else if(d.bjTags!==undefined){const tags=t.value.split(",").map(x=>x.trim()).filter(Boolean);draft.tags=[...new Map(tags.map(x=>[x.toLowerCase(),x])).values()];}
     else if(own(TAG_GROUPS,d.bjTagGroup)){draft.tagGroups[d.bjTagGroup]=tagList(t.value.split(","));}
     else if(PROMPTS.some(([k])=>k===d.bjPrompt))draft.prompts[d.bjPrompt]=t.value;
-    else if(d.bjEntry){const [type,index,key]=d.bjEntry.split(":");if(!["notes","quotes"].includes(type)||!["date","position","text"].includes(key)||!draft[type][Number(index)])return;draft[type][Number(index)][key]=t.value;}
+    else if(d.bjEntry){const [type,index,key]=d.bjEntry.split(":");if(!["notes","quotes"].includes(type)||!draft[type][Number(index)])return;
+      const row=draft[type][Number(index)];
+      if(["date","position","text"].includes(key)||(type==="quotes"&&key==="comment"))row[key]=t.value;
+      else if(type==="quotes"&&key==="favorite")row.favorite=t.checked;
+      else if(type==="quotes"&&key==="color"&&own(HIGHLIGHT_COLORS,t.value)){row.color=t.value;t.closest("article").dataset.highlightColor=t.value;}
+      else return;}
     else if(d.bjTheme!==undefined && own(THEMES,t.value)){draft.theme=t.value;touch();render(false);return;}
     else if(d.bjRotate!==undefined){const item=draft.decorations.find(x=>x.id===selectedDeco);if(!item)return;item.angle=Number(t.value);const node=[...dialog.querySelectorAll("[data-bj-deco]")].find(x=>x.dataset.bjDeco===item.id);if(node)node.style.transform=`translate(-50%,-50%) rotate(${item.angle}deg)`;}
     else return;
@@ -796,6 +872,7 @@
     const d=b.dataset;
     if(d.bjClose!==undefined)return close();
     if(d.bjOpen!==undefined)return open(d.bjOpen);
+    if(d.bjOpenQuotes!==undefined){if(open(d.bjOpenQuotes)){tab="quotes";render();}return;}
     if(d.bjOpenCharacters!==undefined){
       if(open(d.bjOpenCharacters)){tab="characters";render();}
       return;
@@ -812,6 +889,19 @@
     }
     if(mode==="adventure"&&Object.keys(d).some(key=>key.startsWith("bjAdventure")))return adventureClick(d,b);
     if(!draft)return;
+    if(d.bjClippingPreview!==undefined){
+      try{clippingPreview=parseClippings(clippingText);clippingMessage=clippingPreview.groups.length?"Select the matching book header.":"No supported highlight entries found.";}catch(error){clippingPreview=null;clippingMessage=error.message;}clippingGroup="";render(false);return;
+    }
+    if(d.bjClippingApply!==undefined){
+      if(!clippingPreview||clippingGroup==="")return;
+      const group=clippingPreview.groups[Number(clippingGroup)];if(!group)return;
+      const result=mergeClippings(draft,group);draft=result.next;
+      clippingMessage=`${result.added} added · ${result.duplicates} already present. Save journal when ready.`;
+      if(result.added)touch();render(false);return;
+    }
+    if(d.bjSticker!==undefined){const [i,key]=d.bjSticker.split(":"),q=draft.quotes[Number(i)];if(!q||!own(HIGHLIGHT_STICKERS,key))return;
+      q.stickers=arr(q.stickers).includes(key)?arr(q.stickers).filter(k=>k!==key):[...arr(q.stickers),key];b.setAttribute("aria-pressed",String(q.stickers.includes(key)));touch();return;
+    }
     if(tabs.some(([k])=>k===d.bjTab)){
       tab=d.bjTab;importPreview=null;importError="";
       if(tab==="import")importingCharacters=false;
@@ -875,11 +965,20 @@
     dialog.innerHTML='<header class="bj-dialog-header"><div><span>✦</span> <strong>Book Journal</strong></div><button type="button" data-bj-close aria-label="Close book journal">✕</button></header><nav class="bj-nav" data-bj-nav aria-label="Journal navigation"></nav><main class="bj-content" data-bj-content></main><footer class="bj-footer" data-bj-footer hidden><div><span data-bj-effort></span><progress data-bj-meter value="0" max="12" aria-label="Earned optional journal milestones"></progress><small data-bj-status role="status"></small></div><button type="button" data-bj-save>Save journal</button></footer>';
     document.body.append(dialog);
     dialog.addEventListener("click",click);dialog.addEventListener("input",input);
+    dialog.addEventListener("change",async e=>{
+      if(e.target.dataset.bjClippingFile===undefined||!draft)return;
+      const file=e.target.files?.[0],target=draft;if(!file)return;
+      if(file.size>4000000){clippingMessage="File too large. Paste a smaller section instead.";render(false);return;}
+      try{const raw=await file.text();if(draft!==target||tab!=="quotes"||!dialog.open)return;
+        clippingText=raw;clippingPreview=parseClippings(raw);clippingGroup="";clippingMessage=clippingPreview.groups.length?"Select the matching book header.":"No supported highlight entries found.";
+      }catch(error){if(draft!==target||tab!=="quotes"||!dialog.open)return;clippingPreview=null;clippingGroup="";clippingMessage=error.message||"Unable to read text file.";}
+      render(false);
+    });
     dialog.addEventListener("cancel",e=>{e.preventDefault();close();});
     dialog.addEventListener("pointerdown",pointerDown);dialog.addEventListener("pointermove",pointerMove);dialog.addEventListener("pointerup",pointerEnd);dialog.addEventListener("pointercancel",pointerEnd);dialog.addEventListener("keydown",keyboard);
     window.addEventListener("beforeunload",e=>{if(dialog.open&&(dirty||retry||seriesDirty)){e.preventDefault();e.returnValue="";}});
   }
   document.addEventListener("click",e=>{const b=e.target.closest?.("[data-open-book-journal]");if(b){e.preventDefault();open(b.dataset.openBookJournal||null);}});
-  window.LifeRPGBookJournal={open,effort,milestones,skillReceipts,wrap,summary,allTags,prepareImport,mergeCatalogTags,seriesGroups,readingStats,awardCandidates,awardsForBook};
+  window.LifeRPGBookJournal={open,effort,milestones,skillReceipts,wrap,summary,allTags,prepareImport,mergeCatalogTags,seriesGroups,readingStats,awardCandidates,awardsForBook,parseClippings,mergeClippings};
   if (typeof window.dispatchEvent === "function" && typeof CustomEvent === "function") window.dispatchEvent(new CustomEvent("life-rpg:book-journal-ready"));
 })();
