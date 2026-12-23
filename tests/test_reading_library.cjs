@@ -267,7 +267,7 @@ for (const id of ["bookKind", "libraryKindFilters", "bookCurrentChapter", "bookT
   assert.match(html, new RegExp(`id="${id}"`));
 }
 for (const name of ["library.js", "daily.js", "shop.js"]) {
-  const version = name === "library.js" ? "0.31.4-readingadventure1" : name === "shop.js" ? "0.31.4-kindle1" : "0.31.4-reading1";
+  const version = name === "library.js" ? "0.31.4-seriesjournal1" : name === "shop.js" ? "0.31.4-kindle1" : "0.31.4-reading1";
   assert.ok(html.includes(`${name}?v=${version}`));
   assert.ok(worker.includes(`${name}?v=${version}`));
 }

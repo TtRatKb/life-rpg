@@ -548,6 +548,21 @@
             </div>
           </div>
 
+          <details class="library-advanced-details-v16" id="libraryTasteFilters">
+            <summary>Trope &amp; mood filters <span id="libraryTasteCount"></span></summary>
+            <div class="form-grid">
+              <label>Character type<select id="libraryTagCharacter"><option value="">Any</option></select></label>
+              <label>Relationship dynamic<select id="libraryTagRelationship"><option value="">Any</option></select></label>
+              <label>World &amp; setting<select id="libraryTagSetting"><option value="">Any</option></select></label>
+              <label>Reading mood<select id="libraryTagExperience"><option value="">Any</option></select></label>
+              <label>Include tags<input id="libraryTagInclude" placeholder="e.g. Golden Retriever, Found Family"></label>
+              <label>Exclude tags<input id="libraryTagExclude" placeholder="e.g. Cheating, Love Triangle"></label>
+              <label>Length<select id="libraryLengthFilter"><option value="">Any length</option><option value="short">Up to 300 pages</option><option value="medium">301–449 pages</option><option value="long">450+ pages</option></select></label>
+              <label>Series<select id="librarySeriesFilter"><option value="">Any</option><option value="continue">Continue a started series</option><option value="new">Unstarted series</option><option value="standalone">Standalone / no series listed</option></select></label>
+            </div>
+            <p class="muted">Filters combine. Exclusions remove books with matching saved tags; missing tags are not a guarantee of content.</p>
+            <button type="button" class="secondary-button" id="libraryTasteReset">Clear trope &amp; mood filters</button>
+          </details>
           <div id="libraryRoleFilters" class="library-role-filters-v16" aria-label="Filter books by purpose">
             <button class="active" type="button" data-library-role="all">All</button>
             <button type="button" data-library-role="fun">🌸 For Fun</button>
@@ -3594,8 +3609,8 @@ League of Legends — PC" required></textarea></label>
   <script src="habits.js?v=0.31.4-realhabits1"></script>
   <script src="adventures.js?v=0.31.4ag"></script>
   <script src="adventure-workspace.js?v=0.31.4c"></script>
-  <script src="library.js?v=0.31.4-readingadventure1"></script>
-  <script src="book-journal.js?v=5"></script>
+  <script src="library.js?v=0.31.4-seriesjournal1"></script>
+  <script src="book-journal.js?v=6"></script>
   <script src="games.js?v=0.31.4dz43"></script>
   <script src="series-library.js?v=0.31.4-series10"></script>
   <script src="time.js?v=0.31.4-task-time2"></script>
@@ -3670,7 +3685,7 @@ League of Legends — PC" required></textarea></label>
   <script type="module" src="cloud-save.js?v=0.31.4-book-journal1"></script>
   <script src="health-import-core.js?v=0.31.4-healthbatch1"></script>
   <script type="module" src="health-bridge-dz44.js?v=0.31.4-health-echo1"></script>
-  <script src="pwa.js?v=0.31.4-readingadventure1"></script>
+  <script src="pwa.js?v=0.31.4-seriesjournal1"></script>
   <script src="life-hub-v314dk.js?v=0.31.4-renewal-chapter1"></script>
   <script src="creative-hub-v314dl.js?v=0.31.4dz50c"></script>
   <script src="knowledge-workshop.js?v=0.31.4do"></script>

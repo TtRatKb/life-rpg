@@ -103,9 +103,20 @@ assert.equal(tagged.bookId,priorRecord.bookId);
 assert.equal(JSON.stringify(tagged.receipts),JSON.stringify(priorRecord.receipts));
 assert.equal(JSON.stringify(tagged.ratings),JSON.stringify(priorRecord.ratings));
 assert.equal(api.mergeCatalogTags(state,b,{tags:["Fantasy"],tagGroups:{character:["golden retriever"]}}),false);
+const seriesFixture={bookLibrary:{items:[
+  {id:"one",title:"One",author:"A",series:"Saga",seriesNumber:"1",seriesTotal:3,status:"finished"},
+  {id:"two",title:"Two",author:"A",series:"Saga",seriesNumber:"2",status:"want",ownership:"unowned"},
+  {id:"other",title:"Other One",author:"B",series:"Saga",seriesNumber:"1",status:"want"}
+]}};
+const groups=api.seriesGroups(seriesFixture);
+assert.equal(groups.length,2);
+assert.equal(groups[0].finished,1);
+assert.equal(groups[0].total,3);
+assert.equal(groups[0].next.id,"two");
+assert.equal(groups[0].unowned,1);
 const html=read("index.html"),sw=read("service-worker.js");
-for(const asset of ["book-journal.js?v=5","book-journal.css?v=1","skills.js?v=0.31.4-book-journal1","library.js?v=0.31.4-readingadventure1","cloud-save.js?v=0.31.4-book-journal1","activity-log.js?v=0.31.4-book-journal1"]) {assert.ok(html.includes(asset),asset);assert.ok(sw.includes(asset),asset);}
-assert.ok(html.indexOf("book-journal.js?v=5")<html.indexOf("skills.js?v="));
+for(const asset of ["book-journal.js?v=6","book-journal.css?v=1","skills.js?v=0.31.4-book-journal1","library.js?v=0.31.4-seriesjournal1","cloud-save.js?v=0.31.4-book-journal1","activity-log.js?v=0.31.4-book-journal1"]) {assert.ok(html.includes(asset),asset);assert.ok(sw.includes(asset),asset);}
+assert.ok(html.indexOf("book-journal.js?v=6")<html.indexOf("skills.js?v="));
 assert.ok(read("skills.js").includes("bookJournalRewardIds.has(reward.id)"));
 assert.ok(read("bullet-journal-collections.js").includes("data-open-book-journal"));
 console.log("Book Journal: 12 milestones, 75 XP/coins, 31 distinct Skill XP, receipt recovery, no repeat awards, no quote rewards, Wrapped and PWA wiring passed.");

@@ -172,6 +172,7 @@
   }
   const touch=()=>{dirty=true;updateFeedback();};
   function canLeave() {
+    if(seriesDirty)return window.confirm("Leave without saving your series notes?");
     if(!dirty&&!retry)return true;
     if(rootAtOpen!==app.getState()) return window.confirm("Your save/account changed. Discard this unsaved draft? Cancel to keep it open and copy your text.");
     return window.confirm("Leave without saving your latest journal changes?");
@@ -517,16 +518,93 @@
     saveAdventure(root,state);
   }
 
+  function seriesIdentity(book) {
+    const normalize = value=>String(value||"").normalize("NFKC").trim().toLowerCase().replace(/\s+/gu," ");
+    return JSON.stringify([normalize(book.series),normalize(book.author)]);
+  }
+  function seriesGroups(root) {
+    const map=new Map();
+    for(const book of books(root)){
+      if(!String(book.series||"").trim())continue;
+      const key=seriesIdentity(book);
+      if(!map.has(key))map.set(key,{key,name:book.series,author:book.author,volumes:[]});
+      map.get(key).volumes.push(book);
+    }
+    for(const note of arr(root.bookJournalV1?.seriesNotes)){
+      if(note?.key&&!map.has(note.key))map.set(note.key,{key:note.key,name:note.name,author:note.author,volumes:[]});
+    }
+    const number=book=>String(book.seriesNumber||"").trim()&&Number.isFinite(Number(book.seriesNumber))?Number(book.seriesNumber):Infinity;
+    return [...map.values()].map(group=>{
+      group.volumes.sort((a,b)=>number(a)-number(b)||String(a.seriesNumber||"").localeCompare(String(b.seriesNumber||""),undefined,{numeric:true})||String(a.title).localeCompare(String(b.title)));
+      group.finished=group.volumes.filter(book=>book.status==="finished").length;
+      group.total=Math.max(0,...group.volumes.map(book=>Number(book.seriesTotal)||0));
+      group.next=group.volumes.find(book=>!["finished","dnf"].includes(book.status))||null;
+      group.unowned=group.volumes.filter(book=>book.ownership==="unowned").length;
+      group.ratings=group.volumes.map(book=>val(find(String(book.id),root)?.ratings?.overall)).filter(value=>value!==null);
+      return group;
+    }).sort((a,b)=>String(a.name).localeCompare(String(b.name))||String(a.author||"").localeCompare(String(b.author||"")));
+  }
+  let seriesSelected="", seriesSearch="", seriesDirty=false, seriesRoot=null, seriesBase="", seriesMessage="";
+  const seriesNote=(root,key)=>arr(root.bookJournalV1?.seriesNotes).find(note=>note?.key===key);
+  function seriesCards() {
+    const query=seriesSearch.trim().toLowerCase();
+    return seriesGroups(app.getState()).filter(g=>[g.name,g.author].join(" ").toLowerCase().includes(query)).map(g=>{
+      const note=seriesNote(app.getState(),g.key);
+      return `<button type="button" class="bj-shelf-card" data-bj-series-open="${esc(g.key)}">${cover(g.volumes[0]||{})}<span><strong>${esc(g.name)}</strong><small>${esc(g.author||"Unknown author")}</small><small>${g.finished}/${g.total||g.volumes.length} ${g.total?"finished":"tracked finished"}${note?.rating?" · ★ "+esc(note.rating):""}</small></span></button>`;
+    }).join("")||"<p>No matching series. Add series names to books in the Library to get started.</p>";
+  }
+  function seriesPage() {
+    const root=app.getState(), group=seriesGroups(root).find(g=>g.key===seriesSelected);
+    if(!group)return `<h2>Series Journal</h2><label class="bj-prompt">Find a series<input data-bj-series-search type="search" value="${esc(seriesSearch)}" placeholder="Series or author…"></label><div class="bj-shelf" data-bj-series-cards>${seriesCards()}</div>`;
+    const note=seriesNote(root,group.key)||{};
+    const total=Math.max(group.total,group.volumes.length,1);
+    const average=group.ratings.length?(group.ratings.reduce((a,b)=>a+b,0)/group.ratings.length).toFixed(2):null;
+    return `<button type="button" data-bj-series-back>← All series</button>
+      <header class="bj-book-header" data-theme="sage">${cover(group.volumes[0]||{})}<div><h2>${esc(group.name)}</h2><p>${esc(group.author||"Unknown author")}</p>
+      <p>${group.finished} / ${group.total||group.volumes.length} ${group.total?"finished":"tracked finished"}</p><progress max="${total}" value="${group.finished}" aria-label="Series reading progress"></progress>
+      <p>${group.next?"Next tracked read: "+esc(group.next.title):"No unfinished tracked volumes"} · ${group.unowned} tracked not owned</p>
+      ${group.total>group.volumes.length?`<p>${group.total-group.volumes.length} additional volumes not tracked (based on configured total).</p>`:""}
+      ${average?`<small>Average book rating: ★ ${average} / 5 (${group.ratings.length} rated)</small>`:""}</div></header>
+      <h3>Volumes</h3><div class="bj-shelf">${group.volumes.map(book=>`<button type="button" class="bj-shelf-card" data-bj-open="${esc(book.id)}">${cover(book)}<span><strong>${book.seriesNumber?"#"+esc(book.seriesNumber)+" · ":""}${esc(book.title)}</strong><small>${esc(book.status)} · ${book.ownership==="owned"?"Owned":book.ownership==="unowned"?"Not owned":"Ownership unknown"}</small>${val(find(String(book.id),root)?.ratings?.overall)!==null?`<small>★ ${val(find(String(book.id),root)?.ratings?.overall)} / 5</small>`:""}</span></button>`).join("")||"<p>No currently tracked volumes. Your series notes are still here.</p>"}</div>
+      <div class="bj-paper-grid"><label>My series rating<select data-bj-series-rating>${choices(val(note.rating),"rating")}</select></label>
+      <label>Publication status<select data-bj-series-publication>${[["","Unknown"],["ongoing","Ongoing"],["completed","Completed"]].map(([value,label])=>`<option value="${value}" ${(note.publication||"")===value?"selected":""}>${label}</option>`).join("")}</select></label></div>
+      <label class="bj-prompt">Series notes<textarea data-bj-series-notes rows="7" maxlength="30000" placeholder="Theories, character development, favourite moments…">${esc(note.notes||"")}</textarea></label>
+      <button type="button" data-bj-series-save>Save series journal</button><p role="status" data-bj-series-feedback>${esc(seriesMessage)}</p>`;
+  }
+  function selectSeries(key) {
+    if(seriesDirty&&!canLeave())return;
+    seriesSelected=key;
+    seriesRoot=app.getState();
+    seriesBase=JSON.stringify(seriesNote(seriesRoot,key)||null);
+    seriesDirty=false;seriesMessage="";
+    render();
+  }
+  function saveSeries() {
+    const root=app.getState(), group=seriesGroups(root).find(g=>g.key===seriesSelected);
+    if(!group)return;
+    const existing=seriesNote(root,group.key);
+    const feedback=dialog.querySelector("[data-bj-series-feedback]");
+    if(root!==seriesRoot||JSON.stringify(existing||null)!==seriesBase){
+      feedback.textContent="The series journal changed elsewhere. Copy your notes before leaving.";return;
+    }
+    const next={...obj(existing),key:group.key,name:group.name,author:group.author||"",rating:val(dialog.querySelector("[data-bj-series-rating]").value),publication:dialog.querySelector("[data-bj-series-publication]").value,notes:dialog.querySelector("[data-bj-series-notes]").value,updatedAt:Date.now()};
+    root.bookJournalV1={...obj(root.bookJournalV1),schemaVersion:Math.max(1,Number(root.bookJournalV1?.schemaVersion)||1),entries:records(root),seriesNotes:[...arr(root.bookJournalV1?.seriesNotes).filter(note=>note?.key!==group.key),next]};
+    seriesBase=JSON.stringify(next);
+    seriesDirty=app.saveState({source:"book-journal-series"})===false;
+    seriesMessage=seriesDirty?"Local save failed. Retry or export your progress.":"Series journal saved locally.";
+    feedback.textContent=seriesMessage;
+  }
+
   const tabs=[["ratings","Ratings"],["thoughts","Reflections"],["import","ChatGPT import"],["notes","Reading diary"],["quotes","Quotes"],["characters","Characters"],["scrapbook","Scrapbook"],["rewards","Rewards"]];
   function render(resetScroll=true) {
     if(!dialog)return;
     const main=content();
     const prevScroll=main.scrollTop;
-    dialog.querySelector("[data-bj-nav]").innerHTML=mode==="detail"?`<button type="button" data-bj-mode="shelf">← Bookshelf</button>${tabs.map(([k,label])=>`<button type="button" data-bj-tab="${k}" aria-pressed="${tab===k}">${label}</button>`).join("")}`:[["shelf","Bookshelf"],["collection","Quote collection"],["characters","Character Collection"],["adventure","Reading Challenges"],["wrapped","Reading Wrapped"]].map(([k,label])=>`<button type="button" data-bj-mode="${k}" aria-pressed="${mode===k}">${label}</button>`).join("");
+    dialog.querySelector("[data-bj-nav]").innerHTML=mode==="detail"?`<button type="button" data-bj-mode="shelf">← Bookshelf</button>${tabs.map(([k,label])=>`<button type="button" data-bj-tab="${k}" aria-pressed="${tab===k}">${label}</button>`).join("")}`:[["shelf","Bookshelf"],["collection","Quote collection"],["characters","Character Collection"],["series","Series Journal"],["adventure","Reading Challenges"],["wrapped","Reading Wrapped"]].map(([k,label])=>`<button type="button" data-bj-mode="${k}" aria-pressed="${mode===k}">${label}</button>`).join("");
     if(mode==="detail"&&draft) {
       const book=currentBook();
       main.innerHTML=`<header class="bj-book-header" data-theme="${draft.theme}">${cover(book)}<div><span class="bj-kicker">${esc(book.kind||"book")} · ${esc(book.status||"archived")}</span><h2>${esc(book.title)}</h2><p>${esc(book.author||"")}</p>${book.startedAt||book.finishedAt?`<small>${[book.startedAt,book.finishedAt].filter(Boolean).map(d=>new Date(d).toLocaleDateString()).join(" – ")}</small>`:""}</div></header><div class="bj-page">${({ratings,thoughts,import:importPage,notes:()=>entries("notes"),quotes:()=>entries("quotes"),characters:characterEditor,scrapbook,rewards:rewardPage})[tab]()}</div>`;
-    }else main.innerHTML=mode==="collection"?quoteCollection():mode==="wrapped"?wrapped():mode==="characters"?characterCollection():mode==="adventure"?adventurePage():shelf();
+    }else main.innerHTML=mode==="collection"?quoteCollection():mode==="wrapped"?wrapped():mode==="characters"?characterCollection():mode==="adventure"?adventurePage():mode==="series"?seriesPage():shelf();
     dialog.querySelector("[data-bj-footer]").hidden=mode!=="detail";
     updateFeedback();
     main.scrollTop=resetScroll?0:prevScroll;
@@ -534,7 +612,8 @@
   function open(bookId=null) {
     mount();
     if(!dialog)return false;
-    if(dialog.open && draft && !canLeave())return false;
+    if(dialog.open && (draft||seriesDirty) && !canLeave())return false;
+    seriesDirty=false;
     if(bookId!==null) {
       bookId=String(bookId);
       const book=bookFor(bookId),record=find(bookId);
@@ -547,11 +626,12 @@
     render();return true;
   }
   function changeMode(next) {
-    if(mode==="detail"&&!canLeave())return;
-    if(!["shelf","collection","characters","adventure","wrapped"].includes(next))return;
+    if((mode==="detail"||seriesDirty)&&!canLeave())return;
+    if(!["shelf","collection","characters","series","adventure","wrapped"].includes(next))return;
+    seriesDirty=false;if(next==="series")seriesSelected="";
     mode=next;draft=null;dirty=false;retry=false;render();
   }
-  function close() {if(!canLeave())return;dialog.close();draft=null;dirty=false;retry=false;}
+  function close() {if(!canLeave())return;dialog.close();draft=null;dirty=false;retry=false;seriesDirty=false;}
   function input(e) {
     const t=e.target,d=t.dataset;
     if(d.bjSearch!==undefined){query=t.value;dialog.querySelector("[data-bj-shelf]").innerHTML=shelfCards();return;}
@@ -562,6 +642,8 @@
       dialog.querySelector("[data-bj-character-cards]").innerHTML=characterCards();
       return;
     }
+    if(d.bjSeriesSearch!==undefined){seriesSearch=t.value;dialog.querySelector("[data-bj-series-cards]").innerHTML=seriesCards();return;}
+    if(mode==="series"&&(d.bjSeriesRating!==undefined||d.bjSeriesPublication!==undefined||d.bjSeriesNotes!==undefined)){seriesDirty=true;return;}
     if(!draft)return;
     if(d.bjCharacter){
       const [index,field]=d.bjCharacter.split(":");
@@ -597,6 +679,11 @@
     }
     if(d.bjMode!==undefined)return changeMode(d.bjMode);
     if(d.bjSave!==undefined)return save();
+    if(mode==="series"){
+      if(d.bjSeriesOpen!==undefined)return selectSeries(d.bjSeriesOpen);
+      if(d.bjSeriesBack!==undefined)return selectSeries("");
+      if(d.bjSeriesSave!==undefined)return saveSeries();
+    }
     if(mode==="adventure"&&Object.keys(d).some(key=>key.startsWith("bjAdventure")))return adventureClick(d,b);
     if(!draft)return;
     if(tabs.some(([k])=>k===d.bjTab)){
@@ -664,9 +751,9 @@
     dialog.addEventListener("click",click);dialog.addEventListener("input",input);
     dialog.addEventListener("cancel",e=>{e.preventDefault();close();});
     dialog.addEventListener("pointerdown",pointerDown);dialog.addEventListener("pointermove",pointerMove);dialog.addEventListener("pointerup",pointerEnd);dialog.addEventListener("pointercancel",pointerEnd);dialog.addEventListener("keydown",keyboard);
-    window.addEventListener("beforeunload",e=>{if(dialog.open&&(dirty||retry)){e.preventDefault();e.returnValue="";}});
+    window.addEventListener("beforeunload",e=>{if(dialog.open&&(dirty||retry||seriesDirty)){e.preventDefault();e.returnValue="";}});
   }
   document.addEventListener("click",e=>{const b=e.target.closest?.("[data-open-book-journal]");if(b){e.preventDefault();open(b.dataset.openBookJournal||null);}});
-  window.LifeRPGBookJournal={open,effort,milestones,skillReceipts,wrap,summary,allTags,prepareImport,mergeCatalogTags};
+  window.LifeRPGBookJournal={open,effort,milestones,skillReceipts,wrap,summary,allTags,prepareImport,mergeCatalogTags,seriesGroups};
   if (typeof window.dispatchEvent === "function" && typeof CustomEvent === "function") window.dispatchEvent(new CustomEvent("life-rpg:book-journal-ready"));
 })();

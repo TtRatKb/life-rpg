@@ -17,6 +17,9 @@
   const SHADOW_KEY = "life-rpg-book-library-shadow-v1";
   const MAX_LOGS = 1200;
 
+  const TASTE_GROUPS = {character:"libraryTagCharacter",relationship:"libraryTagRelationship",setting:"libraryTagSetting",experience:"libraryTagExperience"};
+  const TASTE_FIELDS = [...Object.values(TASTE_GROUPS), "libraryTagInclude", "libraryTagExclude", "libraryLengthFilter", "librarySeriesFilter"];
+
   const OWNERSHIP = { unknown: "Ownership unknown", owned: "Owned", unowned: "Not owned" };
   const bulkDecisions = new Map();
 
@@ -263,6 +266,11 @@
     els.search?.addEventListener("input", renderBoard);
     els.status?.addEventListener("change", renderBoard);
     byId("libraryOwnershipFilter")?.addEventListener("change", renderBoard);
+    for(const field of TASTE_FIELDS)byId(field)?.addEventListener(field==="libraryTagInclude"||field==="libraryTagExclude"?"input":"change",renderBoard);
+    byId("libraryTasteReset")?.addEventListener("click",()=>{
+      for(const field of TASTE_FIELDS){const control=byId(field);if(control)control.value="";}
+      renderBoard();
+    });
     els.sort?.addEventListener("change", () => { selectedSort = els.sort.value || "smart"; safeStorageSet("life-rpg-library-sort-v291", selectedSort); renderBoard(); });
     els.viewToggle?.addEventListener("click", event => {
       const button = event.target.closest?.("[data-library-view]");
@@ -560,20 +568,69 @@
     if (byId("librarySummaryDnf")) byId("librarySummaryDnf").textContent = items.filter(book => book.status === "dnf").length;
   }
 
+  function tasteKey(value) { return String(value || "").trim().normalize("NFKC").toLowerCase(); }
+  function tasteTokens(value) { return String(value || "").split(",").map(tasteKey).filter(Boolean); }
+
+  function applyTasteFilters(items, allBooks, journalById) {
+    for (const [group, field] of Object.entries(TASTE_GROUPS)) {
+      const select = byId(field);
+      if (!select) continue;
+      const selected = select.value;
+      const tags = new Map();
+      for (const book of allBooks) {
+        const values = journalById.get(String(book.id))?.tagGroups?.[group];
+        for (const tag of Array.isArray(values) ? values : []) {
+          if (typeof tag === "string" && tasteKey(tag)) tags.set(tasteKey(tag),tag);
+        }
+      }
+      if (selected && !tags.has(selected)) tags.set(selected, selected);
+      const html = '<option value="">Any</option>' + [...tags].sort((a,b)=>a[1].localeCompare(b[1]))
+        .map(([key,label])=>`<option value="${escAttr(key)}">${esc(label)}</option>`).join("");
+      if (select.innerHTML !== html) { select.innerHTML = html; select.value = selected; }
+    }
+    const groupFilters = Object.entries(TASTE_GROUPS).map(([group,field])=>[group,byId(field)?.value]).filter(([,value])=>value);
+    const include = tasteTokens(byId("libraryTagInclude")?.value);
+    const exclude = tasteTokens(byId("libraryTagExclude")?.value);
+    const length = byId("libraryLengthFilter")?.value;
+    const series = byId("librarySeriesFilter")?.value;
+    const count = TASTE_FIELDS.filter(field=>String(byId(field)?.value||"").trim()).length;
+    const countLabel = byId("libraryTasteCount");
+    if (countLabel) countLabel.textContent = count ? " · "+count+" active" : "";
+    if (!count) return items;
+    return items.filter(book=>{
+      const record = journalById.get(String(book.id));
+      const tags = (window.LifeRPGBookJournal?.allTags?.(record)||[]).map(tasteKey);
+      if (!include.every(tag=>tags.includes(tag)) || exclude.some(tag=>tags.includes(tag))) return false;
+      if (!groupFilters.every(([group,tag])=>Array.isArray(record?.tagGroups?.[group]) && record.tagGroups[group].some(value=>tasteKey(value)===tag))) return false;
+      const pages=Number(book.totalPages);
+      if (length && (!(pages>0) || (length==="short" && pages>300) || (length==="medium" && (pages<=300||pages>=450)) || (length==="long" && pages<450))) return false;
+      if (series==="standalone") return !String(book.series||"").trim();
+      if (series==="continue" || series==="new") {
+        if (!book.series) return false;
+        const started=allBooks.some(other=> (other.id===book.id||sameSeries(book,other)) && ["reading","paused","finished","dnf"].includes(other.status));
+        if (series==="continue") return started;
+        return !started;
+      }
+      return true;
+    });
+  }
+
   function renderBoard() {
     if (!els.board || !els.empty) return;
     const query = String(els.search?.value || "").trim().toLowerCase();
     const status = els.status?.value || "reading";
-    let items = [...model().items];
+    const allBooks = model().items;
+    let items = [...allBooks];
 
     if (status !== "all") items = items.filter(book => book.status === status || status === "want" && book.status === "owned");
     const ownershipFilter = byId("libraryOwnershipFilter")?.value;
     if (ownershipFilter && ownershipFilter !== "all") items = items.filter(book => ownershipFilter === "kindle" ? book.ownership === "owned" && book.ownedSource === "kindle" : book.ownership === ownershipFilter);
     if (selectedRole !== "all") items = items.filter(book => book.role === selectedRole);
     if (selectedKind !== "all") items = items.filter(book => (book.kind || "book") === selectedKind);
+    const journalRows=app.getState().bookJournalV1?.entries;
+    const journalById = new Map((Array.isArray(journalRows)?journalRows:[]).filter(record=>record?.bookId!=null).map(record=>[String(record.bookId),record]));
+    items=applyTasteFilters(items,allBooks,journalById);
     if (query) {
-      const journalRows=app.getState().bookJournalV1?.entries;
-      const journalById = new Map((Array.isArray(journalRows)?journalRows:[]).filter(record=>record?.bookId!=null).map(record=>[String(record.bookId),record]));
       items = items.filter(book => [book.title, book.author, book.series, book.fandom, KINDS[book.kind || "book"]?.label, ROLES[book.role]?.label, SOURCES[book.source]?.label, ...(window.LifeRPGBookJournal?.allTags?.(journalById.get(String(book.id))) || [])]
         .some(value => String(value || "").toLowerCase().includes(query)));
     }

@@ -243,6 +243,48 @@ class BookJournalBrowserTests(unittest.TestCase):
         p.locator("[data-bj-adventure-undo=reread]").click()
         self.assertIn("0 / 12 discoveries",p.locator("[data-bj-content]").inner_text())
 
+    def test_series_journal_and_taste_filters(self):
+        p=self.page
+        p.locator("[data-bj-close]").click()
+        p.evaluate("""() => {
+          const s=LifeRPGApp.getState();
+          Object.assign(s.bookLibrary.items[0],{series:"Example Saga",author:"Example Writer",seriesNumber:"2",seriesTotal:3,totalPages:250,status:"want"});
+          Object.assign(s.bookLibrary.items[1],{series:"Example Saga",author:"Example Writer",seriesNumber:"1",seriesTotal:3,totalPages:480});
+          LifeRPGBookJournal.mergeCatalogTags(s,s.bookLibrary.items[0],{tags:["Fantasy"],tagGroups:{character:["Golden Retriever"],experience:["Cozy"]}});
+          LifeRPGBookJournal.mergeCatalogTags(s,s.bookLibrary.items[1],{tags:["Cheating"],tagGroups:{character:["Black Cat"]}});
+          LifeRPGApp.saveState();LifeRPGApp.renderAll();
+        }""")
+        p.locator("#libraryStatusFilter").select_option("all")
+        p.locator("#libraryTasteFilters summary").click()
+        p.locator("#libraryTagCharacter").select_option("golden retriever")
+        self.assertEqual(1,p.locator('[data-library-detail="m"]').count())
+        self.assertEqual(0,p.locator('[data-library-detail="audio"]').count())
+        p.locator("#libraryTagExclude").fill("Fantasy")
+        self.assertEqual(0,p.locator('[data-library-detail="m"]').count())
+        p.locator("#libraryTasteReset").click()
+        p.locator("#libraryLengthFilter").select_option("long")
+        self.assertEqual(1,p.locator('[data-library-detail="audio"]').count())
+        p.locator("#libraryTasteReset").click()
+        p.evaluate("LifeRPGBookJournal.open()")
+        p.locator("[data-bj-mode=series]").click()
+        p.locator("[data-bj-series-open]").click()
+        self.assertIn("1 / 3 finished",p.locator("[data-bj-content]").inner_text())
+        self.assertIn("Synthetic Manga",p.locator("[data-bj-content]").inner_text())
+        p.locator("[data-bj-series-notes]").fill("A lovely series memory.")
+        p.locator("[data-bj-series-rating]").select_option("4.5")
+        p.locator("[data-bj-series-publication]").select_option("ongoing")
+        p.locator("[data-bj-series-save]").click()
+        self.assertIn("saved locally",p.locator("[data-bj-series-feedback]").inner_text())
+        self.assertEqual(0,self.count())
+        p.reload(wait_until="domcontentloaded")
+        p.wait_for_function("window.LifeRPGBookJournal")
+        p.evaluate("LifeRPGBookJournal.open()")
+        p.locator("[data-bj-mode=series]").click()
+        p.locator("[data-bj-series-open]").click()
+        self.assertEqual("A lovely series memory.",p.locator("[data-bj-series-notes]").input_value())
+        self.assertEqual("4.5",p.locator("[data-bj-series-rating]").input_value())
+        self.assertEqual("ongoing",p.locator("[data-bj-series-publication]").input_value())
+
     def test_failed_save_retry_and_state_replacement_no_double(self):
         p=self.page
         p.locator("[data-bj-rating=overall]").select_option("3")
