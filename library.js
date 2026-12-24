@@ -210,9 +210,186 @@
   function shelfHex(v){return typeof v==="string"&&/^#[0-9a-f]{6}$/i.test(v)?v.toUpperCase():null;}
   function shelfColors(v){const parts=String(v||"").trim().split(/[\s,]+/);return parts.length&&parts.every(shelfHex)?parts.map(shelfHex):null;}
   function shelfCopy(v){return JSON.parse(JSON.stringify(v));}
+  // Spine templates are optional, scoped to the library, and reference only template-local artwork.
+  const SPINE_ORNAMENTS={star:"✦",moon:"☾",flower:"✿",leaf:"❧",diamond:"◇",sparkle:"✧",heart:"♡",flourish:"❦"};
+  const SPINE_PATTERNS=["dots","stripes","crosshatch"];
+  const SPINE_ASSET_LIMIT=180000,SPINE_TOTAL_LIMIT=1200000;
+  let spineTemplateId="",spineLayerId="",spineSampleId="",spineDrag=null,spineUploadToken=0;
+  const spineImageUrls=new Map();
+  function spineNumber(v,def,min,max){return typeof v==="number"&&Number.isFinite(v)?Math.max(min,Math.min(max,v)):def;}
+  function spineImage(v){return typeof v==="string"&&v.length<=SPINE_ASSET_LIMIT&&/^data:image\/(?:png|webp|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/.test(v)?v:null;}
+  function spineImageUrl(data){
+    if(!spineImage(data))return "";
+    if(!window.URL?.createObjectURL||typeof window.atob!=="function")return data;
+    if(!spineImageUrls.has(data)){
+      const [prefix,encoded]=data.split(","),bytes=Uint8Array.from(window.atob(encoded),c=>c.charCodeAt(0));
+      spineImageUrls.set(data,window.URL.createObjectURL(new Blob([bytes],{type:prefix.slice(5,-7)})));
+    }
+    return spineImageUrls.get(data);
+  }
+  function spinePruneImages(){
+    if(!spineImageUrls.size)return;
+    const saved=model().shelfCustomization?.templates,templates=[...(Array.isArray(saved)?saved:[]),...(shelfDraft?.templates||[])];
+    const keep=new Set(templates.flatMap(t=>(Array.isArray(t?.layers)?t.layers:[]).map(l=>l?.image).filter(Boolean)));
+    for(const [data,url] of spineImageUrls)if(!keep.has(data)){window.URL.revokeObjectURL(url);spineImageUrls.delete(data);}
+  }
+  function spineLayer(raw){
+    if(!raw||typeof raw.id!=="string"||!["text","sticker","shape","image"].includes(raw.type))return null;
+    const type=raw.type,l={id:raw.id,type,x:spineNumber(raw.x,.5,0,1),y:spineNumber(raw.y,.5,0,1),width:spineNumber(raw.width,.8,.05,1.5),height:spineNumber(raw.height,.18,.025,1.5),rotation:spineNumber(raw.rotation,0,-180,180),opacity:spineNumber(raw.opacity,1,0,1),visible:raw.visible!==false};
+    if(shelfHex(raw.color))l.color=shelfHex(raw.color);
+    if(type==="text"){l.text=typeof raw.text==="string"?raw.text.slice(0,500):"";l.font=SHELF_FONTS.includes(raw.font)?raw.font:"Georgia";l.fontSize=spineNumber(raw.fontSize,.25,.06,1);l.align=["left","center","right"].includes(raw.align)?raw.align:"center";l.bold=raw.bold===true;}
+    if(type==="sticker")l.ornament=Object.hasOwn(SPINE_ORNAMENTS,raw.ornament)?raw.ornament:"star";
+    if(type==="shape")l.shape=["line","rectangle","oval","outline"].includes(raw.shape)?raw.shape:"line";
+    if(type==="image")l.image=spineImage(raw.image);
+    return l;
+  }
+  function spineTemplate(raw){
+    if(!raw||typeof raw.id!=="string"||!raw.id||typeof raw.name!=="string")return null;
+    const b=raw.background||{},border=raw.border||{},seen=new Set();
+    return {id:raw.id,name:raw.name.slice(0,100),background:{mode:["inherit","solid","gradient","pattern"].includes(b.mode)?b.mode:"inherit",color:shelfHex(b.color)||"#D8C8EF",color2:shelfHex(b.color2)||"#F5E8B8",pattern:SPINE_PATTERNS.includes(b.pattern)?b.pattern:"dots"},
+      border:{kind:["none","solid","double","dashed","ornament"].includes(border.kind)?border.kind:"none",color:shelfHex(border.color)||"#B99883",width:spineNumber(border.width,2,1,6)},
+      layers:(Array.isArray(raw.layers)?raw.layers:[]).slice(0,40).map(spineLayer).filter(l=>l&&!seen.has(l.id)&&seen.add(l.id))};
+  }
+  function spineNewTemplate(){return spineTemplate({id:makeId("spine"),name:"New spine",background:{mode:"inherit"},border:{kind:"double",color:"#B99883",width:2},layers:[
+    {id:makeId("layer"),type:"sticker",ornament:"star",x:.5,y:.12,width:.6,height:.12},
+    {id:makeId("layer"),type:"text",text:"{{title}}",x:.5,y:.5,width:1.45,height:.24,rotation:90,fontSize:.26,bold:true},
+    {id:makeId("layer"),type:"text",text:"{{author}}",x:.5,y:.84,width:.85,height:.1,fontSize:.17},
+    {id:makeId("layer"),type:"text",text:"{{volume}}",x:.5,y:.94,width:.8,height:.07,fontSize:.18}]});}
+  function spineTemplateRef(s,book,context){
+    const t=shelfTheme(s),o=context.books.get(String(book.id)),series=o?.bypassSeries?null:context.series.get(shelfSeriesId(book));
+    const id=o?.templateId??series?.templateId??t.templateId;
+    return context.templates.get(id)||null;
+  }
+  function spineResolvedText(text,book,display={},style={}){
+    const values={title:style.showTitle===false?"":display.displayTitle??book.title,author:style.showAuthor===false?"":display.displayAuthor??book.author,series:book.series,volume:style.showVolume===false?"":display.displayVolume??book.seriesNumber};
+    return text.replace(/\{\{(title|author|series|volume)\}\}/g,(_,k)=>String(values[k]??""));
+  }
+  function spineBackground(t){
+    const b=t.background;
+    if(b.mode==="solid")return b.color;
+    if(b.mode==="gradient")return `linear-gradient(180deg,${b.color},${b.color2})`;
+    if(b.mode==="pattern"){
+      if(b.pattern==="stripes")return `repeating-linear-gradient(45deg,${b.color} 0 5px,${b.color2} 5px 7px)`;
+      if(b.pattern==="crosshatch")return `repeating-linear-gradient(45deg,transparent 0 6px,${b.color2} 6px 7px),repeating-linear-gradient(-45deg,${b.color} 0 6px,${b.color2} 6px 7px)`;
+      return `radial-gradient(circle,${b.color2} 1px,transparent 1.5px) 0 0/7px 7px,${b.color}`;
+    }
+    return "";
+  }
+  function spineLayerMarkup(l,book,look,selected="",interactive=false){
+    if(!l.visible&&!interactive)return "";
+    const color=l.color||look.lettering||"#171717";
+    // A rotated text layer is sized relative to the spine's long axis; normal orientation uses the short axis.
+    const rotated=l.type==="text"&&Math.abs(l.rotation)%180>45&&Math.abs(l.rotation)%180<135;
+    const w=rotated?`calc(var(--spine-h) * ${l.width})`:`${l.width*100}%`;
+    const h=rotated?`calc(var(--spine-w) * ${Math.min(l.height*3,1.5)})`:`${l.height*100}%`;
+    const css=`left:${l.x*100}%;top:${l.y*100}%;width:${w};height:${h};transform:translate(-50%,-50%) rotate(${l.rotation}deg);opacity:${l.visible?l.opacity:0.25};color:${color};`;
+    let inside="";
+    if(l.type==="text")inside=`<span style="font-family:${escAttr(l.font)};font-size:calc(var(--spine-w) * ${l.fontSize});font-weight:${l.bold?700:400};text-align:${l.align}">${esc(spineResolvedText(l.text,book,look.display,look.style))}</span>`;
+    if(l.type==="sticker")inside=`<span class="spine-ornament" style="font-size:calc(var(--spine-w) * ${Math.min(l.width,l.height*3)})">${SPINE_ORNAMENTS[l.ornament]}</span>`;
+    if(l.type==="shape")inside=`<span class="spine-shape spine-shape-${l.shape}"></span>`;
+    if(l.type==="image"&&l.image)inside=`<img alt="" draggable="false" src="${escAttr(spineImageUrl(l.image))}">`;
+    return `<span class="spine-design-layer ${l.id===selected?"spine-layer-selected":""}" style="${escAttr(css)}" ${interactive?`data-spine-layer="${escAttr(l.id)}"`:""}>${inside}</span>`;
+  }
+  function spineDesignMarkup(t,book,look,{interactive=false,selected=""}={}){
+    const b=t.border,background=spineBackground(t);
+    const border=b.kind==="ornament"?"double":b.kind;
+    const borderHtml=b.kind==="none"?"":`<span class="spine-design-border" style="border:${b.width}px ${border} ${b.color}">${b.kind==="ornament"?'<span>❧</span><span>❦</span>':""}</span>`;
+    const letter=background?shelfContrast(t.background.color):look.lettering;
+    return `<span class="spine-design" style="${background?"background:"+escAttr(background):""}">${borderHtml}${t.layers.map(l=>spineLayerMarkup(l,book,{...look,lettering:letter},selected,interactive)).join("")}</span>`;
+  }
+  function spineSelection(s){
+    const t=s.templates.find(x=>x.id===spineTemplateId)||s.templates[0];spineTemplateId=t?.id||"";
+    const l=t?.layers.find(x=>x.id===spineLayerId)||t?.layers[0];spineLayerId=l?.id||"";return {t,l};
+  }
+  function spineOptions(s,inherit=false){return [...(inherit?[["","No template"],["inherit","Inherit"]]:[["","No template"]]),...s.templates.map(t=>[t.id,t.name])];}
+  function spineControl(key,label,value,min,max,step=1){return `<label class="spine-number-field">${esc(label)} <input type="range" min="${min}" max="${max}" step="${step}" data-shelf-field="spine.${key}" value="${value}"><output>${Number(value).toFixed(step<1?2:0)}</output></label>`;}
+  function spineStudioMarkup(s){
+    const {t,l}=spineSelection(s),books=model().items;
+    let html=`<div class="spine-studio-heading">${shelfSelect("spine.selection",s.templates.map(t=>[t.id,t.name]),t?.id||"","Template")}${shelfButton("spine-new","New template")}${shelfButton("spine-duplicate","Duplicate",!t)}${shelfButton("spine-delete","Delete",!t)}</div>`;
+    if(!t)return html+'<p>Create a template to design a book spine.</p>';
+    const sample=books.find(b=>String(b.id)===spineSampleId)||books[0];spineSampleId=String(sample?.id||"");
+    const current=shelfTheme(s);
+    html+=`<div class="spine-studio-heading"><label>Name<input data-shelf-field="spine.name" maxlength="100" value="${escAttr(t.name)}"></label>${shelfButton("spine-apply-theme","Use for active theme",current.id==="legacy")}${current.templateId===t.id?"<small>Used by active theme</small>":current.id==="legacy"?"<small>Choose a custom theme to apply globally, or assign to a book or series.</small>":""}</div>
+    <div class="spine-studio-grid"><div class="spine-studio-preview"><label>Preview book<select data-shelf-field="spine.sample">${shelfOptions(books.map(b=>[String(b.id),b.title]),spineSampleId)}</select></label><div id="spineDesignCanvas" aria-label="Spine design preview"></div><small>Drag a layer to position it, or use the controls.</small></div>
+    <div class="spine-studio-controls"><details open><summary>Background &amp; border</summary>
+      ${shelfSelect("spine.bgMode",[["inherit","Theme color"],["solid","Solid"],["gradient","Gradient"],["pattern","Pattern"]],t.background.mode,"Background")}
+      ${t.background.mode!=="inherit"?shelfColorInput("spine.bgColor",t.background.color,"Color"):""}
+      ${["gradient","pattern"].includes(t.background.mode)?shelfColorInput("spine.bgColor2",t.background.color2,"Accent"):""}
+      ${t.background.mode==="pattern"?shelfSelect("spine.pattern",SPINE_PATTERNS.map(x=>[x,x]),t.background.pattern,"Pattern"):""}
+      ${shelfSelect("spine.border",[["none","None"],["solid","Solid"],["double","Double"],["dashed","Dashed"],["ornament","Ornamental"]],t.border.kind,"Border")}
+      ${t.border.kind!=="none"?shelfColorInput("spine.borderColor",t.border.color,"Border color")+spineControl("borderWidth","Width",t.border.width,1,6):""}</details>
+      <details open><summary>Layers</summary><div class="spine-add-layer">${["text","sticker","shape","image"].map(x=>shelfButton("spine-add:"+x,"+ "+x,t.layers.length>=40)).join("")}</div>
+      <div class="spine-layer-list">${t.layers.map((x,i)=>`<div class="spine-layer-row"><button type="button" class="secondary-button" data-shelf-action="spine-layer:${i}" aria-pressed="${x.id===l?.id}">${esc(x.type==="text"?x.text||"Text":x.type==="sticker"?SPINE_ORNAMENTS[x.ornament]+" Sticker":x.type)}</button>${shelfButton("spine-up:"+i,"↑",i===0)}${shelfButton("spine-down:"+i,"↓",i===t.layers.length-1)}${shelfButton("spine-remove:"+i,"×")}</div>`).join("")}</div>
+      ${l?spineLayerControls(l):"<p>Add a layer to start.</p>"}</details></div></div>`;
+    return html;
+  }
+  function spineLayerControls(l){
+    let h=`<div class="spine-layer-properties"><label><input type="checkbox" data-shelf-field="spine.visible" ${l.visible?"checked":""}> Visible</label>`;
+    if(l.type==="text")h+=`<label>Text<textarea maxlength="500" data-shelf-field="spine.text">${esc(l.text)}</textarea></label><div class="spine-add-layer">${["title","author","series","volume"].map(k=>shelfButton("spine-token:"+k,k)).join("")}</div>`+shelfSelect("spine.font",SHELF_FONTS.map(f=>[f,f]),l.font,"Font")+shelfSelect("spine.align",[["left","Left"],["center","Center"],["right","Right"]],l.align,"Alignment")+spineControl("fontSize","Text size",l.fontSize,.06,1,.01)+`<label><input type="checkbox" data-shelf-field="spine.bold" ${l.bold?"checked":""}> Bold</label>`;
+    if(l.type==="sticker")h+=shelfSelect("spine.ornament",Object.entries(SPINE_ORNAMENTS).map(([v,g])=>[v,g+" "+v]),l.ornament,"Sticker");
+    if(l.type==="shape")h+=shelfSelect("spine.shape",["line","rectangle","oval","outline"].map(x=>[x,x]),l.shape,"Shape");
+    if(l.type==="image")h+=`<label>Custom graphic (PNG, WebP or JPG)<input type="file" id="spineImageInput" accept="image/png,image/webp,image/jpeg"></label><small>Artwork stays in this template. Export your drawing as PNG and select it here.</small><span id="spineUploadStatus" role="status">${l.image?"Graphic loaded":"No graphic selected"}</span>`;
+    else h+=shelfColorInput("spine.layerColor",l.color,"Color")+shelfButton("spine-auto-color","Automatic color");
+    return h+spineControl("x","Horizontal position",l.x,0,1,.01)+spineControl("y","Vertical position",l.y,0,1,.01)+spineControl("width","Width",l.width,.05,1.5,.01)+spineControl("height","Height",l.height,.025,1.5,.005)+spineControl("rotation","Rotation",l.rotation,-180,180)+spineControl("opacity","Opacity",l.opacity,0,1,.01)+"</div>";
+  }
+  function spineRefresh(){
+    const node=byId("spineDesignCanvas");if(!node||!shelfDraft)return;
+    const {t,l}=spineSelection(shelfDraft);if(!t){node.innerHTML="";return;}
+    const b=model().items.find(x=>String(x.id)===spineSampleId)||{id:"sample",title:"A Cozy Story",author:"Your Author",series:"A New Series",seriesNumber:"1",kind:"book"};
+    const spec=shelfSpineSpec(b),look=shelfLook(shelfDraft,b,spec,shelfContext(shelfDraft,[b]));
+    const ratio=look.size==="uniform"?160/49:spec.height/spec.width,width=Math.min(100,Math.round(440/ratio)),height=Math.round(width*ratio);
+    node.innerHTML=`<div class="spine-design-canvas" style="--spine-w:${width}px;--spine-h:${height}px;background:${escAttr(look.fill)};color:${look.lettering}">${spineDesignMarkup(t,b,look,{interactive:true,selected:l?.id})}</div>`;
+  }
+  function spineEditField(key,value){
+    const s=shelfDraft,{t,l}=spineSelection(s);
+    if(key==="selection"){spineTemplateId=value;spineLayerId="";shelfRenderEditor();return;}
+    if(key==="sample"){spineSampleId=value;spineRefresh();return;}
+    if(!t)return;
+    if(key==="name")t.name=value.trim().slice(0,100)||t.name;
+    else if(key==="bgMode"){t.background.mode=value;shelfRenderEditor();return;}
+    else if(key==="bgColor")t.background.color=value;
+    else if(key==="bgColor2")t.background.color2=value;
+    else if(key==="pattern")t.background.pattern=value;
+    else if(key==="border"){t.border.kind=value;shelfRenderEditor();return;}
+    else if(key==="borderColor")t.border.color=value;
+    else if(key==="borderWidth")t.border.width=Number(value);
+    else if(l){if(key==="layerColor")l.color=value;else if(["x","y","width","height","rotation","opacity","fontSize"].includes(key))l[key]=Number(value);else if(["text","font","align","ornament","shape","visible","bold"].includes(key))l[key]=value;}
+    spineRefresh();
+  }
+  function spineAction(cmd,arg){
+    const s=shelfDraft,{t,l}=spineSelection(s),i=Number(arg);
+    if(cmd==="spine-new"){const n=spineNewTemplate();s.templates.push(n);spineTemplateId=n.id;spineLayerId="";}
+    else if(cmd==="spine-duplicate"&&t){if(spineImageTotal(s)+spineImageTotal({templates:[t]})>SPINE_TOTAL_LIMIT){window.alert("Artwork storage limit reached. Remove graphics before duplicating.");return;}const n=shelfCopy(t);n.id=makeId("spine");n.name=t.name+" copy";n.layers.forEach(l=>l.id=makeId("layer"));s.templates.push(n);spineTemplateId=n.id;spineLayerId="";}
+    else if(cmd==="spine-delete"&&t){if(!window.confirm("Delete this template? Books using it will return to their inherited appearance."))return;s.templates=s.templates.filter(x=>x.id!==t.id);for(const x of [...s.themes,...s.seriesOverrides,...s.bookOverrides])if(x.templateId===t.id)delete x.templateId;spineTemplateId="";}
+    else if(cmd==="spine-apply-theme"&&t&&shelfTheme(s).id!=="legacy")shelfTheme(s).templateId=t.id;
+    else if(cmd==="spine-add"&&t&&t.layers.length<40){const n=spineLayer({id:makeId("layer"),type:arg,text:"{{title}}",x:.5,y:.5,opacity:1});if(n){t.layers.push(n);spineLayerId=n.id;}}
+    else if(cmd==="spine-layer"&&t?.layers[i])spineLayerId=t.layers[i].id;
+    else if(cmd==="spine-remove"&&t?.layers[i])t.layers.splice(i,1);
+    else if(["spine-up","spine-down"].includes(cmd)&&t?.layers[i]){const j=i+(cmd==="spine-up"?-1:1);if(t.layers[j])[t.layers[i],t.layers[j]]=[t.layers[j],t.layers[i]];}
+    else if(cmd==="spine-token"&&l?.type==="text")l.text=(l.text+" {{"+arg+"}}").trim().slice(0,500);
+    else if(cmd==="spine-auto-color"&&l)delete l.color;
+    else return;
+    shelfRenderEditor();
+  }
+  function spineImageTotal(s){return s.templates.reduce((sum,t)=>sum+t.layers.reduce((n,l)=>n+(l.image?.length||0),0),0);}
+  async function spineUpload(file){
+    const s=shelfDraft,{t,l}=spineSelection(s),status=byId("spineUploadStatus"),token=++spineUploadToken;
+    if(!file||!l||l.type!=="image")return;
+    if(!["image/png","image/webp","image/jpeg"].includes(file.type)||file.size>12*1024*1024){if(status)status.textContent="Choose a PNG, WebP or JPG below 12 MB.";return;}
+    try{
+      const bitmap=await createImageBitmap(file),canvas=document.createElement("canvas"),scale=Math.min(1,512/Math.max(bitmap.width,bitmap.height));
+      canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));canvas.getContext("2d").drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();
+      let image=canvas.toDataURL("image/webp",.82);
+      if(!spineImage(image))image=canvas.toDataURL("image/webp",.55);
+      if(s!==shelfDraft||token!==spineUploadToken||!s.templates.includes(t)||!t.layers.includes(l))return;
+      if(!spineImage(image)||spineImageTotal(s)-(l.image?.length||0)+image.length>SPINE_TOTAL_LIMIT)throw Error("Graphic is too large for template storage.");
+      l.image=image;shelfRenderEditor();
+    }catch(error){if(status&&s===shelfDraft&&token===spineUploadToken)status.textContent=error.message||"Graphic could not be opened.";}
+  }
+
   function shelfDefault(){
     const palettes=SHELF_PRESETS.map(([name,colors],i)=>({id:"preset-"+i,name,colors:shelfColors(colors),isPreset:true}));
-    return {palettes,themes:[{id:"legacy",name:"Legacy",paletteId:palettes[0].id,distribution:"series",sizeMode:"varied",style:{finish:"legacy"},legacyLayout:true},
+    return {templates:[],palettes,themes:[{id:"legacy",name:"Legacy",paletteId:palettes[0].id,distribution:"series",sizeMode:"varied",style:{finish:"legacy"},legacyLayout:true},
       {id:"pastels",name:"Dreamy Pastels",paletteId:palettes[0].id,distribution:"series",sizeMode:"varied",shelfColor:"#B99883",backgroundColor:"#F5E8E1",style:{finish:"plain",cornerRadius:4}}],
       arrangements:[{id:"default",name:"Default",mode:"automatic",sort:{field:"smart",direction:"asc",keepSeriesTogether:true},legacyLayout:true}],
       activeTheme:"legacy",activeArrangement:"default",bookOverrides:[],seriesOverrides:[]};
@@ -230,10 +407,12 @@
   function shelfState(raw){
     const d=shelfDefault();if(!raw||typeof raw!=="object")return d;
     const valid=(rows,fn)=>{const seen=new Set();return (Array.isArray(rows)?rows:[]).filter(r=>r&&typeof r.id==="string"&&r.id&&typeof r.name==="string"&&!seen.has(r.id)&&seen.add(r.id)).map(fn).filter(Boolean);};
+    d.templates=valid(raw.templates,spineTemplate);
+    const templateRef=id=>id===""||d.templates.some(t=>t.id===id)?id:undefined;
     const palettes=valid(raw.palettes,p=>Array.isArray(p.colors)&&p.colors.length&&p.colors.every(shelfHex)?{id:p.id,name:p.name,colors:p.colors.map(shelfHex),isPreset:p.isPreset===true}:null);
     d.palettes=[...d.palettes,...palettes.filter(p=>!d.palettes.some(x=>x.id===p.id))];
     const paletteId=id=>d.palettes.some(p=>p.id===id)?id:d.palettes[0].id;
-    const themes=valid(raw.themes,t=>({id:t.id,name:t.name,paletteId:paletteId(t.paletteId),distribution:["series","alternating","mixed","gradient"].includes(t.distribution)?t.distribution:"series",sizeMode:["varied","uniform","compact"].includes(t.sizeMode)?t.sizeMode:"varied",shelfColor:shelfHex(t.shelfColor),backgroundColor:shelfHex(t.backgroundColor),style:shelfStyle(t.style),legacyLayout:t.legacyLayout===true,allocations:Array.isArray(t.allocations)?t.allocations.filter(a=>Array.isArray(a)&&typeof a[0]==="string"&&Number.isSafeInteger(a[1])&&a[1]>=0):[]}));
+    const themes=valid(raw.themes,t=>({id:t.id,name:t.name,templateId:templateRef(t.templateId),paletteId:paletteId(t.paletteId),distribution:["series","alternating","mixed","gradient"].includes(t.distribution)?t.distribution:"series",sizeMode:["varied","uniform","compact"].includes(t.sizeMode)?t.sizeMode:"varied",shelfColor:shelfHex(t.shelfColor),backgroundColor:shelfHex(t.backgroundColor),style:shelfStyle(t.style),legacyLayout:t.legacyLayout===true,allocations:Array.isArray(t.allocations)?t.allocations.filter(a=>Array.isArray(a)&&typeof a[0]==="string"&&Number.isSafeInteger(a[1])&&a[1]>=0):[]}));
     d.themes=[d.themes[0],...themes.filter(t=>t.id!=="legacy")]; if(!themes.length)d.themes.push(shelfDefault().themes[1]);
     const arr=valid(raw.arrangements,a=>({id:a.id,name:a.name,mode:a.mode==="manual"?"manual":"automatic",sort:{field:Object.hasOwn(SHELF_SORTS,a.sort?.field)?a.sort.field:"smart",direction:a.sort?.direction==="desc"?"desc":"asc",keepSeriesTogether:a.sort?.keepSeriesTogether!==false},legacyLayout:a.legacyLayout===true,orderedBookIds:Array.isArray(a.orderedBookIds)?[...new Set(a.orderedBookIds.filter(x=>typeof x==="string"))]:[],filters:a.filters&&typeof a.filters==="object"?a.filters:undefined}));
     d.arrangements=arr.length?arr:d.arrangements;
@@ -241,7 +420,7 @@
     d.activeTheme=d.themes.some(t=>t.id===raw.activeTheme)?raw.activeTheme:"legacy";
     d.activeArrangement=d.arrangements.some(a=>a.id===raw.activeArrangement)?raw.activeArrangement:"default";
     for(const field of ["bookOverrides","seriesOverrides"])d[field]=(Array.isArray(raw[field])?raw[field]:[]).filter(o=>o&&typeof o.id==="string").map(o=>{
-      const r={id:o.id,style:shelfStyle(o.style)};if(o.bypassSeries===true)r.bypassSeries=true;
+      const r={id:o.id,style:shelfStyle(o.style)};if(templateRef(o.templateId)!==undefined)r.templateId=o.templateId;if(o.bypassSeries===true)r.bypassSeries=true;
       if(d.palettes.some(p=>p.id===o.paletteId))r.paletteId=o.paletteId;
       for(const k of ["displayTitle","displayAuthor","displayVolume"])if(typeof o[k]==="string")r[k]=o[k];return r;
     });
@@ -301,7 +480,7 @@
     const midpoint=gradient&&shelfHex(gradient[0])&&shelfHex(gradient[1])?"#"+[1,3,5].map(i=>Math.round((parseInt(gradient[0].slice(i,i+2),16)+parseInt(gradient[1].slice(i,i+2),16))/2).toString(16).padStart(2,"0")).join(""):fill;
     return {style,fill,display:{...series,...o},lettering:style.textColor||(!shelfHex(midpoint)?legacy.lettering:shelfContrast(midpoint)),size:t.sizeMode};
   }
-  function shelfContext(s,items){const t=shelfTheme(s);return {books:new Map(s.bookOverrides.map(o=>[o.id,o])),series:new Map(s.seriesOverrides.map(o=>[o.id,o])),alloc:new Map(t.allocations||[]),order:new Map(items.map((b,i)=>[String(b.id),i]))};}
+  function shelfContext(s,items){const t=shelfTheme(s);return {templates:new Map((s.templates||[]).map(t=>[t.id,t])),books:new Map(s.bookOverrides.map(o=>[o.id,o])),series:new Map(s.seriesOverrides.map(o=>[o.id,o])),alloc:new Map(t.allocations||[]),order:new Map(items.map((b,i)=>[String(b.id),i]))};}
 
   function shelfOptions(rows,current){return rows.map(([v,label])=>`<option value="${escAttr(v)}" ${v===current?"selected":""}>${esc(label)}</option>`).join("");}
   function shelfSelect(key,rows,current,label){return `<label>${esc(label)}<select data-shelf-field="${key}">${shelfOptions(rows,current)}</select></label>`;}
@@ -337,12 +516,12 @@
     const html=`<label>Sort <select data-shelf-toolbar="sort" ${a.mode==="manual"?"disabled":""}>${shelfOptions(Object.entries(SHELF_SORTS),a.sort?.field||"smart")}</select></label>
       <select aria-label="Sort direction" data-shelf-toolbar="direction" ${a.mode==="manual"?"disabled":""}>${shelfOptions([["asc","Ascending"],["desc","Descending"]],a.sort?.direction||"asc")}</select>
       <label><input type="checkbox" data-shelf-toolbar="group" ${a.sort?.keepSeriesTogether!==false?"checked":""} ${a.mode==="manual"?"disabled":""}> Keep series together</label>
-      <label>Theme <select data-shelf-toolbar="theme">${shelfOptions(s.themes.map(t=>[t.id,t.name]),t.id)}</select></label>${shelfButton("theme","Edit themes")}
+      <label>Theme <select data-shelf-toolbar="theme">${shelfOptions(s.themes.map(t=>[t.id,t.name]),t.id)}</select></label>${shelfButton("theme","Edit themes")}${shelfButton("studio","Spine Design Studio")}
       <label>Arrange <select data-shelf-toolbar="arrangement">${shelfOptions(s.arrangements.map(a=>[a.id,a.name]),a.id)}</select></label>${shelfButton("arrange","Edit arrangements")}`;
     if(bar.innerHTML!==html)bar.innerHTML=html;
   }
   function shelfOpen(kind,book=null){
-    shelfDraft=shelfState(model().shelfCustomization);shelfEditor=kind;shelfTab="colors";shelfTarget=book?{type:"book",id:String(book.id),book}:null;
+    shelfDraft=shelfState(model().shelfCustomization);shelfEditor=kind;shelfTab="colors";if(kind==="studio"){spineTemplateId=shelfTheme(shelfDraft).templateId||"";spineLayerId="";spineSampleId="";}shelfTarget=book?{type:"book",id:String(book.id),book}:null;
     const dialog=byId("shelfEditor");if(!dialog)return;
     shelfRenderEditor();showLibraryDialog(dialog);
   }
@@ -353,7 +532,8 @@
   function shelfRenderEditor(){
     const body=byId("shelfEditorBody");if(!body||!shelfDraft)return;const s=shelfDraft,t=shelfTheme(s),a=shelfArrangement(s),p=shelfPalette(s,t.paletteId);
     let html="";
-    if(shelfEditor==="theme"){
+    if(shelfEditor==="studio"){html=spineStudioMarkup(s);}
+    else if(shelfEditor==="theme"){
       html=shelfSelect("theme",s.themes.map(x=>[x.id,x.name]),t.id,"Theme")+shelfButton("new-theme","New")+shelfButton("duplicate-theme","Duplicate")+shelfButton("delete-theme","Delete",t.id==="legacy")+
         `<label>Name<input data-shelf-field="themeName" value="${escAttr(t.name)}" ${t.id==="legacy"?"disabled":""}></label><div class="shelf-editor-tabs">${["colors","spines","shelf"].map(k=>shelfButton("tab:"+k,k[0].toUpperCase()+k.slice(1))).join("")}</div>`;
       if(t.id==="legacy")html+="<p>Legacy preserves the original bookshelf. Duplicate it to customize.</p>";
@@ -364,11 +544,12 @@
         html+=p.colors.map((c,i)=>`<div class="shelf-palette-row">${p.isPreset?`<span class="shelf-swatch" style="background:${c}"></span>${c}`:shelfColorInput("palette."+i,c,"Color "+(i+1))+shelfButton("palette-up:"+i,"↑",i===0)+shelfButton("palette-down:"+i,"↓",i===p.colors.length-1)+shelfButton("palette-remove:"+i,"Remove",p.colors.length===1)}</div>`).join("");
         if(!p.isPreset)html+=shelfButton("palette-add","Add color")+`<label>Paste HEX colors<textarea id="shelfBulkHex" placeholder="#D8C8EF, #EAC4D5"></textarea></label>`+shelfButton("palette-paste","Replace colors");
         if(!p.isPreset)html+=shelfSelect("replacementPalette",s.palettes.filter(x=>x.id!==p.id).map(x=>[x.id,x.name]),"","Replacement for linked themes / series")+shelfButton("replace-delete-palette","Replace references and delete");
-      }else if(shelfTab==="spines")html+=shelfFields(t.style)+shelfSelect("sizeMode",[["varied","Varied"],["uniform","Uniform"],["compact","Compact"]],t.sizeMode,"Size");
+      }else if(shelfTab==="spines")html+=shelfSelect("templateId",spineOptions(s),t.templateId||"","Spine template")+shelfFields(t.style)+shelfSelect("sizeMode",[["varied","Varied"],["uniform","Uniform"],["compact","Compact"]],t.sizeMode,"Size");
       else html+=shelfColorInput("shelfColor",t.shelfColor,"Shelf")+shelfColorInput("backgroundColor",t.backgroundColor,"Background");
     }else if(shelfEditor==="override"){
       const b=shelfTarget.book,o=shelfEditOverride(),isSeries=shelfTarget.type==="series";
       html=`<h3>${esc(isSeries?b.series:b.title)}</h3>`+(shelfSeriesId(b)?shelfButton("target-book","Book")+shelfButton("target-series","Series"):"");
+      html+=shelfSelect("templateId",spineOptions(s,true),o.templateId??"inherit","Spine template");
       if(isSeries)html+=shelfSelect("overridePalette",[["","Uniform / inherit"],...s.palettes.map(x=>[x.id,x.name])],o.paletteId||"","Series palette");
       html+=shelfFields(o.style,true)+`<div class="shelf-palette-row">${p.colors.map((c,i)=>`<button type="button" class="shelf-swatch" aria-label="Use ${c}" data-shelf-action="swatch:${i}" style="background:${c}"></button>`).join("")}</div>`;
       for(const k of ["Title","Author","Volume"])html+=`<label>Display ${k}<input data-shelf-field="display${k}" placeholder="Inherited" value="${escAttr(o["display"+k]??"")}"></label>`+shelfButton("reset-display:"+k,"Inherit");
@@ -391,15 +572,17 @@
   }
   function shelfRefreshPreview(){
     const preview=byId("shelfPreview");if(!preview||!shelfDraft)return;
-    preview.hidden=shelfEditor==="arrange";if(preview.hidden)return;
+    preview.hidden=shelfEditor==="arrange"||shelfEditor==="studio";if(shelfEditor==="studio"){spineRefresh();return;}if(preview.hidden)return;
     const b=shelfTarget?.book,items=b?[b,...model().items.filter(x=>x.id!==b.id&&shelfSeriesId(b)&&shelfSeriesId(x)===shelfSeriesId(b)).slice(0,5)]:model().items.slice(0,7);
     const order=shelfOrder(model().items,shelfArrangement(shelfDraft),shelfJournals());shelfAllocate(shelfDraft,order);preview.innerHTML=shelfMarkup(items,"all",new Map(),shelfDraft,true,order);
   }
   function shelfEditField(key,value){
+    if(key.startsWith("spine.")){spineEditField(key.slice(6),value);return;}
     const s=shelfDraft,t=shelfTheme(s),a=shelfArrangement(s),p=shelfPalette(s,t.paletteId),o=shelfEditor==="override"?shelfEditOverride():null,style=o?o.style:t.style;
     if(key.startsWith("style.")){const k=key.slice(6);if(value==="")delete style[k];else if(["borderWidth","cornerRadius"].includes(k))style[k]=Number(value);else if(k.startsWith("show"))style[k]=value==="true";else style[k]=value;if(k==="fill"){style.finish="plain";if(o)delete o.paletteId;}}
     else if(key.startsWith("gradient.")){style.gradientColors=[...(style.gradientColors||["#EAC4D5","#B5CEDF"])];style.gradientColors[+key.slice(9)]=value;}
     else if(key.startsWith("palette."))p.colors[+key.slice(8)]=value;
+    else if(key==="templateId"){if(value==="inherit")delete (o||t).templateId;else (o||t).templateId=value;}
     else if(key==="theme")s.activeTheme=value;
     else if(key==="themeName")t.name=value.trim()||t.name;
     else if(key==="palette")t.paletteId=value;
@@ -425,10 +608,11 @@
     rest.splice(end,0,...moving);a.orderedBookIds=rest;
   }
   function shelfAction(action){
-    if(action==="theme"||action==="arrange"){shelfOpen(action);return;}
+    if(action==="studio"||action==="theme"||action==="arrange"){shelfOpen(action);return;}
     if(!shelfDraft)return;
     const s=shelfDraft,t=shelfTheme(s),a=shelfArrangement(s),p=shelfPalette(s,t.paletteId);
     const [cmd,arg]=action.split(":");
+    if(cmd.startsWith("spine-")){spineAction(cmd,arg);return;}
     if(cmd==="tab")shelfTab=arg;
     else if(cmd==="new-theme"||cmd==="duplicate-theme"){const copy=cmd==="new-theme"?shelfCopy(shelfDefault().themes[1]):shelfCopy(t);copy.id=makeId("theme");copy.name=cmd==="new-theme"?"New theme":t.name+" copy";copy.legacyLayout=false;s.themes.push(copy);s.activeTheme=copy.id;}
     else if(cmd==="delete-theme"&&t.id!=="legacy"){s.themes=s.themes.filter(x=>x.id!==t.id);s.activeTheme="legacy";}
@@ -466,16 +650,17 @@
     els.board?.addEventListener("contextmenu",e=>{const b=e.target.closest(".library-shelf-spine[data-library-detail]");if(b){e.preventDefault();shelfOpen("override",findBook(b.dataset.libraryDetail));}});
     els.board?.addEventListener("click",e=>{const b=e.target.closest("[data-shelf-customize]");if(b){e.stopPropagation();shelfOpen("override",findBook(b.dataset.shelfCustomize));}});
     dialog?.addEventListener("click",e=>{const action=e.target.closest("[data-shelf-action]")?.dataset.shelfAction;if(action)shelfAction(action);});
-    dialog?.addEventListener("change",e=>{const n=e.target;if(n.id==="shelfIndividualMove"){shelfArrangement(shelfDraft).individualMove=n.checked;return;}if(n.dataset.shelfColor){const v=shelfReadColor(n.value);if(!v){n.setCustomValidity("Enter a six-digit HEX or RGB values 0–255.");n.reportValidity();return;}n.setCustomValidity("");shelfEditField(n.dataset.shelfColor,v);shelfRenderEditor();}else if(n.dataset.shelfField){shelfEditField(n.dataset.shelfField,n.value);if(n.type==="color")shelfRenderEditor();}});
-    dialog?.addEventListener("input",e=>{if(e.target.dataset.shelfColor)e.target.setCustomValidity("");if(e.target.type==="color"&&e.target.dataset.shelfField)shelfEditField(e.target.dataset.shelfField,e.target.value);});
-    dialog?.addEventListener("pointerdown",e=>{const handle=e.target.closest(".shelf-drag-handle");if(!handle)return;e.preventDefault();shelfDrag=handle.closest("[data-shelf-order-id]").dataset.shelfOrderId;handle.setPointerCapture?.(e.pointerId);});
-    dialog?.addEventListener("pointerup",e=>{if(!shelfDrag)return;const dst=document.elementFromPoint(e.clientX,e.clientY)?.closest("[data-shelf-order-id]")?.dataset.shelfOrderId;const a=shelfArrangement(shelfDraft),items=shelfOrder(model().items,a);if(dst)shelfMove(a,items.findIndex(b=>String(b.id)===shelfDrag),items.findIndex(b=>String(b.id)===dst),!!byId("shelfIndividualMove")?.checked,items);shelfDrag=null;shelfRenderEditor();});
-    dialog?.addEventListener("pointercancel",()=>{shelfDrag=null;});
+    dialog?.addEventListener("change",e=>{const n=e.target;if(n.id==="spineImageInput"){spineUpload(n.files?.[0]);return;}if(n.id==="shelfIndividualMove"){shelfArrangement(shelfDraft).individualMove=n.checked;return;}if(n.dataset.shelfColor){const v=shelfReadColor(n.value);if(!v){n.setCustomValidity("Enter a six-digit HEX or RGB values 0–255.");n.reportValidity();return;}n.setCustomValidity("");shelfEditField(n.dataset.shelfColor,v);shelfRenderEditor();}else if(n.dataset.shelfField){shelfEditField(n.dataset.shelfField,n.type==="checkbox"?n.checked:n.value);if(n.type==="color")shelfRenderEditor();}});
+    dialog?.addEventListener("input",e=>{if(e.target.dataset.shelfColor)e.target.setCustomValidity("");if(e.target.type==="color"&&e.target.dataset.shelfField)shelfEditField(e.target.dataset.shelfField,e.target.value);if(e.target.dataset.shelfField?.startsWith("spine.")&&(e.target.type==="range"||e.target.tagName==="TEXTAREA")){spineEditField(e.target.dataset.shelfField.slice(6),e.target.value);if(e.target.type==="range")e.target.nextElementSibling.textContent=e.target.value;}});
+    dialog?.addEventListener("pointerdown",e=>{const element=e.target.closest("[data-spine-layer]");if(element&&shelfEditor==="studio"){const {t}=spineSelection(shelfDraft),l=t?.layers.find(x=>x.id===element.dataset.spineLayer);if(!l)return;e.preventDefault();spineLayerId=l.id;const rect=element.closest(".spine-design-canvas").getBoundingClientRect();spineDrag={l,x:l.x,y:l.y,startX:e.clientX,startY:e.clientY,w:rect.width,h:rect.height};dialog.setPointerCapture?.(e.pointerId);return;}const handle=e.target.closest(".shelf-drag-handle");if(!handle)return;e.preventDefault();shelfDrag=handle.closest("[data-shelf-order-id]").dataset.shelfOrderId;handle.setPointerCapture?.(e.pointerId);});
+    dialog?.addEventListener("pointermove",e=>{if(!spineDrag)return;const d=spineDrag;d.l.x=spineNumber(d.x+(e.clientX-d.startX)/d.w,.5,0,1);d.l.y=spineNumber(d.y+(e.clientY-d.startY)/d.h,.5,0,1);spineRefresh();});
+    dialog?.addEventListener("pointerup",e=>{if(spineDrag){spineDrag=null;shelfRenderEditor();return;}if(!shelfDrag)return;const dst=document.elementFromPoint(e.clientX,e.clientY)?.closest("[data-shelf-order-id]")?.dataset.shelfOrderId;const a=shelfArrangement(shelfDraft),items=shelfOrder(model().items,a);if(dst)shelfMove(a,items.findIndex(b=>String(b.id)===shelfDrag),items.findIndex(b=>String(b.id)===dst),!!byId("shelfIndividualMove")?.checked,items);shelfDrag=null;shelfRenderEditor();});
+    dialog?.addEventListener("pointercancel",()=>{shelfDrag=null;spineDrag=null;});
     byId("shelfCancel")?.addEventListener("click",()=>dialog.close());
     byId("shelfSave")?.addEventListener("click",()=>{if(!shelfDraft||dialog.querySelector(":invalid")){dialog.querySelector(":invalid")?.reportValidity();return;}const before=model().shelfCustomization,arr=shelfArrangement(shelfDraft);if(shelfEditor==="arrange"&&arr.id!==before?.activeArrangement)shelfApplyFilters(arr.filters);const previous=shelfArrangement(shelfState(before));
       const orderChanged=shelfEditor==="arrange"&&(previous.id!==arr.id||previous.mode!==arr.mode||JSON.stringify(previous.sort)!==JSON.stringify(arr.sort)||JSON.stringify(previous.orderedBookIds||[])!==JSON.stringify(arr.orderedBookIds||[]));
       shelfCommit(shelfDraft,{reapply:orderChanged});dialog.close();});
-    dialog?.addEventListener("close",()=>{shelfDraft=null;shelfEditor=null;shelfTarget=null;});
+    dialog?.addEventListener("close",()=>{shelfDraft=null;shelfEditor=null;shelfTarget=null;spineDrag=null;spineUploadToken++;spinePruneImages();});
   }
 
   init();
@@ -951,6 +1136,7 @@
     }
 
     const shelf = shelfState(model().shelfCustomization);
+    spinePruneImages();
     shelfToolbar(shelf);
     const arrangement = shelfArrangement(shelf);
     const fullShelfOrder = viewMode === "shelf" ? (arrangement.legacyLayout ? [...allBooks].sort(compareBooks) : shelfOrder(allBooks,arrangement,journalById)) : [];
@@ -1176,12 +1362,13 @@
         if(d.displayTitle!==undefined){lines=spineWrap(d.displayTitle,font,height-45)||[d.displayTitle];subtitle="";}
         if(d.displayAuthor!==undefined)author=d.displayAuthor;
         if(d.displayVolume!==undefined)number=d.displayVolume;
+        const template=spineTemplateRef(custom,book,context);
         const finish=st.finish||"plain",gradient=st.gradientColors||[look.fill,"#EAC4D5"];
         const background=finish==="gradient"?`linear-gradient(180deg,${gradient[0]},${gradient[1]})`:look.fill;
-        const legacy=finish==="legacy";
+        const legacy=finish==="legacy"&&!template;
         const css=`--spine-w:${width}px;--spine-h:${height}px;--spine-font:${font}px;--spine-sub-font:${subFont}px;--book-cloth:${look.fill};--book-lettering:${look.lettering}`+
           (legacy?"":`;background:${background};box-shadow:none;border:${finish==="outline"?(st.borderWidth??1):0}px solid ${st.borderColor||look.lettering};border-radius:${st.cornerRadius??4}px;font-family:${st.fontFamily||"inherit"}`);
-        return `<div class="library-shelf-slot ${preview?"shelf-preview-slot":""}"><button class="library-shelf-spine book-color-${color} ${legacy?"":"shelf-custom-spine"}" data-spine-kind="${kind}" type="button" style="${escAttr(css)}" ${preview?'tabindex="-1" disabled':`data-library-detail="${escAttr(book.id)}"`} title="${escAttr(book.title+(book.author?" — "+book.author:"")+" · "+ownershipLabel(book))}" aria-label="Open ${escAttr(book.title)}"><span class="shelf-spine-decoration" aria-hidden="true">${kind==="fanfiction"?"✎":kind==="webtoon"?"▣":kind==="manga"||kind==="manhwa"?"◇":["✦","❧","◇","☾","✿","✧","◆","❈"][color]}</span><span class="shelf-spine-body"><span class="shelf-spine-textblock">${st.showTitle!==false?`<span class="shelf-spine-title">${lines.map(line=>"<span>"+esc(line)+"</span>").join(" ")}</span>`:""}${subtitle&&st.showTitle!==false?'<span class="shelf-spine-subtitle">'+esc(subtitle)+'</span>':""}</span></span><span class="shelf-spine-label">${number&&st.showVolume!==false?'<strong class="shelf-spine-number">'+esc(number)+'</strong>':""}${(!number||!legacy||st.showAuthor===true||d.displayAuthor!==undefined)&&st.showAuthor!==false?'<span class="shelf-spine-author">'+esc(author)+'</span>':""}</span><span class="shelf-spine-marks">${bookMarks(book,stats.get(String(book.id)))}</span></button>${preview?"":`<button class="shelf-customize" type="button" data-shelf-customize="${escAttr(book.id)}" aria-label="Customize ${escAttr(book.title)}" title="Customize spine">⋯</button>`}</div>`;
+        return `<div class="library-shelf-slot ${preview?"shelf-preview-slot":""}"><button class="library-shelf-spine book-color-${color} ${legacy?"":"shelf-custom-spine"}" data-spine-kind="${kind}" type="button" style="${escAttr(css)}" ${preview?'tabindex="-1" disabled':`data-library-detail="${escAttr(book.id)}"`} title="${escAttr(book.title+(book.author?" — "+book.author:"")+" · "+ownershipLabel(book))}" aria-label="Open ${escAttr(book.title)}">${template?spineDesignMarkup(template,book,look):`<span class="shelf-spine-decoration" aria-hidden="true">${kind==="fanfiction"?"✎":kind==="webtoon"?"▣":kind==="manga"||kind==="manhwa"?"◇":["✦","❧","◇","☾","✿","✧","◆","❈"][color]}</span><span class="shelf-spine-body"><span class="shelf-spine-textblock">${st.showTitle!==false?`<span class="shelf-spine-title">${lines.map(line=>"<span>"+esc(line)+"</span>").join(" ")}</span>`:""}${subtitle&&st.showTitle!==false?'<span class="shelf-spine-subtitle">'+esc(subtitle)+'</span>':""}</span></span><span class="shelf-spine-label">${number&&st.showVolume!==false?'<strong class="shelf-spine-number">'+esc(number)+'</strong>':""}${(!number||!legacy||st.showAuthor===true||d.displayAuthor!==undefined)&&st.showAuthor!==false?'<span class="shelf-spine-author">'+esc(author)+'</span>':""}</span>`}<span class="shelf-spine-marks">${bookMarks(book,stats.get(String(book.id)))}</span></button>${preview?"":`<button class="shelf-customize" type="button" data-shelf-customize="${escAttr(book.id)}" aria-label="Customize ${escAttr(book.title)}" title="Customize spine">⋯</button>`}</div>`;
       }).join("");
       const label=grouped?STATUSES[key]?.label||key:"Bookshelf",color=theme.shelfColor,bg=theme.backgroundColor;
       const sectionStyle=color?`style="--shelf-color:${color};--shelf-bg:${bg||"#F5E8E1"};--shelf-text:${shelfContrast(color)}"`:"";
