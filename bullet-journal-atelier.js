@@ -20,6 +20,7 @@
     {key:"sakura-memo",group:"pilot",label:"Sakura memo card",src:"assets/journal/sakura-anime-memo.svg",width:88}
   ];
   const byKey=new Map(assets.map(a=>[a.key,a]));
+  function assetFor(key){const built=byKey.get(key);if(built)return built;const a=window.LifeRPGCreativeAssets?.get(key);return a?{key:a.id,label:a.name,group:"shared",src:window.LifeRPGCreativeAssets.src(key),width:85}:null;}
   const safe=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;", "'":"&#39;"}[c]));
   const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
   const host=()=>document.getElementById("bjAtelierMount");
@@ -39,7 +40,8 @@
       x:clamp(Number.isFinite(Number(entry.x))?Number(entry.x):50,9,91),
       y:clamp(Number.isFinite(Number(entry.y))?Number(entry.y):50,15,85),
       width:clamp(Number.isFinite(Number(entry.width))?Number(entry.width):70,24,1200),
-      angle:clamp(Number.isFinite(Number(entry.angle))?Number(entry.angle):0,-180,180)
+      angle:clamp(Number.isFinite(Number(entry.angle))?Number(entry.angle):0,-180,180),
+      ...(entry.mirror===true?{mirror:true}:{}),...(typeof entry.opacity==="number"&&Number.isFinite(entry.opacity)?{opacity:clamp(entry.opacity,0,1)}:{})
     };
   }
   function saved(key=date){
@@ -79,7 +81,8 @@
     const view=document.getElementById("view-bullet-journal");
     if(!view)return;
     for(const [side,section] of [["left",".bj-book-writing"],["right",".bj-book-recorded"]]){
-      const parent=view.querySelector("#bjBookDailySpread "+section+" .bj-book-page-inner");
+      const illustrated=view.querySelector("#bjBookDailySpread.bj-art-enabled #bjArtPaper");
+      const parent=illustrated||view.querySelector("#bjBookDailySpread "+section+" .bj-book-page-inner");
       if(!parent)continue;
       let stage=stageFor(side);
       if(!stage){
@@ -101,16 +104,18 @@
         });
         stage.addEventListener("keydown",moveByKeyboard);
       }
+      if(stage.parentElement!==parent)parent.appendChild(stage);
+      stage.classList.toggle("ca-art-stage",!!illustrated);
     }
   }
   function placementHtml(item){
-    const asset=byKey.get(item.assetKey);
+    const asset=assetFor(item.assetKey);
     if(!asset)return "";
     const selected=item.id===selectedId;
     const style=`left:${item.x}%;top:${item.y}%;width:${item.width}px;transform:translate(-50%,-50%) rotate(${item.angle}deg)`;
     const media=isTape(item)
       ? '<span class="bj-atelier-tape-art" style="background-image:url('+asset.src+')" aria-hidden="true"></span>'
-      : '<img src="'+asset.src+'" alt="" draggable="false">';
+      : '<img src="'+safe(asset.src)+'" alt="" draggable="false"'+(asset.group==="shared"?' style="transform:scaleX('+(item.mirror?-1:1)+');opacity:'+(item.opacity??1)+'"':"")+'>';
     return '<div class="bj-atelier-item'+(selected?" is-selected":"")+(isTape(item)?" is-tape":"")+
       '" data-bj-deco-container="'+safe(item.id)+'" style="'+style+'">'+
       '<button type="button" class="bj-atelier-sticker" data-bj-deco-id="'+safe(item.id)+'" '+
@@ -140,7 +145,7 @@
     if(!mount)return;
     const current=working.find(p=>p.id===selectedId);
     mount.classList.toggle("is-editing",opened);
-    mount.classList.toggle("has-art",working.some(p=>byKey.has(p.assetKey)));
+    mount.classList.toggle("has-art",working.some(p=>assetFor(p.assetKey)));
     // Decorative overlay is absolutely positioned over the REAL book paper.
     // Nothing creates a second boxed/padded decoration section.
     for(const side of ["left","right"]){
@@ -162,14 +167,15 @@
           '<span>Place on</span>'+
           '<button type="button" data-bj-atelier-side="left" aria-pressed="'+(addSide==="left")+'">✎ Writing page</button>'+
           '<button type="button" data-bj-atelier-side="right" aria-pressed="'+(addSide==="right")+'">✦ Moments page</button></div>'+
-        '<div class="bj-atelier-shelf"><strong>Free starter</strong><div class="bj-atelier-assets">'+picker("free")+'</div></div>'+
+        '<div class="bj-atelier-shelf"><button type="button" data-bj-atelier-shared>Creative Assets</button><strong>Free starter</strong><div class="bj-atelier-assets">'+picker("free")+'</div></div>'+
         '<div class="bj-atelier-shelf is-pilot"><strong>Sakura v2 · anime style · live preview (not for sale)</strong>'+
           '<div class="bj-atelier-assets">'+picker("pilot")+'</div></div>'+
-        (current?'<div class="bj-atelier-transform"><span>Selected: '+safe(byKey.get(current.assetKey)?.label||"Decoration")+'</span>'+
+        (current?'<div class="bj-atelier-transform"><span>Selected: '+safe(assetFor(current.assetKey)?.label||"Decoration")+'</span>'+
           '<div><button type="button" data-bj-atelier-edit="smaller" aria-label="'+(isTape(current)?"Shorten Washi tape":"Shrink decoration")+'">− '+(isTape(current)?"Length":"Size")+'</button>'+
           '<button type="button" data-bj-atelier-edit="larger" aria-label="'+(isTape(current)?"Lengthen Washi tape":"Grow decoration")+'">+ '+(isTape(current)?"Length":"Size")+'</button>'+
           '<button type="button" data-bj-atelier-edit="turn-left" aria-label="Rotate left">↶</button>'+
           '<button type="button" data-bj-atelier-edit="turn-right" aria-label="Rotate right">↷</button>'+
+          (assetFor(current.assetKey)?.group==="shared"?'<button type="button" data-bj-atelier-edit="mirror">Mirror</button><button type="button" data-bj-atelier-edit="fade">Less opacity</button><button type="button" data-bj-atelier-edit="unfade">More opacity</button>':'')+
           '<button type="button" data-bj-atelier-edit="remove">Remove</button></div></div>':'')+
         '<p class="bj-atelier-hint">Choose a decoration to place it on your page. '+
           'Drag the sticker to move it, ⤾ to rotate and ⤡ to resize. '+
@@ -177,7 +183,7 @@
         '</div>':"");
   }
   function add(assetKey){
-    const asset=byKey.get(assetKey);
+    const asset=assetFor(assetKey);
     if(!asset)return;
     if(asset.group==="pilot")previewStart();
     if(working.length>=LIMIT){app.showToast?.("Your margin has room for up to 12 decorations.");return;}
@@ -209,6 +215,8 @@
     else if(action==="larger")item.width=clamp(item.width+(isTape(item)?38:12),24,1200);
     else if(action==="turn-left")item.angle=clamp(item.angle-15,-180,180);
     else if(action==="turn-right")item.angle=clamp(item.angle+15,-180,180);
+    else if(action==="mirror")item.mirror=!item.mirror;
+    else if(action==="fade"||action==="unfade")item.opacity=clamp((item.opacity??1)+(action==="fade"?-.1:.1),0,1);
     else return;
     if(!persist()){working=before;selectedId=item.id;}
     render();
@@ -319,6 +327,7 @@
         const item=working.find(x=>x.id===selectedId);
         if(item){item.pageSide=addSide;persist();}
         render();return;}
+      if(event.target.closest?.("[data-bj-atelier-shared]")){const day=date;window.LifeRPGCreativeAssets?.open({protect:working.map(p=>p.assetKey),onSelect:id=>{if(day===date&&bookVisible()&&!preview)add(id);else if(preview)app.showToast?.("Exit the temporary Sakura preview before placing a permanent sticker.");}});return;}
       const pick=event.target.closest?.("[data-bj-atelier-asset]");
       if(pick){add(pick.dataset.bjAtelierAsset);return;}
       const action=event.target.closest?.("[data-bj-atelier-edit]");

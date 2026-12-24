@@ -240,7 +240,8 @@
     if(type==="text"){l.text=typeof raw.text==="string"?raw.text.slice(0,500):"";l.font=SHELF_FONTS.includes(raw.font)?raw.font:"Georgia";l.fontSize=spineNumber(raw.fontSize,.25,.06,1);l.align=["left","center","right"].includes(raw.align)?raw.align:"center";l.bold=raw.bold===true;}
     if(type==="sticker")l.ornament=Object.hasOwn(SPINE_ORNAMENTS,raw.ornament)?raw.ornament:"star";
     if(type==="shape")l.shape=["line","rectangle","oval","outline"].includes(raw.shape)?raw.shape:"line";
-    if(type==="image")l.image=spineImage(raw.image);
+    if(type==="image"){if(typeof raw.assetId==="string"&&raw.assetId)l.assetId=raw.assetId;if(raw.image!==undefined)l.image=spineImage(raw.image);}
+    if(raw.mirror===true)l.mirror=true;
     return l;
   }
   function spineTemplate(raw){
@@ -282,12 +283,12 @@
     const rotated=l.type==="text"&&Math.abs(l.rotation)%180>45&&Math.abs(l.rotation)%180<135;
     const w=rotated?`calc(var(--spine-h) * ${l.width})`:`${l.width*100}%`;
     const h=rotated?`calc(var(--spine-w) * ${Math.min(l.height*3,1.5)})`:`${l.height*100}%`;
-    const css=`left:${l.x*100}%;top:${l.y*100}%;width:${w};height:${h};transform:translate(-50%,-50%) rotate(${l.rotation}deg);opacity:${l.visible?l.opacity:0.25};color:${color};`;
+    const css=`left:${l.x*100}%;top:${l.y*100}%;width:${w};height:${h};transform:translate(-50%,-50%) rotate(${l.rotation}deg) scaleX(${l.mirror?-1:1});opacity:${l.visible?l.opacity:0.25};color:${color};`;
     let inside="";
     if(l.type==="text")inside=`<span style="font-family:${escAttr(l.font)};font-size:calc(var(--spine-w) * ${l.fontSize});font-weight:${l.bold?700:400};text-align:${l.align}">${esc(spineResolvedText(l.text,book,look.display,look.style))}</span>`;
     if(l.type==="sticker")inside=`<span class="spine-ornament" style="font-size:calc(var(--spine-w) * ${Math.min(l.width,l.height*3)})">${SPINE_ORNAMENTS[l.ornament]}</span>`;
     if(l.type==="shape")inside=`<span class="spine-shape spine-shape-${l.shape}"></span>`;
-    if(l.type==="image"&&l.image)inside=`<img alt="" draggable="false" src="${escAttr(spineImageUrl(l.image))}">`;
+    if(l.type==="image"){const src=window.LifeRPGCreativeAssets?.src(l.assetId)||(l.image?spineImageUrl(l.image):"");if(src)inside=`<img alt="" draggable="false" src="${escAttr(src)}">`;}
     return `<span class="spine-design-layer ${l.id===selected?"spine-layer-selected":""}" style="${escAttr(css)}" ${interactive?`data-spine-layer="${escAttr(l.id)}"`:""}>${inside}</span>`;
   }
   function spineDesignMarkup(t,book,look,{interactive=false,selected=""}={}){
@@ -328,9 +329,9 @@
     if(l.type==="text")h+=`<label>Text<textarea maxlength="500" data-shelf-field="spine.text">${esc(l.text)}</textarea></label><div class="spine-add-layer">${["title","author","series","volume"].map(k=>shelfButton("spine-token:"+k,k)).join("")}</div>`+shelfSelect("spine.font",SHELF_FONTS.map(f=>[f,f]),l.font,"Font")+shelfSelect("spine.align",[["left","Left"],["center","Center"],["right","Right"]],l.align,"Alignment")+spineControl("fontSize","Text size",l.fontSize,.06,1,.01)+`<label><input type="checkbox" data-shelf-field="spine.bold" ${l.bold?"checked":""}> Bold</label>`;
     if(l.type==="sticker")h+=shelfSelect("spine.ornament",Object.entries(SPINE_ORNAMENTS).map(([v,g])=>[v,g+" "+v]),l.ornament,"Sticker");
     if(l.type==="shape")h+=shelfSelect("spine.shape",["line","rectangle","oval","outline"].map(x=>[x,x]),l.shape,"Shape");
-    if(l.type==="image")h+=`<label>Custom graphic (PNG, WebP or JPG)<input type="file" id="spineImageInput" accept="image/png,image/webp,image/jpeg"></label><small>Artwork stays in this template. Export your drawing as PNG and select it here.</small><span id="spineUploadStatus" role="status">${l.image?"Graphic loaded":"No graphic selected"}</span>`;
+    if(l.type==="image")h+=shelfButton("spine-choose-asset","Choose shared sticker")+`<label>Custom graphic (PNG, WebP, JPG or SVG)<input type="file" id="spineImageInput" accept="image/png,image/webp,image/jpeg,image/svg+xml"></label><small>Graphics are stored once in Creative Assets when you save.</small><span id="spineUploadStatus" role="status">${l.image||l.assetId?"Graphic loaded":"No graphic selected"}</span>`;
     else h+=shelfColorInput("spine.layerColor",l.color,"Color")+shelfButton("spine-auto-color","Automatic color");
-    return h+spineControl("x","Horizontal position",l.x,0,1,.01)+spineControl("y","Vertical position",l.y,0,1,.01)+spineControl("width","Width",l.width,.05,1.5,.01)+spineControl("height","Height",l.height,.025,1.5,.005)+spineControl("rotation","Rotation",l.rotation,-180,180)+spineControl("opacity","Opacity",l.opacity,0,1,.01)+"</div>";
+    return h+`<label><input type="checkbox" data-shelf-field="spine.mirror" ${l.mirror?"checked":""}> Mirror horizontally</label>`+spineControl("x","Horizontal position",l.x,0,1,.01)+spineControl("y","Vertical position",l.y,0,1,.01)+spineControl("width","Width",l.width,.05,1.5,.01)+spineControl("height","Height",l.height,.025,1.5,.005)+spineControl("rotation","Rotation",l.rotation,-180,180)+spineControl("opacity","Opacity",l.opacity,0,1,.01)+"</div>";
   }
   function spineRefresh(){
     const node=byId("spineDesignCanvas");if(!node||!shelfDraft)return;
@@ -353,7 +354,7 @@
     else if(key==="border"){t.border.kind=value;shelfRenderEditor();return;}
     else if(key==="borderColor")t.border.color=value;
     else if(key==="borderWidth")t.border.width=Number(value);
-    else if(l){if(key==="layerColor")l.color=value;else if(["x","y","width","height","rotation","opacity","fontSize"].includes(key))l[key]=Number(value);else if(["text","font","align","ornament","shape","visible","bold"].includes(key))l[key]=value;}
+    else if(l){if(key==="layerColor")l.color=value;else if(["x","y","width","height","rotation","opacity","fontSize"].includes(key))l[key]=Number(value);else if(["text","font","align","ornament","shape","visible","bold","mirror"].includes(key))l[key]=value;}
     spineRefresh();
   }
   function spineAction(cmd,arg){
@@ -368,6 +369,7 @@
     else if(["spine-up","spine-down"].includes(cmd)&&t?.layers[i]){const j=i+(cmd==="spine-up"?-1:1);if(t.layers[j])[t.layers[i],t.layers[j]]=[t.layers[j],t.layers[i]];}
     else if(cmd==="spine-token"&&l?.type==="text")l.text=(l.text+" {{"+arg+"}}").trim().slice(0,500);
     else if(cmd==="spine-auto-color"&&l)delete l.color;
+    else if(cmd==="spine-choose-asset"&&l?.type==="image"){window.LifeRPGCreativeAssets?.open({protect:s.templates.flatMap(t=>t.layers.map(l=>l.assetId).filter(Boolean)),onSelect:id=>{if(shelfDraft===s&&t.layers.includes(l)){l.assetId=id;delete l.image;shelfRenderEditor();}}});return;}
     else return;
     shelfRenderEditor();
   }
@@ -375,15 +377,14 @@
   async function spineUpload(file){
     const s=shelfDraft,{t,l}=spineSelection(s),status=byId("spineUploadStatus"),token=++spineUploadToken;
     if(!file||!l||l.type!=="image")return;
-    if(!["image/png","image/webp","image/jpeg"].includes(file.type)||file.size>12*1024*1024){if(status)status.textContent="Choose a PNG, WebP or JPG below 12 MB.";return;}
+    if(!["image/png","image/webp","image/jpeg","image/svg+xml"].includes(file.type)||file.size>12*1024*1024){if(status)status.textContent="Choose a PNG, WebP or JPG below 12 MB.";return;}
     try{
-      const bitmap=await createImageBitmap(file),canvas=document.createElement("canvas"),scale=Math.min(1,512/Math.max(bitmap.width,bitmap.height));
-      canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));canvas.getContext("2d").drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();
-      let image=canvas.toDataURL("image/webp",.82);
-      if(!spineImage(image))image=canvas.toDataURL("image/webp",.55);
+      const image=(await window.LifeRPGCreativeAssets.prepare(file)).data;
       if(s!==shelfDraft||token!==spineUploadToken||!s.templates.includes(t)||!t.layers.includes(l))return;
       if(!spineImage(image)||spineImageTotal(s)-(l.image?.length||0)+image.length>SPINE_TOTAL_LIMIT)throw Error("Graphic is too large for template storage.");
-      l.image=image;shelfRenderEditor();
+      const previous=l.image,previousId=l.assetId;l.image=image;delete l.assetId;
+      if(window.LifeRPGCreativeAssets?.fitsSpines(s)===false){if(previous===undefined)delete l.image;else l.image=previous;if(previousId!==undefined)l.assetId=previousId;throw Error("Shared artwork storage is full. Remove unused graphics first.");}
+      shelfRenderEditor();
     }catch(error){if(status&&s===shelfDraft&&token===spineUploadToken)status.textContent=error.message||"Graphic could not be opened.";}
   }
 
@@ -462,7 +463,7 @@
   }
   function shelfCommit(s,{reapply=false}={}){
     const items=model().items,order=shelfOrder(items,shelfArrangement(s),shelfJournals());
-    shelfAllocate(s,order,reapply);model().shelfCustomization=shelfState(s);persist("bookshelf-customization");
+    shelfAllocate(s,order,reapply);const custom=shelfState(s);window.LifeRPGCreativeAssets?.migrateSpines(app.getState(),custom);model().shelfCustomization=custom;persist("bookshelf-customization");
   }
   function shelfContrast(hex){
     const c=shelfHex(hex);if(!c)return "#201a18";
@@ -516,7 +517,7 @@
     const html=`<label>Sort <select data-shelf-toolbar="sort" ${a.mode==="manual"?"disabled":""}>${shelfOptions(Object.entries(SHELF_SORTS),a.sort?.field||"smart")}</select></label>
       <select aria-label="Sort direction" data-shelf-toolbar="direction" ${a.mode==="manual"?"disabled":""}>${shelfOptions([["asc","Ascending"],["desc","Descending"]],a.sort?.direction||"asc")}</select>
       <label><input type="checkbox" data-shelf-toolbar="group" ${a.sort?.keepSeriesTogether!==false?"checked":""} ${a.mode==="manual"?"disabled":""}> Keep series together</label>
-      <label>Theme <select data-shelf-toolbar="theme">${shelfOptions(s.themes.map(t=>[t.id,t.name]),t.id)}</select></label>${shelfButton("theme","Edit themes")}${shelfButton("studio","Spine Design Studio")}
+      <label>Theme <select data-shelf-toolbar="theme">${shelfOptions(s.themes.map(t=>[t.id,t.name]),t.id)}</select></label>${shelfButton("theme","Edit themes")}${shelfButton("studio","Spine Design Studio")}${shelfButton("creative-assets","Creative Assets")}
       <label>Arrange <select data-shelf-toolbar="arrangement">${shelfOptions(s.arrangements.map(a=>[a.id,a.name]),a.id)}</select></label>${shelfButton("arrange","Edit arrangements")}`;
     if(bar.innerHTML!==html)bar.innerHTML=html;
   }
@@ -608,6 +609,7 @@
     rest.splice(end,0,...moving);a.orderedBookIds=rest;
   }
   function shelfAction(action){
+    if(action==="creative-assets"){window.LifeRPGCreativeAssets?.open();return;}
     if(action==="studio"||action==="theme"||action==="arrange"){shelfOpen(action);return;}
     if(!shelfDraft)return;
     const s=shelfDraft,t=shelfTheme(s),a=shelfArrangement(s),p=shelfPalette(s,t.paletteId);
