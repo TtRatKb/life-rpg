@@ -57,4 +57,5 @@ jobs:
           node tests/test_book_journal.cjs
           python -m unittest discover -s tests -p 'test_reading_library_browser.py' -k test_bookshelf_theme_and_arrangement_roundtrip -v
           python -m unittest discover -s tests -p 'test_reading_library_browser.py' -k test_spine_design_studio_roundtrip -v
+          python -m unittest discover -s tests -p 'test_reading_library_browser.py' -k test_creative_assets_shared_references -v
           python -m unittest discover -s tests -p 'test_reading_library_browser.py' -k test_book_shelves_compact_gallery_paste_and_progress -v

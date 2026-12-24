@@ -130,6 +130,25 @@ assert.match(rendered,/&lt;Short&gt;/);assert.match(rendered,/Cycle/);assert.doe
 assert.equal(api.spineResolvedText("{{title}} {{author}}",book,{displayTitle:"Abbrev"},{showAuthor:false}),"Abbrev ");
 assert.equal(api.shelfState({}).templates.length,0);
 assert.deepEqual(plain(api.shelfState(roundtrip)),plain(roundtrip));
+// Shared asset migration de-duplicates inline legacy graphics without changing placements.
+const creativeRoot={bookLibrary:{shelfCustomization:{templates:[{id:"old",name:"Legacy",layers:[{id:"one",image:"data:image/png;base64,AAAA"},{id:"two",image:"data:image/png;base64,AAAA"}]}]}}};
+const creativeWindow={LifeRPGApp:{getState:()=>creativeRoot,saveState:()=>true}};
+vm.runInNewContext(fs.readFileSync(path.join(root,"creative-assets.js"),"utf8"),{window:creativeWindow,console,Date,Map,Set});
+const ca=creativeWindow.LifeRPGCreativeAssets;
+assert.equal(ca.migrateSpines(creativeRoot,creativeRoot.bookLibrary.shelfCustomization),true);
+assert.equal(creativeRoot.creativeAssetsV1.assets.length,1);
+const [first,second]=creativeRoot.bookLibrary.shelfCustomization.templates[0].layers;
+assert.equal(first.assetId,second.assetId);assert.equal(first.image,undefined);
+assert.equal(ca.used(creativeRoot,first.assetId),true);assert.equal(ca.migrateSpines(creativeRoot,creativeRoot.bookLibrary.shelfCustomization),false);
+assert.equal(ca.validImage("data:image/svg+xml;base64,AAAA"),false);
+creativeRoot.bookLibrary.shelfCustomization.templates=[];
+creativeRoot.bookJournalV1={entries:[{decorations:[{assetId:first.assetId}]}]};
+assert.equal(ca.used(creativeRoot,first.assetId),true);
+creativeRoot.bookJournalV1={moodBoards:[{items:[{assetId:first.assetId}]}]};
+assert.equal(ca.used(creativeRoot,first.assetId),true);
+creativeRoot.bookJournalV1={};creativeRoot.journalAtelierV1={daily:{day:[{assetKey:first.assetId}]}};
+assert.equal(ca.used(creativeRoot,first.assetId),true);
+assert.ok(html.includes("creative-assets.js?v=1")&&worker.includes("creative-assets.js?v=1"));
 const sortingFixture=[
  {title:"Zebra",author:"Adams",series:"Cycle",seriesNumber:"2.5"},
  {title:"Alpha",author:"Adams",series:"Cycle",seriesNumber:"0"},
@@ -174,7 +193,7 @@ assert.equal(members[0].title,"First");
 assert.equal(members[0].totalPages,null,"conflicting metadata stays unknown");
 assert.equal(members[1].seriesNumber,"2");
 assert.match(html,/id="bookCatalogEnrich"/);
-assert.ok(worker.includes("book-catalog.css?v=13"));
+assert.ok(worker.includes("book-catalog.css?v=14"));
 
 assert.ok(api.authorMatches("Kathryn Moon","Catherine Moon"));
 assert.ok(!api.authorMatches("Kathryn Jones","Catherine Moon"));
@@ -370,7 +389,7 @@ for (const id of ["bookKind", "libraryKindFilters", "bookCurrentChapter", "bookT
   assert.match(html, new RegExp(`id="${id}"`));
 }
 for (const name of ["library.js", "daily.js", "shop.js"]) {
-  const version = name === "library.js" ? "0.31.4-bookshelf2" : name === "shop.js" ? "0.31.4-kindle1" : "0.31.4-journalpaper2";
+  const version = name === "library.js" ? "0.31.4-bookshelf3" : name === "shop.js" ? "0.31.4-kindle1" : "0.31.4-journalpaper2";
   assert.ok(html.includes(`${name}?v=${version}`));
   assert.ok(worker.includes(`${name}?v=${version}`));
 }

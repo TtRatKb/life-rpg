@@ -1371,6 +1371,7 @@
     els.redo.addEventListener("click", redo);
     els.clear.addEventListener("click", clearAll);
     els.export.addEventListener("click", exportPng);
+    document.getElementById("saveStickerButton")?.addEventListener("click",saveDrawingSticker);
     els.complete.addEventListener("click", openCompleteDialog);
     els.timerToggle.addEventListener("click", toggleTimer);
     els.timerReset.addEventListener("click", resetTimer);
@@ -2357,6 +2358,21 @@
       if (!legacy || typeof legacy !== "object") return;
       writeMeta({ legacyHistory: legacy.history || [], history: [], daily: {}, trackStats: {} });
     } catch {}
+  }
+
+  async function saveDrawingSticker(){
+    if(!activeChallenge)return;
+    const button=document.getElementById("saveStickerButton");if(button)button.disabled=true;
+    try{
+      const pixels=ctx.getImageData(0,0,WIDTH,HEIGHT).data;let left=WIDTH,top=HEIGHT,right=-1,bottom=-1;
+      for(let y=0;y<HEIGHT;y++)for(let x=0;x<WIDTH;x++)if(pixels[(y*WIDTH+x)*4+3]>0){left=Math.min(left,x);top=Math.min(top,y);right=Math.max(right,x);bottom=Math.max(bottom,y);}
+      if(right<left)throw Error("Draw something before saving a sticker.");
+      const out=document.createElement("canvas");out.width=right-left+1;out.height=bottom-top+1;out.getContext("2d").drawImage(els.drawCanvas,left,top,out.width,out.height,0,0,out.width,out.height);
+      const blob=await new Promise((resolve,reject)=>out.toBlob(b=>b?resolve(b):reject(Error("Unable to export drawing.")),"image/png"));
+      let shared=null;try{if(EMBEDDED)shared=window.parent.LifeRPGCreativeAssets;}catch{}
+      if(shared){await shared.importBlob(blob,activeChallenge.title||"My drawing");setStatus("Saved to Creative Assets.");}
+      else{const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="life-rpg-sticker-"+activeChallenge.id+".png";a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);setStatus("Transparent PNG exported. Import it in Creative Assets.");}
+    }catch(error){setStatus(error.message||"Unable to save sticker.");}finally{if(button)button.disabled=false;}
   }
 
   function exportPng() {

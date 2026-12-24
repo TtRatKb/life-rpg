@@ -32,7 +32,7 @@ class ReadingLibraryBrowserTests(unittest.TestCase):
         cls.html = html.replace("</body>",
             '<style>.hidden{display:none!important}</style>'
             '<script src="/data/quests.js"></script><script src="/pako.min.js"></script>'
-            '<script src="/app.js"></script><script src="/library.js"></script></body>')
+            '<script src="/app.js"></script><script src="/creative-assets.js"></script><script src="/library.js"></script></body>')
 
     @classmethod
     def tearDownClass(cls):
@@ -147,6 +147,77 @@ class ReadingLibraryBrowserTests(unittest.TestCase):
         p.wait_for_selector("#libraryBoard .spine-design")
         self.assertEqual("Real title",p.evaluate("LifeRPGLibrary.getItems()[0].title"))
         self.assertIn("Real title",p.locator("#libraryBoard .spine-design").inner_text())
+
+    def test_creative_assets_shared_references(self):
+        p = self.page
+        p.add_style_tag(url=f"http://127.0.0.1:{self.server.server_port}/creative-assets.css")
+        p.evaluate("""() => {
+          LifeRPGApp.getState().bookLibrary.items.push({id:'asset-book',title:'Sticker fixture',author:'Example',status:'reading'});
+          LifeRPGApp.saveState();LifeRPGApp.renderAll();
+        }""")
+        p.locator('[data-library-view="shelf"]').click()
+        p.locator('[data-shelf-toolbar="theme"]').select_option("pastels")
+        p.locator('[data-shelf-action="creative-assets"]').click()
+        svg = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="8" fill="#9876AB"/></svg>'
+        p.locator("[data-ca-file]").set_input_files({"name":"lavender.svg","mimeType":"image/svg+xml","buffer":svg})
+        p.wait_for_function("LifeRPGCreativeAssets.list().length===1")
+        p.wait_for_selector("[data-ca-name]")
+        asset_id = p.evaluate("LifeRPGCreativeAssets.list()[0].id")
+        p.locator("[data-ca-collection]").fill("Botanical")
+        p.locator("[data-ca-tags]").fill("flower, purple")
+        p.locator("[data-ca-save]").click()
+        self.assertEqual("Botanical",p.evaluate("LifeRPGCreativeAssets.list()[0].collection"))
+        self.assertTrue(p.evaluate("""() => {try{LifeRPGCreativeAssets.svgSanitize('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');return false;}catch{return true;}}"""))
+        self.assertFalse(p.evaluate("""() => LifeRPGCreativeAssets.svgSanitize('<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><circle r="1"/></svg>').includes('onload')"""))
+        p.locator("[data-ca-close]").click()
+        p.locator('[data-shelf-action="studio"]').click()
+        p.locator('[data-shelf-action="spine-new"]').click()
+        p.locator('[data-shelf-action="spine-add:image"]').click()
+        p.locator('[data-shelf-action="spine-choose-asset"]').click()
+        p.locator("[data-ca-select]").first.click()
+        p.locator("[data-ca-use]").click()
+        p.locator('[data-shelf-action="spine-apply-theme"]').click()
+        p.locator("#shelfSave").click()
+        self.assertEqual(asset_id,p.evaluate("LifeRPGApp.getState().bookLibrary.shelfCustomization.templates[0].layers.find(l=>l.type==='image').assetId"))
+        self.assertFalse(p.evaluate("!!LifeRPGApp.getState().bookLibrary.shelfCustomization.templates[0].layers.find(l=>l.type==='image').image"))
+        p.add_script_tag(url=f"http://127.0.0.1:{self.server.server_port}/book-journal.js")
+        p.evaluate("LifeRPGBookJournal.open('asset-book','scrapbook')")
+        p.locator("[data-bj-shared-deco]").click()
+        p.locator("[data-ca-select]").first.click()
+        p.locator("[data-ca-use]").click()
+        p.locator("[data-bj-deco-mirror]").click()
+        p.locator("[data-bj-save]").click()
+        self.assertEqual(asset_id,p.evaluate("LifeRPGApp.getState().bookJournalV1.entries.find(e=>e.bookId==='asset-book').decorations[0].assetId"))
+        p.locator("[data-bj-close]").click()
+        p.evaluate("LifeRPGBookJournal.open()")
+        p.locator('[data-bj-mode="mood"]').click()
+        p.locator('[data-bj-mood-picker="sticker"]').click()
+        p.locator("[data-bj-mood-shared]").click()
+        p.locator("[data-ca-select]").first.click()
+        p.locator("[data-ca-use]").click()
+        self.assertEqual(asset_id,p.evaluate("LifeRPGApp.getState().bookJournalV1.moodBoards[0].items[0].assetId"))
+        p.locator("[data-bj-mood-mirror]").click()
+        p.locator("[data-bj-close]").click()
+        for module in ("journal.js","bullet-journal-book.js","bullet-journal-atelier.js"):
+            p.add_script_tag(url=f"http://127.0.0.1:{self.server.server_port}/{module}")
+        p.evaluate("LifeRPGBulletJournalBook.open()")
+        p.locator("[data-bj-atelier-toggle]").click()
+        p.locator("[data-bj-atelier-shared]").click()
+        p.locator("[data-ca-select]").first.click()
+        p.locator("[data-ca-use]").click()
+        self.assertEqual(asset_id,p.evaluate("LifeRPGJournalAtelier.getPlacements()[0].assetKey"))
+        self.assertEqual(1,p.evaluate("LifeRPGCreativeAssets.list().length"))
+        p.evaluate("LifeRPGCreativeAssets.open()")
+        p.locator("[data-ca-select]").first.click()
+        p.once("dialog",lambda d:d.accept())
+        p.locator("[data-ca-delete]").click()
+        self.assertIn("used",p.locator("[data-ca-status]").inner_text())
+        self.assertEqual(1,p.evaluate("LifeRPGCreativeAssets.list().length"))
+        p.locator("[data-ca-close]").click()
+        p.reload(wait_until="domcontentloaded")
+        p.wait_for_function("window.LifeRPGCreativeAssets")
+        self.assertEqual(asset_id,p.evaluate("LifeRPGCreativeAssets.list()[0].id"))
+        self.assertEqual(1,p.evaluate("LifeRPGCreativeAssets.list().length"))
 
     def test_mixed_media_import_and_quick_classification(self):
         p = self.page
