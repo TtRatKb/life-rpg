@@ -218,23 +218,55 @@
 @media(max-width:700px){#libraryBulkEditDialog .library-classification-workspace{padding:10px;gap:6px;overflow:auto}#libraryBulkEditDialog .library-edit-filters,#libraryBulkEditDialog .library-classification-actions{grid-template-columns:repeat(2,minmax(90px,1fr))}#libraryBulkEditDialog .library-classification-table{min-height:220px}#libraryBulkEditDialog .library-edit-footer{align-items:flex-start;flex-direction:column}}
 
 /* Book spines: rotate the entire typeset title, not individual lines. */
-#libraryBoard .library-shelf-spine{display:block;position:relative;box-sizing:border-box;flex:none;width:var(--spine-w);min-width:var(--spine-w);max-width:var(--spine-w);height:var(--spine-h);min-height:var(--spine-h);padding:0;text-align:center;color:var(--book-lettering)}
-#libraryBoard .library-shelf-spine::before,#libraryBoard .library-shelf-spine::after{display:none}
-#libraryBoard .shelf-spine-decoration{position:absolute;top:5px;left:50%;transform:translateX(-50%);width:65%;text-align:center;font-size:10px;line-height:1;border:0;padding:0}
-#libraryBoard .shelf-spine-body{position:absolute;inset:23px 4px 19px;display:block}
-#libraryBoard .shelf-spine-textblock{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) rotate(90deg);width:calc(var(--spine-h) - 45px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;text-align:center}
-#libraryBoard .shelf-spine-title{display:block;width:100%;height:auto;max-height:none;min-height:0;writing-mode:horizontal-tb;white-space:normal;overflow:visible;font-family:Georgia,serif;font-weight:600;letter-spacing:0;font-size:var(--spine-font);line-height:1.07;text-align:center}
-#libraryBoard .shelf-spine-title>span{display:block;writing-mode:horizontal-tb;white-space:nowrap;line-height:inherit;text-align:center}
-#libraryBoard .shelf-spine-subtitle{display:block;width:100%;font:400 var(--spine-sub-font)/1.1 system-ui,sans-serif;opacity:.92;white-space:nowrap;letter-spacing:0;text-align:center}
-#libraryBoard .shelf-spine-label{position:absolute;bottom:4px;left:50%;transform:translateX(-50%);display:flex;justify-content:center;align-items:center;max-width:calc(100% - 6px);height:13px;width:calc(100% - 6px);line-height:1;text-align:center}
-#libraryBoard .shelf-spine-number{font:700 11px/1 system-ui,sans-serif;letter-spacing:.02em;text-align:center}
-#libraryBoard .shelf-spine-author{font-family:inherit;font-size:8px;max-width:100%;text-align:center}
-#libraryBoard .shelf-spine-marks{position:absolute;top:15px;left:50%;transform:translateX(-50%);display:flex;flex-wrap:nowrap;justify-content:center;gap:1px;width:calc(100% - 4px);overflow:visible}
-#libraryBoard .shelf-spine-marks .library-book-sticker{width:7px;height:7px;min-width:0;flex-shrink:1;font-size:6px;line-height:1}
-#libraryBoard .library-shelf-spine[data-spine-kind=manga],#libraryBoard .library-shelf-spine[data-spine-kind=manhwa]{border-radius:1px 2px 2px 1px;background:linear-gradient(90deg,#241a182e 0,#fff4 9%,transparent 15%,#0002 97%),var(--book-cloth);box-shadow:inset 0 0 0 1px #fff3,1px 1px 3px #3b291a55}
-#libraryBoard .library-shelf-spine[data-spine-kind=manga] .shelf-spine-label,#libraryBoard .library-shelf-spine[data-spine-kind=manhwa] .shelf-spine-label{background:#fffcf1;color:#453735;border-radius:1px}
-#libraryBoard .library-shelf-spine[data-spine-kind=fanfiction]{border-radius:2px 5px 5px 2px;border:1px dashed #e2d6c6;background:repeating-linear-gradient(0deg,#fff1 0 8px,transparent 9px 10px),var(--book-cloth)}
-#libraryBoard .library-shelf-spine[data-spine-kind=webtoon]{border:2px solid #293d35;border-radius:6px;background:linear-gradient(145deg,#fff2,#0002),var(--book-cloth)}
-#libraryBoard .library-shelf-spine[data-spine-kind=book] .shelf-spine-decoration{border-bottom:1px solid currentColor}
+:is(#libraryBoard,#shelfPreview) .library-shelf-spine{display:block;position:relative;box-sizing:border-box;flex:none;width:var(--spine-w);min-width:var(--spine-w);max-width:var(--spine-w);height:var(--spine-h);min-height:var(--spine-h);padding:0;text-align:center;color:var(--book-lettering)}
+:is(#libraryBoard,#shelfPreview) .library-shelf-spine::before,:is(#libraryBoard,#shelfPreview) .library-shelf-spine::after{display:none}
+:is(#libraryBoard,#shelfPreview) .shelf-spine-decoration{position:absolute;top:5px;left:50%;transform:translateX(-50%);width:65%;text-align:center;font-size:10px;line-height:1;border:0;padding:0}
+:is(#libraryBoard,#shelfPreview) .shelf-spine-body{position:absolute;inset:23px 4px 19px;display:block}
+:is(#libraryBoard,#shelfPreview) .shelf-spine-textblock{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) rotate(90deg);width:calc(var(--spine-h) - 45px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;text-align:center}
+:is(#libraryBoard,#shelfPreview) .shelf-spine-title{display:block;width:100%;height:auto;max-height:none;min-height:0;writing-mode:horizontal-tb;white-space:normal;overflow:visible;font-family:Georgia,serif;font-weight:600;letter-spacing:0;font-size:var(--spine-font);line-height:1.07;text-align:center}
+:is(#libraryBoard,#shelfPreview) .shelf-spine-title>span{display:block;writing-mode:horizontal-tb;white-space:nowrap;line-height:inherit;text-align:center}
+:is(#libraryBoard,#shelfPreview) .shelf-spine-subtitle{display:block;width:100%;font:400 var(--spine-sub-font)/1.1 system-ui,sans-serif;opacity:.92;white-space:nowrap;letter-spacing:0;text-align:center}
+:is(#libraryBoard,#shelfPreview) .shelf-spine-label{position:absolute;bottom:4px;left:50%;transform:translateX(-50%);display:flex;justify-content:center;align-items:center;max-width:calc(100% - 6px);height:13px;width:calc(100% - 6px);line-height:1;text-align:center}
+:is(#libraryBoard,#shelfPreview) .shelf-spine-number{font:700 11px/1 system-ui,sans-serif;letter-spacing:.02em;text-align:center}
+:is(#libraryBoard,#shelfPreview) .shelf-spine-author{font-family:inherit;font-size:8px;max-width:100%;text-align:center}
+:is(#libraryBoard,#shelfPreview) .shelf-spine-marks{position:absolute;top:15px;left:50%;transform:translateX(-50%);display:flex;flex-wrap:nowrap;justify-content:center;gap:1px;width:calc(100% - 4px);overflow:visible}
+:is(#libraryBoard,#shelfPreview) .shelf-spine-marks .library-book-sticker{width:7px;height:7px;min-width:0;flex-shrink:1;font-size:6px;line-height:1}
+:is(#libraryBoard,#shelfPreview) .library-shelf-spine[data-spine-kind=manga],:is(#libraryBoard,#shelfPreview) .library-shelf-spine[data-spine-kind=manhwa]{border-radius:1px 2px 2px 1px;background:linear-gradient(90deg,#241a182e 0,#fff4 9%,transparent 15%,#0002 97%),var(--book-cloth);box-shadow:inset 0 0 0 1px #fff3,1px 1px 3px #3b291a55}
+:is(#libraryBoard,#shelfPreview) .library-shelf-spine[data-spine-kind=manga] .shelf-spine-label,:is(#libraryBoard,#shelfPreview) .library-shelf-spine[data-spine-kind=manhwa] .shelf-spine-label{background:#fffcf1;color:#453735;border-radius:1px}
+:is(#libraryBoard,#shelfPreview) .library-shelf-spine[data-spine-kind=fanfiction]{border-radius:2px 5px 5px 2px;border:1px dashed #e2d6c6;background:repeating-linear-gradient(0deg,#fff1 0 8px,transparent 9px 10px),var(--book-cloth)}
+:is(#libraryBoard,#shelfPreview) .library-shelf-spine[data-spine-kind=webtoon]{border:2px solid #293d35;border-radius:6px;background:linear-gradient(145deg,#fff2,#0002),var(--book-cloth)}
+:is(#libraryBoard,#shelfPreview) .library-shelf-spine[data-spine-kind=book] .shelf-spine-decoration{border-bottom:1px solid currentColor}
 
 .library-gallery-slot{min-width:0;display:grid;align-content:start;gap:.35rem}.library-gallery-slot>.library-gallery-book{width:100%}.library-gallery-slot>[data-quick-cover]{font-size:.75rem;padding:.35rem;min-height:32px;width:100%}
+
+/* Bookshelf phase 1–2: isolated from gallery and book details. */
+.shelf-toolbar{display:flex;flex-wrap:wrap;align-items:end;gap:8px;margin:12px 0}
+.shelf-toolbar[hidden],#shelfPreview[hidden]{display:none}
+.shelf-toolbar label,.shelf-editor-dialog label{display:flex;gap:5px;align-items:center;flex-wrap:wrap}
+.shelf-editor-dialog{width:min(720px,94vw);max-height:90dvh;overflow:auto;padding:16px;border:1px solid #c9aaa0;border-radius:14px;background:#fff8f1;color:#453735}
+.shelf-editor-dialog::backdrop{background:#30232288}
+.shelf-editor-dialog header h2{margin:0 0 8px;font-size:1.2rem}
+.shelf-editor-dialog footer{position:sticky;bottom:0;background:#fff8f1;display:flex;justify-content:flex-end;gap:8px;padding:12px 0 0}
+#shelfEditorBody{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}
+#shelfEditorBody label{padding:4px;max-width:100%}
+#shelfEditorBody input:not([type=color],[type=checkbox]),#shelfEditorBody select,#shelfEditorBody textarea{max-width:100%;min-width:0}
+.shelf-editor-tabs,.shelf-palette-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;width:100%}
+.shelf-color-control input[type=color]{width:42px;height:34px;padding:2px}
+.shelf-color-control input:not([type=color]){width:112px}
+.shelf-swatch{display:inline-block;width:28px;height:28px;border:1px solid #6e5755;border-radius:5px}
+.shelf-themed.library-shelf-section{background:var(--shelf-color);border-color:var(--shelf-color);box-shadow:none}
+.shelf-themed.library-shelf-section header{color:var(--shelf-text)}
+.shelf-themed .library-shelf-wood{background:repeating-linear-gradient(to bottom,var(--shelf-bg) 0,var(--shelf-bg) 183px,var(--shelf-color) 183px,var(--shelf-color) 204px);border-color:var(--shelf-color);box-shadow:none}
+.library-shelf-slot{position:relative}
+.shelf-customize{position:absolute;bottom:21px;right:0;z-index:4;font-size:12px;line-height:1;padding:2px 4px;border:1px solid #96756a;border-radius:4px;background:#fff8f1;color:#453735;opacity:0}
+.library-shelf-slot:hover .shelf-customize,.library-shelf-slot:focus-within .shelf-customize{opacity:1}
+@media (hover:none){.shelf-customize{opacity:1}}
+#libraryBoard .shelf-custom-spine .shelf-spine-label{background:transparent;color:inherit}
+#shelfPreview .library-shelf-spine{display:block;position:relative;width:var(--spine-w);height:var(--spine-h);opacity:1;overflow:hidden;padding:0}
+.shelf-order-list{width:100%;max-height:45dvh;overflow:auto;overscroll-behavior:contain}
+.shelf-order-row{display:flex;gap:5px;align-items:center;padding:5px;border-bottom:1px solid #c9aaa055}
+.shelf-order-row span{flex:1;min-width:0;overflow-wrap:anywhere}
+.shelf-drag-handle{touch-action:none;cursor:grab}
+
+:is(#libraryBoard,#shelfPreview) .shelf-custom-spine .shelf-spine-title{font-family:inherit;overflow:hidden;text-overflow:ellipsis}
+:is(#libraryBoard,#shelfPreview) .shelf-custom-spine .shelf-spine-label{gap:2px;overflow:hidden;background:transparent;color:inherit}

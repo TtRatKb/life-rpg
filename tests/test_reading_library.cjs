@@ -34,7 +34,7 @@ const window = {
 const document = { getElementById() { return null; }, addEventListener() {} };
 const storage = { getItem: () => null, setItem() {}, removeItem() {} };
 const injected = librarySource.replace(/\n\}\)\(\);\s*$/, `
-  window.__readingTest = { beginReread, archiveReread, logBook, validReadingLogDate, bookProgress, progressUnitFor, safeExternalUrl, bookCardMarkup, epubMetadata,
+  window.__readingTest = { shelfState,shelfDefault,shelfOrder,shelfAllocate,shelfLook,shelfContext,shelfMove,shelfColors,shelfReadColor,shelfSeriesId,shelfContrast, beginReread, archiveReread, logBook, validReadingLogDate, bookProgress, progressUnitFor, safeExternalUrl, bookCardMarkup, epubMetadata,
     captureAo3Bookmarklet, makeAo3BookmarkletUrl, parseAo3ImportHash, ao3WorkId, mapMangaResult, mapGoogleBook, mapLookupDoc, mergeCatalogResults, mapSeriesMembers, exactPageMatch, normalizeIsbn, safeCoverUrl, exactCoverMatch, coverReviewMatch, coverCounts, coverKey, sameCatalogWork, authorMatches, relevance:relevantMatch, extractBookSeries, parseBulkText, applyClassification, classificationGroups, fillMissingBookDetails, shelfMarkup, galleryMarkup, duplicateCandidates, importOwnership, dnfSeries, groupedDnfMarkup, compareBooks, overviewBookMarkup, overviewSummaryMarkup, bookSpreadMarkup, shelfSpineSpec, editionCoverCandidate, applyReadingDates };
 })();`);
 assert.notEqual(injected, librarySource, "test-only exports inserted");
@@ -67,6 +67,47 @@ const noCover={id:"miss",title:"Missing",author:"Writer",kind:"book"};
 noCover.coverLookup={key:api.coverKey(noCover),status:"no-match"};
 assert.equal(api.coverCounts([noCover]).noMatch,1);
 assert.equal(api.coverCounts([{...noCover,title:"Changed"}]).untried,1);
+// Bookshelf phases 1–2: migration, independent settings, missing values and ordering.
+const fixture = [
+ {id:"b2",title:"Book 2",series:"Cycle",seriesNumber:"2",author:"Writer",kind:"book",totalPages:120,status:"want"},
+ {id:"b10",title:"Book 10",series:"Cycle",seriesNumber:"10",author:"Writer",kind:"book",totalPages:150,status:"finished"},
+ {id:"b1",title:"Book 1",series:"Cycle",seriesNumber:"1",author:"Writer",kind:"book",totalPages:100,status:"reading"},
+ {id:"unknown",title:"Unknown",status:"want",kind:"book"},
+ {id:"solo",title:"Solo",author:"Another",totalPages:200,status:"want",kind:"book"}
+];
+const plain=x=>JSON.parse(JSON.stringify(x));
+const config=api.shelfDefault();
+assert.equal(config.activeTheme,"legacy");
+assert.deepEqual(plain(api.shelfState(api.shelfState(config))),plain(api.shelfState(config)));
+assert.deepEqual(plain(api.shelfColors("#abcdef, #123456\n#000000")),["#ABCDEF","#123456","#000000"]);
+assert.equal(api.shelfColors("#1234 #000000"),null);
+assert.equal(api.shelfReadColor("255, 0, 128"),"#FF0080");
+const automatic={mode:"automatic",sort:{field:"pages",direction:"desc",keepSeriesTogether:true}};
+assert.deepEqual(plain(api.shelfOrder(fixture,automatic).map(b=>b.id)),["b1","b2","b10","solo","unknown"]);
+automatic.sort.direction="asc";
+assert.equal(api.shelfOrder(fixture,automatic).at(-1).id,"unknown");
+const manual={mode:"manual",orderedBookIds:["b10","missing","b10","solo"]};
+assert.deepEqual(plain(api.shelfOrder(fixture,manual).map(b=>b.id)),["b10","solo","b2","b1","unknown"]);
+api.shelfMove(manual,0,1,false,fixture);
+assert.deepEqual(plain(manual.orderedBookIds),["solo","b10","b2","b1","unknown"]);
+api.shelfMove(manual,2,0,true,fixture);
+assert.deepEqual(plain(manual.orderedBookIds),["b2","solo","b10","b1","unknown"]);
+config.activeTheme="pastels";
+config.themes[1].distribution="alternating";api.shelfAllocate(config,fixture);
+const originalAllocation=plain(config.themes[1].allocations);api.shelfAllocate(config,[...fixture,{id:"new",title:"New"}]);
+assert.deepEqual(plain(config.themes[1].allocations.slice(0,5)),originalAllocation);
+const seriesId=api.shelfSeriesId(fixture[0]);
+config.seriesOverrides.push({id:seriesId,style:{finish:"gradient",gradientColors:["#FFFFFF","#112233"],showAuthor:false}});
+config.bookOverrides.push({id:"b2",style:{fill:"#FF0000"},displayTitle:""});
+let look=api.shelfLook(config,fixture[0],api.shelfSpineSpec(fixture[0]),api.shelfContext(config,fixture));
+assert.equal(look.style.finish,"plain");assert.equal(look.style.showAuthor,false);assert.equal(look.fill,"#FF0000");assert.equal(look.display.displayTitle,"");
+config.bookOverrides[0]={id:"b2",style:{},bypassSeries:true};
+look=api.shelfLook(config,fixture[0],api.shelfSpineSpec(fixture[0]),api.shelfContext(config,fixture));
+assert.equal(look.style.showAuthor,undefined);
+assert.equal(config.activeArrangement,"default");
+const many=Array.from({length:930},(_,i)=>({id:"large-"+i,title:"Title "+i,kind:"book",totalPages:i}));
+assert.equal(api.shelfOrder(many,automatic).length,930);
+assert.equal(new Set(api.shelfOrder(many,automatic).map(b=>b.id)).size,930);
 const sortingFixture=[
  {title:"Zebra",author:"Adams",series:"Cycle",seriesNumber:"2.5"},
  {title:"Alpha",author:"Adams",series:"Cycle",seriesNumber:"0"},
@@ -111,7 +152,7 @@ assert.equal(members[0].title,"First");
 assert.equal(members[0].totalPages,null,"conflicting metadata stays unknown");
 assert.equal(members[1].seriesNumber,"2");
 assert.match(html,/id="bookCatalogEnrich"/);
-assert.ok(worker.includes("book-catalog.css?v=11"));
+assert.ok(worker.includes("book-catalog.css?v=12"));
 
 assert.ok(api.authorMatches("Kathryn Moon","Catherine Moon"));
 assert.ok(!api.authorMatches("Kathryn Jones","Catherine Moon"));
@@ -307,7 +348,7 @@ for (const id of ["bookKind", "libraryKindFilters", "bookCurrentChapter", "bookT
   assert.match(html, new RegExp(`id="${id}"`));
 }
 for (const name of ["library.js", "daily.js", "shop.js"]) {
-  const version = name === "library.js" ? "0.31.4-coverquick1" : name === "shop.js" ? "0.31.4-kindle1" : "0.31.4-journalpaper2";
+  const version = name === "library.js" ? "0.31.4-bookshelf1" : name === "shop.js" ? "0.31.4-kindle1" : "0.31.4-journalpaper2";
   assert.ok(html.includes(`${name}?v=${version}`));
   assert.ok(worker.includes(`${name}?v=${version}`));
 }

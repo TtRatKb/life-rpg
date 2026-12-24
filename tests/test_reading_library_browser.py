@@ -2,6 +2,7 @@
 import functools
 import http.server
 import pathlib
+import os
 import re
 import threading
 import unittest
@@ -24,7 +25,7 @@ class ReadingLibraryBrowserTests(unittest.TestCase):
         cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
         cls.thread.start()
         cls.playwright = sync_playwright().start()
-        cls.browser = cls.playwright.chromium.launch(headless=True, args=["--no-sandbox"])
+        cls.browser = cls.playwright.chromium.launch(headless=True, executable_path=os.environ.get("CHROMIUM_PATH"), args=["--no-sandbox"])
         html = (ROOT / "index.html").read_text()
         html = re.sub(r"<script\b[^>]*>.*?</script>", "", html, flags=re.S)
         html = re.sub(r"<link\b[^>]*>", "", html)
@@ -63,6 +64,45 @@ class ReadingLibraryBrowserTests(unittest.TestCase):
             route.abort()
         else:
             route.continue_()
+
+    def test_bookshelf_theme_and_arrangement_roundtrip(self):
+        p = self.page
+        p.add_style_tag(url=f"http://127.0.0.1:{self.server.server_port}/book-catalog.css")
+        p.evaluate("""() => {
+          LifeRPGApp.getState().bookLibrary.items.push(
+            {id:'phase-b', title:'Beta', author:'Example', status:'reading', series:'Cycle', seriesNumber:'2'},
+            {id:'phase-a', title:'Alpha', author:'Example', status:'reading', series:'Cycle', seriesNumber:'1'},
+            {id:'phase-c', title:'Gamma', author:'Example', status:'reading'});
+          LifeRPGApp.saveState({source:'browser-fixture'});
+          LifeRPGApp.renderAll();
+        }""")
+        p.locator('[data-library-view="shelf"]').click()
+        p.locator('[data-shelf-toolbar="theme"]').select_option("pastels")
+        self.assertEqual(3, p.locator("#libraryBoard .shelf-custom-spine").count())
+        p.locator('[data-shelf-action="theme"]').click()
+        p.locator('[data-shelf-action="duplicate-palette"]').click()
+        p.locator('[data-shelf-field="paletteName"]').fill("Temporary")
+        p.locator("#shelfCancel").click()
+        self.assertFalse(p.evaluate("LifeRPGApp.getState().bookLibrary.shelfCustomization.palettes.some(x=>x.name==='Temporary')"))
+        p.locator('[data-shelf-action="arrange"]').click()
+        p.locator('[data-shelf-field="arrangementMode"]').select_option("manual")
+        p.locator("#shelfIndividualMove").check()
+        p.locator('[data-shelf-action="move-down:0"]').click()
+        p.locator("#shelfSave").click()
+        order = p.evaluate("LifeRPGApp.getState().bookLibrary.shelfCustomization.arrangements[0].orderedBookIds")
+        self.assertEqual(3, len(set(order)))
+        p.locator("#librarySearch").fill("Gamma")
+        self.assertEqual(1, p.locator("#libraryBoard [data-library-detail]").count())
+        p.locator("#librarySearch").fill("")
+        self.assertEqual(order, p.locator("#libraryBoard [data-library-detail]").evaluate_all("(nodes)=>nodes.map(n=>n.dataset.libraryDetail)"))
+        p.set_viewport_size({"width": 390, "height": 844})
+        self.assertEqual(order, p.locator("#libraryBoard [data-library-detail]").evaluate_all("(nodes)=>nodes.map(n=>n.dataset.libraryDetail)"))
+        p.locator('[data-shelf-toolbar="theme"]').select_option("legacy")
+        self.assertEqual(order, p.locator("#libraryBoard [data-library-detail]").evaluate_all("(nodes)=>nodes.map(n=>n.dataset.libraryDetail)"))
+        p.reload(wait_until="domcontentloaded")
+        p.wait_for_function("window.LifeRPGLibrary")
+        p.evaluate("LifeRPGApp.showView('library')")
+        self.assertEqual(order, p.locator("#libraryBoard [data-library-detail]").evaluate_all("(nodes)=>nodes.map(n=>n.dataset.libraryDetail)"))
 
     def test_mixed_media_import_and_quick_classification(self):
         p = self.page
