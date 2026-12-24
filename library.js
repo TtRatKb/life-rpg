@@ -1972,6 +1972,7 @@
   function recoveryStatus(message){byId("libraryCoverStatus").textContent=message;}
   
   let quickCoverChain=Promise.resolve();
+  const quickCoverScan={blocked:new Set(),last:{},errors:{},reasons:{}};
   async function lookupCover(book,signal,scan){
     const detail={title:book.title,author:book.author,bypassCache:true,coverScan:scan};
     let failed=false,anySuccess=false,items=[];
@@ -1990,12 +1991,21 @@
     quickCoverChain=quickCoverChain.catch(()=>{}).then(async()=>{
       try{
         if(root!==app.getState())return;
-        const scan={blocked:new Set(),last:{},errors:{},reasons:{}};
-        const found=await lookupCover(snapshot,new AbortController().signal,scan);
+        const found=await lookupCover(snapshot,new AbortController().signal,quickCoverScan);
         const live=findBook(id);
         if(root!==app.getState()||!live||!coverEligible(live)||coverKey(live)!==coverKey(snapshot))return;
-        if(found.candidate){live.coverUrl=safeCoverUrl(found.candidate.coverUrl);delete live.coverLookup;persist("book-cover-quick",{render:false});quickCoverMessages.delete(id);}
-        else quickCoverMessages.set(id,found.failed?"Retry cover":"No match · retry");
+        if(found.candidate && found.review){
+          syncRecoveryRoot();
+          if(!recoveryRows.some(row=>String(row.id)===id)) recoveryRows.push({id:live.id,key:coverKey(live),title:live.title,author:live.author,url:safeCoverUrl(found.candidate.coverUrl),review:true});
+          renderRecovery();
+          recoveryStatus("Possible cover found. Check and select it below before saving.");
+          quickCoverMessages.set(id,"Review in cover search");
+          byId("libraryCoverResults")?.scrollIntoView({behavior:"smooth",block:"center"});
+        }else if(found.candidate){
+          live.coverUrl=safeCoverUrl(found.candidate.coverUrl);delete live.coverLookup;
+          const saved=persist("book-cover-quick",{render:false});quickCoverMessages.delete(id);
+          if(saved===false) alert("Cover applied in memory, but saving failed. Resolve the save issue before reloading.");
+        }else quickCoverMessages.set(id,found.failed?"Retry cover":"No match · retry");
       }catch{quickCoverMessages.set(id,"Retry cover");}
       finally{quickCoverPending.delete(id);renderBoard();}
     });
