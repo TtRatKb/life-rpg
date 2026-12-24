@@ -236,3 +236,5 @@
 #libraryBoard .library-shelf-spine[data-spine-kind=fanfiction]{border-radius:2px 5px 5px 2px;border:1px dashed #e2d6c6;background:repeating-linear-gradient(0deg,#fff1 0 8px,transparent 9px 10px),var(--book-cloth)}
 #libraryBoard .library-shelf-spine[data-spine-kind=webtoon]{border:2px solid #293d35;border-radius:6px;background:linear-gradient(145deg,#fff2,#0002),var(--book-cloth)}
 #libraryBoard .library-shelf-spine[data-spine-kind=book] .shelf-spine-decoration{border-bottom:1px solid currentColor}
+
+.library-gallery-slot{min-width:0;display:grid;align-content:start;gap:.35rem}.library-gallery-slot>.library-gallery-book{width:100%}.library-gallery-slot>[data-quick-cover]{font-size:.75rem;padding:.35rem;min-height:32px;width:100%}
