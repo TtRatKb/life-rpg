@@ -199,6 +199,7 @@
   let recoveryRoot=null,recoveryRows=[],recoveryController=null;
 
   // Customization belongs to the canonical bookLibrary save, not to book records.
+  let shelfDecorId="", shelfDecorDrag=null;
   let shelfDraft = null, shelfEditor = null, shelfTab = "colors", shelfTarget = null, shelfDrag = null;
   const SHELF_SORTS = {smart:"Smart shelf",title:"Title",author:"Author",series:"Series",genre:"Genre / first tag",rating:"Overall rating",status:"Reading status",lastRead:"Last read",added:"Date added",pages:"Pages",kind:"Media type",updated:"Recently updated",progress:"Progress"};
   const SHELF_FONTS = ["inherit","Georgia","serif","sans-serif","monospace"];
@@ -388,11 +389,55 @@
     }catch(error){if(status&&s===shelfDraft&&token===spineUploadToken)status.textContent=error.message||"Graphic could not be opened.";}
   }
 
+  const SHELF_DECOR={plant:"Potted plant",window:"Moon window",lights:"Fairy lights",candle:"Candle",mushroom:"Mushrooms",crystal:"Crystals",ladder:"Ladder",frame:"Picture frame",flowers:"Flower teacup",gap:"Empty space",shared:"Shared sticker"};
+  function shelfDecorations(raw){
+    const seen=new Set();
+    return (Array.isArray(raw)?raw:[]).filter(d=>d&&typeof d.id==="string"&&d.id&&!seen.has(d.id)&&seen.add(d.id)&&Object.hasOwn(SHELF_DECOR,d.kind)&&(d.kind!=="shared"||typeof d.assetId==="string"&&d.assetId)).map(d=>({
+      id:d.id,kind:d.kind,...(d.kind==="shared"?{assetId:d.assetId}:{}),before:typeof d.before==="string"?d.before:"",
+      width:spineNumber(d.width,86,24,160),scale:spineNumber(d.scale,1,.25,1.5),x:spineNumber(d.x,.5,0,1),y:spineNumber(d.y,0,0,1),
+      rotation:spineNumber(d.rotation,0,-180,180),opacity:spineNumber(d.opacity,1,0,1),mirror:d.mirror===true
+    }));
+  }
+  function shelfDecorName(d){return d.kind==="shared"?(window.LifeRPGCreativeAssets?.get(d.assetId)?.name||"Shared sticker"):SHELF_DECOR[d.kind];}
+  function shelfDecorMarkup(d,edit=false){
+    const src=d.kind==="shared"?window.LifeRPGCreativeAssets?.src(d.assetId):d.kind==="window"?"assets/journal/illustrations/moon-window-v2.webp":d.kind==="flowers"?"assets/journal/illustrations/flower-teacup-v2.webp":"";
+    const graphic=src?`<img src="${escAttr(src)}" alt="" draggable="false">`:d.kind==="shared"?"<span>?</span>":d.kind==="gap"?"":`<span class="shelf-prop-art shelf-prop-${d.kind}"><i></i><i></i><i></i><i></i><i></i></span>`;
+    const css=`--decor-w:${d.width}px;--decor-scale:${d.scale};--decor-x:${d.x*100}%;--decor-y:${d.y*100}%;--decor-rotation:${d.rotation}deg;--decor-opacity:${d.opacity};--decor-mirror:${d.mirror?-1:1}`;
+    return `<div class="library-shelf-slot shelf-decor-slot ${edit?"shelf-decor-edit":""} ${d.kind==="gap"?"shelf-decor-gap":""} ${edit&&d.id===shelfDecorId?"shelf-decor-selected":""}" style="${css}" ${edit?`data-shelf-action="decor-select:${escAttr(d.id)}" data-shelf-decor-id="${escAttr(d.id)}" role="button" tabindex="0" aria-label="Select ${escAttr(shelfDecorName(d))}"`:'aria-hidden="true"'}><span class="shelf-decor-area"><span class="shelf-decor-graphic">${graphic}</span></span></div>`;
+  }
+  function shelfDecorEditor(s){
+    const a=shelfArrangement(s),ds=a.decorations||[],d=ds.find(x=>x.id===shelfDecorId);
+    const order=a.legacyLayout?[...model().items].sort(compareBooks):shelfOrder(model().items,a,shelfJournals());
+    const controls=d?shelfSelect("decor.before",[["","End of shelf"],...order.map(b=>[String(b.id),"Before "+b.title]),...(d.before&&!order.some(b=>String(b.id)===d.before)?[[d.before,"Missing book (at end)"]]:[])],d.before,"Position")+
+      spineControl("decor.width","Reserved space",d.width,24,160,1).replace('spine.decor.','decor.')+ (d.kind==="gap"?"": [
+      ["scale","Size",.25,1.5,.05],["x","Horizontal position",0,1,.01],["y","Height above shelf",0,1,.01],["rotation","Rotation",-180,180,1],["opacity","Opacity",0,1,.01]
+      ].map(([k,label,min,max,step])=>spineControl("decor."+k,label,d[k],min,max,step).replace('spine.decor.','decor.')).join("")+`<label><input type="checkbox" data-shelf-field="decor.mirror" ${d.mirror?"checked":""}> Mirror horizontally</label>`)+
+      shelfButton("decor-earlier","Move earlier")+shelfButton("decor-later","Move later")+shelfButton("decor-duplicate","Duplicate")+shelfButton("decor-remove","Remove"):"";
+    return `<div class="shelf-decor-editor"><h3>Decorate ${esc(a.name)}</h3><div class="shelf-prop-picker">${Object.entries(SHELF_DECOR).map(([k,label])=>shelfButton(k==="shared"?"decor-shared":"decor-add:"+k,label)).join("")}</div><p>Choose an object, then drag it before a book or choose its position. Books reflow around the objects.</p><div class="shelf-decor-list">${ds.map(x=>`<button type="button" class="secondary-button" data-shelf-action="decor-select:${escAttr(x.id)}" aria-pressed="${x.id===shelfDecorId}">${esc(shelfDecorName(x))}</button>`).join("")}</div><div class="shelf-decor-controls">${controls}</div></div>`;
+  }
+  function shelfDecorAction(cmd,arg,s,a){
+    const ds=a.decorations||(a.decorations=[]),d=ds.find(x=>x.id===shelfDecorId);
+    const add=(kind,assetId)=>{const item=shelfDecorations([{id:makeId("decor"),kind,assetId,before:d?.before||"",width:kind==="gap"?48:86}])[0];if(item){ds.push(item);shelfDecorId=item.id;shelfRenderEditor();revealShelfDecor();}};
+    if(cmd==="decor-shared"){window.LifeRPGCreativeAssets?.open({protect:s.arrangements.flatMap(a=>(a.decorations||[]).map(d=>d.assetId).filter(Boolean)),onSelect:id=>{if(shelfDraft===s)add("shared",id);}});return;}
+    if(cmd==="decor-add"){add(arg);return;}
+    if(cmd==="decor-select")shelfDecorId=arg;
+    else if(d&&cmd==="decor-remove"){ds.splice(ds.indexOf(d),1);shelfDecorId=ds.at(-1)?.id||"";}
+    else if(d&&cmd==="decor-duplicate"){const copy={...d,id:makeId("decor")};ds.splice(ds.indexOf(d)+1,0,copy);shelfDecorId=copy.id;}
+    else if(d&&(cmd==="decor-earlier"||cmd==="decor-later")){
+      const order=(a.legacyLayout?[...model().items].sort(compareBooks):shelfOrder(model().items,a,shelfJournals())).map(b=>String(b.id));order.push("");
+      const i=ds.indexOf(d),step=cmd==="decor-earlier"?-1:1,neighbor=ds[i+step];
+      if(neighbor?.before===d.before){ds[i]=neighbor;ds[i+step]=d;}
+      else {const at=order.indexOf(d.before);d.before=order[Math.max(0,Math.min(order.length-1,(at<0?order.length-1:at)+step))];}
+    }
+    shelfRenderEditor();revealShelfDecor();
+  }
+  function revealShelfDecor(){byId("shelfPreview")?.querySelector(".shelf-decor-selected")?.scrollIntoView?.({block:"nearest",inline:"nearest"});}
+
   function shelfDefault(){
     const palettes=SHELF_PRESETS.map(([name,colors],i)=>({id:"preset-"+i,name,colors:shelfColors(colors),isPreset:true}));
     return {templates:[],palettes,themes:[{id:"legacy",name:"Legacy",paletteId:palettes[0].id,distribution:"series",sizeMode:"varied",style:{finish:"legacy"},legacyLayout:true},
       {id:"pastels",name:"Dreamy Pastels",paletteId:palettes[0].id,distribution:"series",sizeMode:"varied",shelfColor:"#B99883",backgroundColor:"#F5E8E1",style:{finish:"plain",cornerRadius:4}}],
-      arrangements:[{id:"default",name:"Default",mode:"automatic",sort:{field:"smart",direction:"asc",keepSeriesTogether:true},legacyLayout:true}],
+      arrangements:[{id:"default",name:"Default",mode:"automatic",sort:{field:"smart",direction:"asc",keepSeriesTogether:true},legacyLayout:true,decorations:[]}],
       activeTheme:"legacy",activeArrangement:"default",bookOverrides:[],seriesOverrides:[]};
   }
   function shelfStyle(v){
@@ -415,7 +460,7 @@
     const paletteId=id=>d.palettes.some(p=>p.id===id)?id:d.palettes[0].id;
     const themes=valid(raw.themes,t=>({id:t.id,name:t.name,templateId:templateRef(t.templateId),paletteId:paletteId(t.paletteId),distribution:["series","alternating","mixed","gradient"].includes(t.distribution)?t.distribution:"series",sizeMode:["varied","uniform","compact"].includes(t.sizeMode)?t.sizeMode:"varied",shelfColor:shelfHex(t.shelfColor),backgroundColor:shelfHex(t.backgroundColor),style:shelfStyle(t.style),legacyLayout:t.legacyLayout===true,allocations:Array.isArray(t.allocations)?t.allocations.filter(a=>Array.isArray(a)&&typeof a[0]==="string"&&Number.isSafeInteger(a[1])&&a[1]>=0):[]}));
     d.themes=[d.themes[0],...themes.filter(t=>t.id!=="legacy")]; if(!themes.length)d.themes.push(shelfDefault().themes[1]);
-    const arr=valid(raw.arrangements,a=>({id:a.id,name:a.name,mode:a.mode==="manual"?"manual":"automatic",sort:{field:Object.hasOwn(SHELF_SORTS,a.sort?.field)?a.sort.field:"smart",direction:a.sort?.direction==="desc"?"desc":"asc",keepSeriesTogether:a.sort?.keepSeriesTogether!==false},legacyLayout:a.legacyLayout===true,orderedBookIds:Array.isArray(a.orderedBookIds)?[...new Set(a.orderedBookIds.filter(x=>typeof x==="string"))]:[],filters:a.filters&&typeof a.filters==="object"?a.filters:undefined}));
+    const arr=valid(raw.arrangements,a=>({id:a.id,name:a.name,mode:a.mode==="manual"?"manual":"automatic",sort:{field:Object.hasOwn(SHELF_SORTS,a.sort?.field)?a.sort.field:"smart",direction:a.sort?.direction==="desc"?"desc":"asc",keepSeriesTogether:a.sort?.keepSeriesTogether!==false},legacyLayout:a.legacyLayout===true,orderedBookIds:Array.isArray(a.orderedBookIds)?[...new Set(a.orderedBookIds.filter(x=>typeof x==="string"))]:[],filters:a.filters&&typeof a.filters==="object"?a.filters:undefined,decorations:shelfDecorations(a.decorations)}));
     d.arrangements=arr.length?arr:d.arrangements;
     if(!d.arrangements.some(a=>a.id==="default"))d.arrangements.unshift(shelfDefault().arrangements[0]);
     d.activeTheme=d.themes.some(t=>t.id===raw.activeTheme)?raw.activeTheme:"legacy";
@@ -518,11 +563,11 @@
       <select aria-label="Sort direction" data-shelf-toolbar="direction" ${a.mode==="manual"?"disabled":""}>${shelfOptions([["asc","Ascending"],["desc","Descending"]],a.sort?.direction||"asc")}</select>
       <label><input type="checkbox" data-shelf-toolbar="group" ${a.sort?.keepSeriesTogether!==false?"checked":""} ${a.mode==="manual"?"disabled":""}> Keep series together</label>
       <label>Theme <select data-shelf-toolbar="theme">${shelfOptions(s.themes.map(t=>[t.id,t.name]),t.id)}</select></label>${shelfButton("theme","Edit themes")}${shelfButton("studio","Spine Design Studio")}${shelfButton("creative-assets","Creative Assets")}
-      <label>Arrange <select data-shelf-toolbar="arrangement">${shelfOptions(s.arrangements.map(a=>[a.id,a.name]),a.id)}</select></label>${shelfButton("arrange","Edit arrangements")}`;
+      <label>Arrange <select data-shelf-toolbar="arrangement">${shelfOptions(s.arrangements.map(a=>[a.id,a.name]),a.id)}</select></label>${shelfButton("arrange","Edit arrangements")}${shelfButton("decorate","Decorate")}`;
     if(bar.innerHTML!==html)bar.innerHTML=html;
   }
   function shelfOpen(kind,book=null){
-    shelfDraft=shelfState(model().shelfCustomization);shelfEditor=kind;shelfTab="colors";if(kind==="studio"){spineTemplateId=shelfTheme(shelfDraft).templateId||"";spineLayerId="";spineSampleId="";}shelfTarget=book?{type:"book",id:String(book.id),book}:null;
+    shelfDraft=shelfState(model().shelfCustomization);shelfEditor=kind;shelfDecorId=shelfArrangement(shelfDraft).decorations?.[0]?.id||"";shelfTab="colors";if(kind==="studio"){spineTemplateId=shelfTheme(shelfDraft).templateId||"";spineLayerId="";spineSampleId="";}shelfTarget=book?{type:"book",id:String(book.id),book}:null;
     const dialog=byId("shelfEditor");if(!dialog)return;
     shelfRenderEditor();showLibraryDialog(dialog);
   }
@@ -534,6 +579,7 @@
     const body=byId("shelfEditorBody");if(!body||!shelfDraft)return;const s=shelfDraft,t=shelfTheme(s),a=shelfArrangement(s),p=shelfPalette(s,t.paletteId);
     let html="";
     if(shelfEditor==="studio"){html=spineStudioMarkup(s);}
+    else if(shelfEditor==="decorate"){html=shelfDecorEditor(s);}
     else if(shelfEditor==="theme"){
       html=shelfSelect("theme",s.themes.map(x=>[x.id,x.name]),t.id,"Theme")+shelfButton("new-theme","New")+shelfButton("duplicate-theme","Duplicate")+shelfButton("delete-theme","Delete",t.id==="legacy")+
         `<label>Name<input data-shelf-field="themeName" value="${escAttr(t.name)}" ${t.id==="legacy"?"disabled":""}></label><div class="shelf-editor-tabs">${["colors","spines","shelf"].map(k=>shelfButton("tab:"+k,k[0].toUpperCase()+k.slice(1))).join("")}</div>`;
@@ -575,10 +621,16 @@
     const preview=byId("shelfPreview");if(!preview||!shelfDraft)return;
     preview.hidden=shelfEditor==="arrange"||shelfEditor==="studio";if(shelfEditor==="studio"){spineRefresh();return;}if(preview.hidden)return;
     const b=shelfTarget?.book,items=b?[b,...model().items.filter(x=>x.id!==b.id&&shelfSeriesId(b)&&shelfSeriesId(x)===shelfSeriesId(b)).slice(0,5)]:model().items.slice(0,7);
-    const order=shelfOrder(model().items,shelfArrangement(shelfDraft),shelfJournals());shelfAllocate(shelfDraft,order);preview.innerHTML=shelfMarkup(items,"all",new Map(),shelfDraft,true,order);
+    const a=shelfArrangement(shelfDraft),order=shelfEditor==="decorate"&&a.legacyLayout?[...model().items].sort(compareBooks):shelfOrder(model().items,a,shelfJournals());
+    shelfAllocate(shelfDraft,order);
+    const decorate=shelfEditor==="decorate",scroll=preview.scrollTop;
+    preview.classList.toggle("shelf-decor-preview",decorate);
+    preview.innerHTML=shelfMarkup(decorate?order:items,"all",new Map(),shelfDraft,true,order,decorate);
+    preview.scrollTop=scroll;
   }
   function shelfEditField(key,value){
     if(key.startsWith("spine.")){spineEditField(key.slice(6),value);return;}
+    if(key.startsWith("decor.")){const a=shelfArrangement(shelfDraft),d=a.decorations.find(x=>x.id===shelfDecorId),k=key.slice(6);if(!d)return;d[k]=k==="before"||k==="mirror"?value:Number(value);Object.assign(d,shelfDecorations([d])[0]);shelfRefreshPreview();return;}
     const s=shelfDraft,t=shelfTheme(s),a=shelfArrangement(s),p=shelfPalette(s,t.paletteId),o=shelfEditor==="override"?shelfEditOverride():null,style=o?o.style:t.style;
     if(key.startsWith("style.")){const k=key.slice(6);if(value==="")delete style[k];else if(["borderWidth","cornerRadius"].includes(k))style[k]=Number(value);else if(k.startsWith("show"))style[k]=value==="true";else style[k]=value;if(k==="fill"){style.finish="plain";if(o)delete o.paletteId;}}
     else if(key.startsWith("gradient.")){style.gradientColors=[...(style.gradientColors||["#EAC4D5","#B5CEDF"])];style.gradientColors[+key.slice(9)]=value;}
@@ -610,11 +662,12 @@
   }
   function shelfAction(action){
     if(action==="creative-assets"){window.LifeRPGCreativeAssets?.open();return;}
-    if(action==="studio"||action==="theme"||action==="arrange"){shelfOpen(action);return;}
+    if(action==="studio"||action==="theme"||action==="arrange"||action==="decorate"){shelfOpen(action);return;}
     if(!shelfDraft)return;
     const s=shelfDraft,t=shelfTheme(s),a=shelfArrangement(s),p=shelfPalette(s,t.paletteId);
-    const [cmd,arg]=action.split(":");
+    const [cmd,...args]=action.split(":");const arg=args.join(":");
     if(cmd.startsWith("spine-")){spineAction(cmd,arg);return;}
+    if(cmd.startsWith("decor-")){shelfDecorAction(cmd,arg,s,a);return;}
     if(cmd==="tab")shelfTab=arg;
     else if(cmd==="new-theme"||cmd==="duplicate-theme"){const copy=cmd==="new-theme"?shelfCopy(shelfDefault().themes[1]):shelfCopy(t);copy.id=makeId("theme");copy.name=cmd==="new-theme"?"New theme":t.name+" copy";copy.legacyLayout=false;s.themes.push(copy);s.activeTheme=copy.id;}
     else if(cmd==="delete-theme"&&t.id!=="legacy"){s.themes=s.themes.filter(x=>x.id!==t.id);s.activeTheme="legacy";}
@@ -630,7 +683,7 @@
     else if(cmd==="swatch"){const o=shelfEditOverride();o.style.fill=p.colors[+arg];o.style.finish="plain";delete o.paletteId;}
     else if(cmd==="reset-display")delete shelfEditOverride()["display"+arg];
     else if(cmd==="reset-override"||cmd==="bypass-series"){const o=shelfEditOverride();for(const k of Object.keys(o))if(k!=="id")delete o[k];o.style={};if(cmd==="bypass-series")o.bypassSeries=true;}
-    else if(cmd==="new-arrangement"||cmd==="duplicate-arrangement"){const copy=cmd==="new-arrangement"?shelfCopy(shelfDefault().arrangements[0]):shelfCopy(a);copy.id=makeId("arrangement");copy.name=cmd==="new-arrangement"?"New arrangement":a.name+" copy";copy.legacyLayout=false;s.arrangements.push(copy);s.activeArrangement=copy.id;}
+    else if(cmd==="new-arrangement"||cmd==="duplicate-arrangement"){const copy=cmd==="new-arrangement"?shelfCopy(shelfDefault().arrangements[0]):shelfCopy(a);copy.id=makeId("arrangement");copy.name=cmd==="new-arrangement"?"New arrangement":a.name+" copy";copy.legacyLayout=false;copy.decorations=(copy.decorations||[]).map(d=>({...d,id:makeId("decor")}));s.arrangements.push(copy);s.activeArrangement=copy.id;}
     else if(cmd==="delete-arrangement"&&a.id!=="default"){s.arrangements=s.arrangements.filter(x=>x.id!==a.id);s.activeArrangement="default";}
     else if(cmd==="save-filters")a.filters=shelfFilterSnapshot();
     else if(cmd==="clear-filters")delete a.filters;
@@ -653,16 +706,17 @@
     els.board?.addEventListener("click",e=>{const b=e.target.closest("[data-shelf-customize]");if(b){e.stopPropagation();shelfOpen("override",findBook(b.dataset.shelfCustomize));}});
     dialog?.addEventListener("click",e=>{const action=e.target.closest("[data-shelf-action]")?.dataset.shelfAction;if(action)shelfAction(action);});
     dialog?.addEventListener("change",e=>{const n=e.target;if(n.id==="spineImageInput"){spineUpload(n.files?.[0]);return;}if(n.id==="shelfIndividualMove"){shelfArrangement(shelfDraft).individualMove=n.checked;return;}if(n.dataset.shelfColor){const v=shelfReadColor(n.value);if(!v){n.setCustomValidity("Enter a six-digit HEX or RGB values 0–255.");n.reportValidity();return;}n.setCustomValidity("");shelfEditField(n.dataset.shelfColor,v);shelfRenderEditor();}else if(n.dataset.shelfField){shelfEditField(n.dataset.shelfField,n.type==="checkbox"?n.checked:n.value);if(n.type==="color")shelfRenderEditor();}});
-    dialog?.addEventListener("input",e=>{if(e.target.dataset.shelfColor)e.target.setCustomValidity("");if(e.target.type==="color"&&e.target.dataset.shelfField)shelfEditField(e.target.dataset.shelfField,e.target.value);if(e.target.dataset.shelfField?.startsWith("spine.")&&(e.target.type==="range"||e.target.tagName==="TEXTAREA")){spineEditField(e.target.dataset.shelfField.slice(6),e.target.value);if(e.target.type==="range")e.target.nextElementSibling.textContent=e.target.value;}});
-    dialog?.addEventListener("pointerdown",e=>{const element=e.target.closest("[data-spine-layer]");if(element&&shelfEditor==="studio"){const {t}=spineSelection(shelfDraft),l=t?.layers.find(x=>x.id===element.dataset.spineLayer);if(!l)return;e.preventDefault();spineLayerId=l.id;const rect=element.closest(".spine-design-canvas").getBoundingClientRect();spineDrag={l,x:l.x,y:l.y,startX:e.clientX,startY:e.clientY,w:rect.width,h:rect.height};dialog.setPointerCapture?.(e.pointerId);return;}const handle=e.target.closest(".shelf-drag-handle");if(!handle)return;e.preventDefault();shelfDrag=handle.closest("[data-shelf-order-id]").dataset.shelfOrderId;handle.setPointerCapture?.(e.pointerId);});
+    dialog?.addEventListener("input",e=>{if(e.target.dataset.shelfColor)e.target.setCustomValidity("");if(e.target.type==="color"&&e.target.dataset.shelfField)shelfEditField(e.target.dataset.shelfField,e.target.value);if(e.target.dataset.shelfField?.startsWith("decor.")&&e.target.type==="range"){shelfEditField(e.target.dataset.shelfField,e.target.value);e.target.nextElementSibling.textContent=e.target.value;}if(e.target.dataset.shelfField?.startsWith("spine.")&&(e.target.type==="range"||e.target.tagName==="TEXTAREA")){spineEditField(e.target.dataset.shelfField.slice(6),e.target.value);if(e.target.type==="range")e.target.nextElementSibling.textContent=e.target.value;}});
+    dialog?.addEventListener("keydown",e=>{const n=e.target.closest("[data-shelf-decor-id]");if(n&&(e.key==="Enter"||e.key===" ")){e.preventDefault();shelfAction(n.dataset.shelfAction);}});
+    dialog?.addEventListener("pointerdown",e=>{const decor=e.target.closest("[data-shelf-decor-id]");if(decor&&shelfEditor==="decorate"){shelfDecorDrag={id:decor.dataset.shelfDecorId,x:e.clientX,y:e.clientY};decor.setPointerCapture?.(e.pointerId);return;}const element=e.target.closest("[data-spine-layer]");if(element&&shelfEditor==="studio"){const {t}=spineSelection(shelfDraft),l=t?.layers.find(x=>x.id===element.dataset.spineLayer);if(!l)return;e.preventDefault();spineLayerId=l.id;const rect=element.closest(".spine-design-canvas").getBoundingClientRect();spineDrag={l,x:l.x,y:l.y,startX:e.clientX,startY:e.clientY,w:rect.width,h:rect.height};dialog.setPointerCapture?.(e.pointerId);return;}const handle=e.target.closest(".shelf-drag-handle");if(!handle)return;e.preventDefault();shelfDrag=handle.closest("[data-shelf-order-id]").dataset.shelfOrderId;handle.setPointerCapture?.(e.pointerId);});
     dialog?.addEventListener("pointermove",e=>{if(!spineDrag)return;const d=spineDrag;d.l.x=spineNumber(d.x+(e.clientX-d.startX)/d.w,.5,0,1);d.l.y=spineNumber(d.y+(e.clientY-d.startY)/d.h,.5,0,1);spineRefresh();});
-    dialog?.addEventListener("pointerup",e=>{if(spineDrag){spineDrag=null;shelfRenderEditor();return;}if(!shelfDrag)return;const dst=document.elementFromPoint(e.clientX,e.clientY)?.closest("[data-shelf-order-id]")?.dataset.shelfOrderId;const a=shelfArrangement(shelfDraft),items=shelfOrder(model().items,a);if(dst)shelfMove(a,items.findIndex(b=>String(b.id)===shelfDrag),items.findIndex(b=>String(b.id)===dst),!!byId("shelfIndividualMove")?.checked,items);shelfDrag=null;shelfRenderEditor();});
-    dialog?.addEventListener("pointercancel",()=>{shelfDrag=null;spineDrag=null;});
+    dialog?.addEventListener("pointerup",e=>{if(shelfDecorDrag){const drag=shelfDecorDrag;shelfDecorDrag=null;if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<6)return;const target=document.elementFromPoint(e.clientX,e.clientY)?.closest("[data-shelf-decor-anchor],[data-shelf-decor-id]"),a=shelfArrangement(shelfDraft),d=a.decorations.find(x=>x.id===drag.id);if(target&&d){const other=a.decorations.find(x=>x.id===target.dataset.shelfDecorId);d.before=other?.before??target.dataset.shelfDecorAnchor??d.before;shelfDecorId=d.id;if(other&&other!==d){a.decorations.splice(a.decorations.indexOf(d),1);a.decorations.splice(a.decorations.indexOf(other),0,d);}shelfRenderEditor();revealShelfDecor();}return;}if(spineDrag){spineDrag=null;shelfRenderEditor();return;}if(!shelfDrag)return;const dst=document.elementFromPoint(e.clientX,e.clientY)?.closest("[data-shelf-order-id]")?.dataset.shelfOrderId;const a=shelfArrangement(shelfDraft),items=shelfOrder(model().items,a);if(dst)shelfMove(a,items.findIndex(b=>String(b.id)===shelfDrag),items.findIndex(b=>String(b.id)===dst),!!byId("shelfIndividualMove")?.checked,items);shelfDrag=null;shelfRenderEditor();});
+    dialog?.addEventListener("pointercancel",()=>{shelfDrag=null;spineDrag=null;shelfDecorDrag=null;});
     byId("shelfCancel")?.addEventListener("click",()=>dialog.close());
     byId("shelfSave")?.addEventListener("click",()=>{if(!shelfDraft||dialog.querySelector(":invalid")){dialog.querySelector(":invalid")?.reportValidity();return;}const before=model().shelfCustomization,arr=shelfArrangement(shelfDraft);if(shelfEditor==="arrange"&&arr.id!==before?.activeArrangement)shelfApplyFilters(arr.filters);const previous=shelfArrangement(shelfState(before));
       const orderChanged=shelfEditor==="arrange"&&(previous.id!==arr.id||previous.mode!==arr.mode||JSON.stringify(previous.sort)!==JSON.stringify(arr.sort)||JSON.stringify(previous.orderedBookIds||[])!==JSON.stringify(arr.orderedBookIds||[]));
       shelfCommit(shelfDraft,{reapply:orderChanged});dialog.close();});
-    dialog?.addEventListener("close",()=>{shelfDraft=null;shelfEditor=null;shelfTarget=null;spineDrag=null;spineUploadToken++;spinePruneImages();});
+    dialog?.addEventListener("close",()=>{shelfDraft=null;shelfEditor=null;shelfTarget=null;spineDrag=null;shelfDecorDrag=null;spineUploadToken++;spinePruneImages();});
   }
 
   init();
@@ -1154,7 +1208,7 @@
     const markup = viewMode === "shelf" ? (books,key)=>shelfMarkup(books,key,stats,shelf,false,fullShelfOrder) : books => books.map(book => viewMode === "grid" ? galleryMarkup(book,stats.get(String(book.id))) : viewMode === "overview" ? overviewBookMarkup(book, stats.get(String(book.id))) : bookCardMarkup(book,stats.get(String(book.id)))).join("");
     // Do not destroy all of the clickable books on unrelated app renders.
     // Keeping their DOM nodes preserves native dialog return focus and scroll.
-    const html = status === "dnf" && viewMode !== "overview" && (viewMode !== "shelf" || arrangement.legacyLayout) ? groupedDnfMarkup(items, markup) : markup(items, status);
+    const html = status === "dnf" && viewMode !== "overview" && (viewMode !== "shelf" || arrangement.legacyLayout&&!arrangement.decorations?.length) ? groupedDnfMarkup(items, markup) : markup(items, status);
     if (html !== previousBoardMarkup) { els.board.innerHTML = html; previousBoardMarkup = html; }
     const overview = byId("libraryOverviewSummary");
     if (overview) {
@@ -1166,7 +1220,7 @@
     }
     if (detailBookId && byId("libraryBookDetail")?.open) renderBookDetail();
     document.querySelectorAll("[data-library-status]").forEach(button => button.setAttribute("aria-pressed", String(button.dataset.libraryStatus === status)));
-    els.empty.classList.toggle("hidden", items.length > 0);
+    els.empty.classList.toggle("hidden", items.length > 0 || viewMode==="shelf"&&!allBooks.length&&!!arrangement.decorations?.length);
     if (!items.length) {
       const hasAny = model().items.length > 0;
       els.empty.querySelector("h3").textContent = hasAny ? "Nothing matches this shelf." : "Your Library is empty.";
@@ -1349,14 +1403,16 @@
     return {kind,color,cloth,lettering,width,height,number,lines,font,subtitle,subFont,author:author.length<=9?author:""};
   }
 
-  function shelfMarkup(items, status, stats=new Map(), custom=shelfDefault(),preview=false,all=items) {
-    if (!items.length) return "";
+  function shelfMarkup(items, status, stats=new Map(), custom=shelfDefault(),preview=false,all=items,decorate=false) {
+    const decorations=(!preview||decorate)?shelfArrangement(custom).decorations||[]:[];
+    if (!items.length&&(!decorations.length||all.length)) return "";
     const theme=shelfTheme(custom),arrangement=shelfArrangement(custom),context=shelfContext(custom,all);
-    const grouped=arrangement.legacyLayout&&!preview;
+    const grouped=arrangement.legacyLayout&&(!preview||decorate)&&items.length>0;
     const keys=grouped?(status==="all"?["reading","want","owned","paused","finished","dnf"]:[status]):["all"];
-    return keys.map(key=>{
-      const books=grouped?items.filter(book=>book.status===key||status==="want"&&book.status==="owned"):items;
-      if(!books.length)return "";
+    const groups=keys.map(key=>({key,books:grouped?items.filter(book=>book.status===key||status==="want"&&book.status==="owned"):items})).filter(g=>g.books.length||!items.length);
+    const allIds=new Set(all.map(b=>String(b.id))),byBook=new Map(),end=[];
+    for(const d of decorations){if(d.before&&allIds.has(d.before)){if(!byBook.has(d.before))byBook.set(d.before,[]);byBook.get(d.before).push(d);}else end.push(d);}
+    return groups.map(({key,books},groupIndex)=>{
       const spines=books.map(book=>{
         const spec=shelfSpineSpec(book),look=shelfLook(custom,book,spec,context),st=look.style,d=look.display;
         let {color,width,height,number,lines,font,kind,author,subtitle,subFont}=spec;
@@ -1370,11 +1426,11 @@
         const legacy=finish==="legacy"&&!template;
         const css=`--spine-w:${width}px;--spine-h:${height}px;--spine-font:${font}px;--spine-sub-font:${subFont}px;--book-cloth:${look.fill};--book-lettering:${look.lettering}`+
           (legacy?"":`;background:${background};box-shadow:none;border:${finish==="outline"?(st.borderWidth??1):0}px solid ${st.borderColor||look.lettering};border-radius:${st.cornerRadius??4}px;font-family:${st.fontFamily||"inherit"}`);
-        return `<div class="library-shelf-slot ${preview?"shelf-preview-slot":""}"><button class="library-shelf-spine book-color-${color} ${legacy?"":"shelf-custom-spine"}" data-spine-kind="${kind}" type="button" style="${escAttr(css)}" ${preview?'tabindex="-1" disabled':`data-library-detail="${escAttr(book.id)}"`} title="${escAttr(book.title+(book.author?" — "+book.author:"")+" · "+ownershipLabel(book))}" aria-label="Open ${escAttr(book.title)}">${template?spineDesignMarkup(template,book,look):`<span class="shelf-spine-decoration" aria-hidden="true">${kind==="fanfiction"?"✎":kind==="webtoon"?"▣":kind==="manga"||kind==="manhwa"?"◇":["✦","❧","◇","☾","✿","✧","◆","❈"][color]}</span><span class="shelf-spine-body"><span class="shelf-spine-textblock">${st.showTitle!==false?`<span class="shelf-spine-title">${lines.map(line=>"<span>"+esc(line)+"</span>").join(" ")}</span>`:""}${subtitle&&st.showTitle!==false?'<span class="shelf-spine-subtitle">'+esc(subtitle)+'</span>':""}</span></span><span class="shelf-spine-label">${number&&st.showVolume!==false?'<strong class="shelf-spine-number">'+esc(number)+'</strong>':""}${(!number||!legacy||st.showAuthor===true||d.displayAuthor!==undefined)&&st.showAuthor!==false?'<span class="shelf-spine-author">'+esc(author)+'</span>':""}</span>`}<span class="shelf-spine-marks">${bookMarks(book,stats.get(String(book.id)))}</span></button>${preview?"":`<button class="shelf-customize" type="button" data-shelf-customize="${escAttr(book.id)}" aria-label="Customize ${escAttr(book.title)}" title="Customize spine">⋯</button>`}</div>`;
+        return (byBook.get(String(book.id))||[]).map(d=>shelfDecorMarkup(d,decorate)).join("")+`<div class="library-shelf-slot ${preview?"shelf-preview-slot":""}" ${decorate?`data-shelf-decor-anchor="${escAttr(book.id)}"`:""}><button class="library-shelf-spine book-color-${color} ${legacy?"":"shelf-custom-spine"}" data-spine-kind="${kind}" type="button" style="${escAttr(css)}" ${preview?'tabindex="-1" disabled':`data-library-detail="${escAttr(book.id)}"`} title="${escAttr(book.title+(book.author?" — "+book.author:"")+" · "+ownershipLabel(book))}" aria-label="Open ${escAttr(book.title)}">${template?spineDesignMarkup(template,book,look):`<span class="shelf-spine-decoration" aria-hidden="true">${kind==="fanfiction"?"✎":kind==="webtoon"?"▣":kind==="manga"||kind==="manhwa"?"◇":["✦","❧","◇","☾","✿","✧","◆","❈"][color]}</span><span class="shelf-spine-body"><span class="shelf-spine-textblock">${st.showTitle!==false?`<span class="shelf-spine-title">${lines.map(line=>"<span>"+esc(line)+"</span>").join(" ")}</span>`:""}${subtitle&&st.showTitle!==false?'<span class="shelf-spine-subtitle">'+esc(subtitle)+'</span>':""}</span></span><span class="shelf-spine-label">${number&&st.showVolume!==false?'<strong class="shelf-spine-number">'+esc(number)+'</strong>':""}${(!number||!legacy||st.showAuthor===true||d.displayAuthor!==undefined)&&st.showAuthor!==false?'<span class="shelf-spine-author">'+esc(author)+'</span>':""}</span>`}<span class="shelf-spine-marks">${bookMarks(book,stats.get(String(book.id)))}</span></button>${preview?"":`<button class="shelf-customize" type="button" data-shelf-customize="${escAttr(book.id)}" aria-label="Customize ${escAttr(book.title)}" title="Customize spine">⋯</button>`}</div>`;
       }).join("");
       const label=grouped?STATUSES[key]?.label||key:"Bookshelf",color=theme.shelfColor,bg=theme.backgroundColor;
       const sectionStyle=color?`style="--shelf-color:${color};--shelf-bg:${bg||"#F5E8E1"};--shelf-text:${shelfContrast(color)}"`:"";
-      return `<section class="library-shelf-section ${color?"shelf-themed":""}" ${sectionStyle} aria-label="${escAttr(label)}"><header><h3>${grouped?STATUSES[key]?.icon||"":""} ${esc(label)}</h3><span>${books.length} ${books.length===1?"book":"books"}</span></header><div class="library-shelf-wood">${spines}</div></section>`;
+      return `<section class="library-shelf-section ${color?"shelf-themed":""}" ${sectionStyle} aria-label="${escAttr(label)}"><header><h3>${grouped?STATUSES[key]?.icon||"":""} ${esc(label)}</h3><span>${books.length} ${books.length===1?"book":"books"}</span></header><div class="library-shelf-wood">${spines}${groupIndex===groups.length-1?end.map(d=>shelfDecorMarkup(d,decorate)).join("")+(decorate?'<div class="library-shelf-slot shelf-decor-end" data-shelf-decor-anchor="">End</div>':""):""}</div></section>`;
     }).join("");
   }
 

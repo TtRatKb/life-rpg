@@ -148,7 +148,34 @@ creativeRoot.bookJournalV1={moodBoards:[{items:[{assetId:first.assetId}]}]};
 assert.equal(ca.used(creativeRoot,first.assetId),true);
 creativeRoot.bookJournalV1={};creativeRoot.journalAtelierV1={daily:{day:[{assetKey:first.assetId}]}};
 assert.equal(ca.used(creativeRoot,first.assetId),true);
-assert.ok(html.includes("creative-assets.js?v=1")&&worker.includes("creative-assets.js?v=1"));
+assert.ok(html.includes("creative-assets.js?v=2")&&worker.includes("creative-assets.js?v=2"));
+// Decor placements are arrangement-local, normalized and responsive to filtered book identities.
+const decorated=api.shelfDefault();
+decorated.arrangements[0].decorations=[
+  {id:"plant",kind:"plant",before:"a",width:999,scale:9,rotation:-999},
+  {id:"plant",kind:"gap"}, {id:"bad",kind:"script"},
+  {id:"sticker",kind:"shared",assetId:first.assetId,before:"missing"},
+  {id:"gap",kind:"gap",before:"b",width:48}
+];
+const decorState=api.shelfState(decorated);
+assert.deepEqual(plain(decorState),plain(api.shelfState(decorState)));
+assert.equal(decorState.arrangements[0].decorations.length,3);
+assert.equal(decorState.arrangements[0].decorations[0].width,160);
+assert.equal(decorState.arrangements[0].decorations[0].rotation,-180);
+const decorBooks=[{id:"a",title:"A",status:"reading"},{id:"b",title:"B",status:"finished"}];
+const fullDecor=api.shelfMarkup(decorBooks,"all",new Map(),decorState);
+assert.ok(fullDecor.indexOf("shelf-prop-plant")<fullDecor.indexOf('data-library-detail="a"'));
+assert.equal((fullDecor.match(/shelf-decor-gap/g)||[]).length,1);
+assert.equal((fullDecor.match(/shelf-decor-slot/g)||[]).length,3);
+const filteredDecor=api.shelfMarkup([decorBooks[1]],"all",new Map(),decorState,false,decorBooks);
+assert.ok(!filteredDecor.includes("shelf-prop-plant"));
+assert.equal((filteredDecor.match(/shelf-decor-slot/g)||[]).length,2);
+creativeRoot.journalAtelierV1={};
+creativeRoot.bookLibrary.shelfCustomization.arrangements=decorState.arrangements;
+assert.equal(ca.used(creativeRoot,first.assetId),true);
+creativeRoot.bookLibrary.shelfCustomization.arrangements=[];
+assert.equal(ca.used(creativeRoot,first.assetId),false);
+
 const sortingFixture=[
  {title:"Zebra",author:"Adams",series:"Cycle",seriesNumber:"2.5"},
  {title:"Alpha",author:"Adams",series:"Cycle",seriesNumber:"0"},
@@ -193,7 +220,7 @@ assert.equal(members[0].title,"First");
 assert.equal(members[0].totalPages,null,"conflicting metadata stays unknown");
 assert.equal(members[1].seriesNumber,"2");
 assert.match(html,/id="bookCatalogEnrich"/);
-assert.ok(worker.includes("book-catalog.css?v=14"));
+assert.ok(worker.includes("book-catalog.css?v=15"));
 
 assert.ok(api.authorMatches("Kathryn Moon","Catherine Moon"));
 assert.ok(!api.authorMatches("Kathryn Jones","Catherine Moon"));
@@ -389,7 +416,7 @@ for (const id of ["bookKind", "libraryKindFilters", "bookCurrentChapter", "bookT
   assert.match(html, new RegExp(`id="${id}"`));
 }
 for (const name of ["library.js", "daily.js", "shop.js"]) {
-  const version = name === "library.js" ? "0.31.4-bookshelf3" : name === "shop.js" ? "0.31.4-kindle1" : "0.31.4-journalpaper2";
+  const version = name === "library.js" ? "0.31.4-bookshelf5" : name === "shop.js" ? "0.31.4-kindle1" : "0.31.4-journalpaper2";
   assert.ok(html.includes(`${name}?v=${version}`));
   assert.ok(worker.includes(`${name}?v=${version}`));
 }
