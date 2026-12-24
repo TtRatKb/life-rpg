@@ -100,9 +100,10 @@
   function used(root,id){
     const spines=arr(root.bookLibrary?.shelfCustomization?.templates).some(t=>arr(t?.layers).some(l=>l?.assetId===id));
     const journal=root.bookJournalV1||{},daily=root.journalAtelierV1?.daily||{};
-    return spines||arr(journal.entries).some(r=>arr(r?.decorations).some(d=>d?.assetId===id))||arr(journal.moodBoards).some(b=>arr(b?.items).some(d=>d?.assetId===id))||Object.values(daily).some(rows=>Array.isArray(rows)&&rows.some(d=>d?.assetKey===id))||protect.includes(id);
+    const shelfProps=arr(root.bookLibrary?.shelfCustomization?.arrangements).some(a=>arr(a?.decorations).some(d=>d?.assetId===id));
+    return spines||shelfProps||arr(journal.entries).some(r=>arr(r?.decorations).some(d=>d?.assetId===id))||arr(journal.moodBoards).some(b=>arr(b?.items).some(d=>d?.assetId===id))||Object.values(daily).some(rows=>Array.isArray(rows)&&rows.some(d=>d?.assetKey===id))||protect.includes(id);
   }
-  function remove(id){const root=app.getState();if(used(root,id))throw Error("This sticker is used in a design or journal. Remove its placements first.");return save(root,list(root).filter(a=>a.id!==id),"creative-asset-delete");}
+  function remove(id){const root=app.getState();if(used(root,id))throw Error("This sticker is used in a design, shelf or journal. Remove its placements first.");return save(root,list(root).filter(a=>a.id!==id),"creative-asset-delete");}
   function update(id,fields){const root=app.getState();return save(root,list(root).map(a=>a.id===id?metadata(a,fields):a),"creative-asset-metadata");}
   function status(message){const node=dialog?.querySelector("[data-ca-status]");if(node)node.textContent=message;}
   function filtered(){const q=query.trim().toLowerCase();return list(app.getState()).filter(a=>(!collection||a.collection===collection)&&[a.name,a.collection,...(Array.isArray(a.tags)?a.tags:[])].join(" ").toLowerCase().includes(q));}

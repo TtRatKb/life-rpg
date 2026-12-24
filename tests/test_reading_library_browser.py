@@ -219,6 +219,64 @@ class ReadingLibraryBrowserTests(unittest.TestCase):
         self.assertEqual(asset_id,p.evaluate("LifeRPGCreativeAssets.list()[0].id"))
         self.assertEqual(1,p.evaluate("LifeRPGCreativeAssets.list().length"))
 
+    def test_shelf_decorations_roundtrip(self):
+        p = self.page
+        p.add_style_tag(url=f"http://127.0.0.1:{self.server.server_port}/book-catalog.css")
+        p.add_style_tag(url=f"http://127.0.0.1:{self.server.server_port}/creative-assets.css")
+        p.evaluate("""() => {
+          LifeRPGApp.getState().bookLibrary.items.push(
+            {id:'deco-a',title:'Alpha',author:'Example',status:'reading'},
+            {id:'deco-b',title:'Beta',author:'Example',status:'finished'});
+          LifeRPGApp.saveState();LifeRPGApp.renderAll();
+        }""")
+        p.locator('[data-library-view="shelf"]').click()
+        p.locator("#libraryStatusFilter").select_option("all")
+        p.locator('[data-shelf-action="decorate"]').click()
+        p.locator('[data-shelf-action="decor-add:plant"]').click()
+        p.locator('[data-shelf-field="decor.before"]').select_option("deco-a")
+        p.locator('[data-shelf-field="decor.mirror"]').check()
+        p.locator('[data-shelf-action="decor-add:gap"]').click()
+        p.locator('[data-shelf-field="decor.before"]').select_option("deco-b")
+        p.locator("#shelfCancel").click()
+        self.assertEqual(0,p.locator("#libraryBoard .shelf-decor-slot").count())
+        p.locator('[data-shelf-action="decorate"]').click()
+        p.locator('[data-shelf-action="decor-add:plant"]').click()
+        p.locator('[data-shelf-field="decor.before"]').select_option("deco-a")
+        p.locator('[data-shelf-field="decor.mirror"]').check()
+        p.locator('[data-shelf-action="decor-add:gap"]').click()
+        p.locator('[data-shelf-field="decor.before"]').select_option("deco-b")
+        p.locator('[data-shelf-action="decor-shared"]').click()
+        svg = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="8" fill="#9876AB"/></svg>'
+        p.locator("[data-ca-file]").set_input_files({"name":"shelf.svg","mimeType":"image/svg+xml","buffer":svg})
+        p.wait_for_function("LifeRPGCreativeAssets.list().length===1")
+        p.locator("[data-ca-use]").click()
+        p.locator('[data-shelf-field="decor.before"]').select_option("")
+        p.locator("#shelfSave").click()
+        self.assertEqual(3,p.locator("#libraryBoard .shelf-decor-slot").count())
+        self.assertEqual(2,p.locator("#libraryBoard [data-library-detail]").count())
+        self.assertTrue(p.evaluate("LifeRPGCreativeAssets.used(LifeRPGApp.getState(),LifeRPGCreativeAssets.list()[0].id)"))
+        p.locator('[data-shelf-toolbar="theme"]').select_option("pastels")
+        self.assertEqual(3,p.locator("#libraryBoard .shelf-decor-slot").count())
+        p.locator("#librarySearch").fill("Beta")
+        self.assertEqual(2,p.locator("#libraryBoard .shelf-decor-slot").count())
+        p.locator("#librarySearch").fill("")
+        p.set_viewport_size({"width":390,"height":844})
+        self.assertEqual(3,p.locator("#libraryBoard .shelf-decor-slot").count())
+        p.locator('[data-shelf-action="arrange"]').click()
+        p.locator('[data-shelf-action="new-arrangement"]').click()
+        p.locator("#shelfSave").click()
+        self.assertEqual(0,p.locator("#libraryBoard .shelf-decor-slot").count())
+        p.locator('[data-shelf-toolbar="arrangement"]').select_option("default")
+        self.assertEqual(3,p.locator("#libraryBoard .shelf-decor-slot").count())
+        p.reload(wait_until="domcontentloaded")
+        p.wait_for_function("window.LifeRPGLibrary && window.LifeRPGApp")
+        p.evaluate("LifeRPGApp.showView('library')")
+        p.locator('[data-library-view="shelf"]').click()
+        p.locator("#libraryStatusFilter").select_option("all")
+        self.assertEqual(3,p.locator("#libraryBoard .shelf-decor-slot").count())
+        self.assertEqual(1,p.evaluate("LifeRPGCreativeAssets.list().length"))
+        self.assertTrue(p.evaluate("LifeRPGApp.getState().bookLibrary.shelfCustomization.arrangements[0].decorations[0].mirror"))
+
     def test_mixed_media_import_and_quick_classification(self):
         p = self.page
         p.locator("#bulkAddBooksButton").click()

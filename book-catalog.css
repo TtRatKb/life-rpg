@@ -305,3 +305,45 @@
 .spine-number-field output{text-align:right;font-variant-numeric:tabular-nums}
 .spine-layer-properties textarea{width:100%;box-sizing:border-box}
 @media(max-width:550px){.spine-studio-grid{grid-template-columns:minmax(110px, .75fr) minmax(0,1.25fr);gap:6px}.spine-number-field{grid-template-columns:minmax(0,1fr) 32px}.spine-number-field input{grid-column:1;grid-row:2}.spine-number-field output{grid-column:2;grid-row:2}.spine-studio-controls details{padding:5px}.spine-studio-controls .shelf-color-control input:not([type=color]){width:80px}}
+
+/* Shelf props occupy independent flex slots, so the shelves can grow and reflow. */
+.shelf-decor-slot{flex:0 0 var(--decor-w);max-width:100%;width:var(--decor-w);min-width:0;box-sizing:border-box;position:relative;pointer-events:none}
+.shelf-decor-area{position:relative;display:block;width:100%;height:100%;overflow:hidden}
+.shelf-decor-graphic{display:block;position:absolute;left:var(--decor-x);bottom:var(--decor-y);width:min(100%,108px);height:118px;transform:translate(calc(-1 * var(--decor-x)),var(--decor-y)) rotate(var(--decor-rotation)) scale(calc(var(--decor-scale) * var(--decor-mirror)),var(--decor-scale));transform-origin:center;opacity:var(--decor-opacity);pointer-events:none}
+.shelf-decor-graphic>img{width:100%;height:100%;object-fit:contain;object-position:center bottom;display:block}
+.shelf-decor-preview{max-height:42dvh;overflow:auto;overscroll-behavior:contain}
+.shelf-decor-edit{pointer-events:auto;cursor:grab;touch-action:none;outline:1px dashed #ffffff70;outline-offset:-4px}
+.shelf-decor-edit:is(:focus-visible,.shelf-decor-selected){outline:2px solid #a34a74;outline-offset:-4px}
+.shelf-decor-edit.shelf-decor-gap .shelf-decor-area{background:repeating-linear-gradient(45deg,transparent 0 8px,#fff3 8px 10px)}
+.shelf-decor-end{border:1px dashed #ffffffa0;box-sizing:border-box;min-width:44px;justify-content:center;color:var(--shelf-text,#fff3dc);font-size:.75rem}
+.shelf-decor-editor,.shelf-decor-controls{width:100%}
+.shelf-decor-editor h3{margin:0 0 8px}
+.shelf-decor-editor p{font-size:.83rem;margin:8px 0}
+.shelf-prop-picker,.shelf-decor-list,.shelf-decor-controls{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.shelf-decor-list{max-height:110px;overflow:auto;margin:8px 0}
+.shelf-decor-list button[aria-pressed=true]{outline:2px solid #a34a74}
+.shelf-decor-controls .spine-number-field{width:min(100%,230px)}
+/* Flat, transparent illustrated props. All parts stay inside their own art tile. */
+.shelf-prop-art{position:absolute;inset:0;display:block}
+.shelf-prop-art i{display:block;position:absolute}
+.shelf-prop-plant i:nth-child(1){width:54%;height:32%;bottom:1%;left:23%;background:#c99082;clip-path:polygon(0 0,100% 0,82% 100%,18% 100%);border-top:5px solid #a16f66}
+.shelf-prop-plant i:nth-child(2){height:63%;width:3%;bottom:29%;left:49%;background:#667e62}
+.shelf-prop-plant i:nth-child(3),.shelf-prop-plant i:nth-child(4),.shelf-prop-plant i:nth-child(5){background:#8da685;width:39%;height:25%;border-radius:95% 5% 90% 10%;bottom:53%;left:48%;transform:rotate(-25deg)}
+.shelf-prop-plant i:nth-child(4){left:14%;bottom:45%;background:#b4c29c;transform:scaleX(-1) rotate(-23deg)}
+.shelf-prop-plant i:nth-child(5){left:29%;bottom:71%;background:#6f927d;transform:rotate(-55deg)}
+.shelf-prop-candle i:nth-child(1){left:27%;bottom:1%;width:46%;height:49%;border-radius:7px 7px 3px 3px;background:linear-gradient(90deg,#e1b5b4,#f6e2d3 65%,#d1a19d)}
+.shelf-prop-candle i:nth-child(2){left:48%;bottom:48%;width:4%;height:9%;background:#735850}
+.shelf-prop-candle i:nth-child(3){left:38%;bottom:56%;width:25%;height:25%;border-radius:65% 35% 65% 35%;background:#eeb76b;transform:rotate(45deg);box-shadow:0 0 15px #f4d28d}
+.shelf-prop-candle i:nth-child(4){left:46%;bottom:57%;width:10%;height:14%;border-radius:70%;background:#fff0c1}
+.shelf-prop-mushroom i:nth-child(1),.shelf-prop-mushroom i:nth-child(3){background:#e7d0ae;border-radius:35%;width:17%;height:32%;bottom:1%;left:29%}
+.shelf-prop-mushroom i:nth-child(2),.shelf-prop-mushroom i:nth-child(4){background:radial-gradient(circle at 30% 50%,#f8e6d3 0 8%,transparent 9%),radial-gradient(circle at 67% 31%,#f8e6d3 0 7%,transparent 8%),#b97d80;width:62%;height:30%;bottom:25%;left:7%;border-radius:70% 70% 18% 18%}
+.shelf-prop-mushroom i:nth-child(3){left:74%;height:19%;width:11%}
+.shelf-prop-mushroom i:nth-child(4){left:62%;width:35%;height:20%;bottom:15%;background-color:#c49c71}
+.shelf-prop-crystal i:nth-child(-n+3){bottom:1%;width:31%;height:62%;left:34%;clip-path:polygon(50% 0,100% 30%,82% 100%,17% 100%,0 30%);background:linear-gradient(110deg,#b7a0ce 0 48%,#e1cce8 49% 70%,#9679b4 71%)}
+.shelf-prop-crystal i:nth-child(2){left:12%;height:41%;transform:rotate(-14deg);background:linear-gradient(110deg,#90b8ba 0 48%,#d2e8da 49% 70%,#729a9e 71%)}
+.shelf-prop-crystal i:nth-child(3){left:64%;height:46%;transform:rotate(12deg);background:linear-gradient(110deg,#c989a6 0 48%,#f1c5d5 49% 70%,#ad7791 71%)}
+.shelf-prop-ladder i:nth-child(1){inset:1% 26% 1%;transform:rotate(8deg);border-inline:5px solid #a47d61;background:repeating-linear-gradient(to bottom,transparent 0 20px,#ae896b 20px 24px)}
+.shelf-prop-frame i:nth-child(1){left:15%;width:70%;height:61%;bottom:1%;border:5px double #b58b70;border-radius:4px;background:radial-gradient(circle at 70% 24%,#f8ddb1 0 11%,transparent 12%),linear-gradient(150deg,transparent 50%,#a7bba3 51% 75%,transparent 76%),linear-gradient(28deg,#829f91 0 37%,#d5e0dc 38% 100%);box-shadow:2px 2px 2px #6b4d3830}
+.shelf-prop-lights i:nth-child(1){width:96%;height:50%;left:2%;bottom:43%;border:2px solid #8a795b;border-top:0;border-left:0;border-right:0;border-radius:0 0 60% 60%}
+.shelf-prop-lights i:nth-child(n+2){border-radius:60%;width:12%;height:13%;background:#ffe5a0;box-shadow:0 0 8px #f9d487;bottom:48%;left:10%}
+.shelf-prop-lights i:nth-child(3){left:32%;bottom:38%}.shelf-prop-lights i:nth-child(4){left:58%;bottom:38%}.shelf-prop-lights i:nth-child(5){left:79%;bottom:48%}
