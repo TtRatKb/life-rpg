@@ -104,6 +104,50 @@ class ReadingLibraryBrowserTests(unittest.TestCase):
         p.evaluate("LifeRPGApp.showView('library')")
         self.assertEqual(order, p.locator("#libraryBoard [data-library-detail]").evaluate_all("(nodes)=>nodes.map(n=>n.dataset.libraryDetail)"))
 
+    def test_spine_design_studio_roundtrip(self):
+        p = self.page
+        p.add_style_tag(url=f"http://127.0.0.1:{self.server.server_port}/book-catalog.css")
+        p.evaluate("""() => {
+          LifeRPGApp.getState().bookLibrary.items.push({id:'studio-b',title:'Real title',author:'Real author',series:'Example',seriesNumber:'2',status:'reading'});
+          LifeRPGApp.saveState();LifeRPGApp.renderAll();
+        }""")
+        p.locator('[data-library-view="shelf"]').click()
+        p.locator('[data-shelf-toolbar="theme"]').select_option("pastels")
+        p.locator('[data-shelf-action="studio"]').click()
+        p.locator('[data-shelf-action="spine-new"]').click()
+        p.locator('[data-shelf-field="spine.name"]').fill("Botanical")
+        p.locator('[data-shelf-field="spine.bgMode"]').select_option("pattern")
+        p.locator('[data-shelf-field="spine.pattern"]').select_option("stripes")
+        p.locator('[data-shelf-action="spine-add:text"]').click()
+        p.locator('[data-shelf-field="spine.text"]').fill("{{title}} — {{volume}}")
+        p.locator('[data-shelf-field="spine.rotation"]').fill("90")
+        p.locator('[data-shelf-action="spine-add:image"]').click()
+        # A tiny transparent PNG, used only inside this synthetic browser fixture.
+        import struct, zlib
+        def chunk(name, data):
+            return struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
+        png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(b"\x00\xff\x00\x00\x80")) + chunk(b"IEND", b"")
+        p.locator("#spineImageInput").set_input_files({"name":"ornament.png","mimeType":"image/png","buffer":png})
+        p.wait_for_function("document.querySelector('#spineUploadStatus')?.textContent==='Graphic loaded'")
+        p.locator('[data-shelf-action="spine-apply-theme"]').click()
+        self.assertIn("Real title",p.locator("#spineDesignCanvas").inner_text())
+        p.locator("#shelfSave").click()
+        p.wait_for_selector("#libraryBoard .spine-design")
+        self.assertIn("Real title",p.locator("#libraryBoard .spine-design").inner_text())
+        self.assertEqual(1,p.locator("#libraryBoard .spine-design img").count())
+        before=p.evaluate("LifeRPGApp.getState().bookLibrary.shelfCustomization")
+        p.locator('[data-shelf-action="studio"]').click()
+        p.locator('[data-shelf-action="spine-duplicate"]').click()
+        p.locator("#shelfCancel").click()
+        self.assertEqual(before,p.evaluate("LifeRPGApp.getState().bookLibrary.shelfCustomization"))
+        p.set_viewport_size({"width":390,"height":844})
+        p.reload(wait_until="domcontentloaded")
+        p.wait_for_function("window.LifeRPGLibrary")
+        p.evaluate("LifeRPGApp.showView('library')")
+        p.wait_for_selector("#libraryBoard .spine-design")
+        self.assertEqual("Real title",p.evaluate("LifeRPGLibrary.getItems()[0].title"))
+        self.assertIn("Real title",p.locator("#libraryBoard .spine-design").inner_text())
+
     def test_mixed_media_import_and_quick_classification(self):
         p = self.page
         p.locator("#bulkAddBooksButton").click()

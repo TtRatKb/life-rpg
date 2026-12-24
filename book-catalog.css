@@ -270,3 +270,38 @@
 
 :is(#libraryBoard,#shelfPreview) .shelf-custom-spine .shelf-spine-title{font-family:inherit;overflow:hidden;text-overflow:ellipsis}
 :is(#libraryBoard,#shelfPreview) .shelf-custom-spine .shelf-spine-label{gap:2px;overflow:hidden;background:transparent;color:inherit}
+
+/* Spine Design Studio — template layers scale with each spine's own dimensions. */
+.spine-design{position:absolute;inset:0;display:block;overflow:hidden;border-radius:inherit;pointer-events:none}
+.spine-design-border{position:absolute;inset:4%;display:flex;flex-direction:column;justify-content:space-between;align-items:center;border-radius:inherit;pointer-events:none;color:inherit}
+.spine-design-border>span{font-size:calc(var(--spine-w) * .22);line-height:1}
+.spine-design-layer{position:absolute;display:flex;align-items:center;justify-content:center;overflow:hidden;transform-origin:center}
+.spine-design-layer>span:not(.spine-shape){display:block;width:100%;max-height:100%;line-height:1.04;overflow:hidden;overflow-wrap:anywhere;white-space:pre-wrap}
+.spine-design-layer>img{display:block;width:100%;height:100%;object-fit:contain;pointer-events:none}
+.spine-ornament{text-align:center}
+.spine-shape{display:block;width:100%;height:100%;background:currentColor}
+.spine-shape-line{height:2px}
+.spine-shape-oval{border-radius:50%}
+.spine-shape-outline{background:transparent;border:1px solid currentColor}
+.spine-studio-heading,.spine-add-layer{width:100%;display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.spine-studio-grid{display:grid;grid-template-columns: minmax(132px, 1fr) minmax(0,2fr);gap:12px;width:100%;align-items:start}
+.spine-studio-preview{display:grid;justify-items:center;gap:8px;min-width:0;position:sticky;top:8px}
+.spine-studio-preview label{width:100%;display:grid}
+.spine-studio-preview select{width:100%}
+.spine-design-canvas{position:relative;width:var(--spine-w);height:var(--spine-h);border-radius:4px;box-shadow:0 2px 6px #49363844;overflow:hidden}
+.spine-design-canvas .spine-design{pointer-events:auto}
+.spine-design-canvas .spine-design-layer{touch-action:none;cursor:grab;outline:1px dashed transparent}
+.spine-design-canvas .spine-design-layer:hover,.spine-design-canvas .spine-layer-selected{outline:2px dashed #7b384c;outline-offset:-2px}
+.spine-studio-controls{min-width:0}
+.spine-studio-controls details{border:1px solid #d5bcb4;border-radius:8px;padding:8px;margin-bottom:8px}
+.spine-studio-controls summary{cursor:pointer;font-weight:600;margin-bottom:6px}
+.spine-layer-list{display:grid;gap:4px;max-height:180px;overflow:auto;margin:8px 0}
+.spine-layer-row{display:flex;align-items:center;gap:4px}
+.spine-layer-row>button:first-child{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
+.spine-layer-row>button[aria-pressed=true]{border:2px solid #986477;background:#f3dfe4}
+.spine-layer-properties{display:grid;gap:4px}
+.spine-number-field{display:grid!important;grid-template-columns:minmax(0,1fr) minmax(60px,1fr) 42px;gap:4px}
+.spine-number-field input{width:100%;min-width:0}
+.spine-number-field output{text-align:right;font-variant-numeric:tabular-nums}
+.spine-layer-properties textarea{width:100%;box-sizing:border-box}
+@media(max-width:550px){.spine-studio-grid{grid-template-columns:minmax(110px, .75fr) minmax(0,1.25fr);gap:6px}.spine-number-field{grid-template-columns:minmax(0,1fr) 32px}.spine-number-field input{grid-column:1;grid-row:2}.spine-number-field output{grid-column:2;grid-row:2}.spine-studio-controls details{padding:5px}.spine-studio-controls .shelf-color-control input:not([type=color]){width:80px}}

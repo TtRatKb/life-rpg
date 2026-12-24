@@ -34,7 +34,7 @@ const window = {
 const document = { getElementById() { return null; }, addEventListener() {} };
 const storage = { getItem: () => null, setItem() {}, removeItem() {} };
 const injected = librarySource.replace(/\n\}\)\(\);\s*$/, `
-  window.__readingTest = { shelfState,shelfDefault,shelfOrder,shelfAllocate,shelfLook,shelfContext,shelfMove,shelfColors,shelfReadColor,shelfSeriesId,shelfContrast, beginReread, archiveReread, logBook, validReadingLogDate, bookProgress, progressUnitFor, safeExternalUrl, bookCardMarkup, epubMetadata,
+  window.__readingTest = { spineTemplate,spineLayer,spineTemplateRef,spineDesignMarkup,spineResolvedText,spineImage,spineBackground,shelfState,shelfDefault,shelfOrder,shelfAllocate,shelfLook,shelfContext,shelfMove,shelfColors,shelfReadColor,shelfSeriesId,shelfContrast, beginReread, archiveReread, logBook, validReadingLogDate, bookProgress, progressUnitFor, safeExternalUrl, bookCardMarkup, epubMetadata,
     captureAo3Bookmarklet, makeAo3BookmarkletUrl, parseAo3ImportHash, ao3WorkId, mapMangaResult, mapGoogleBook, mapLookupDoc, mergeCatalogResults, mapSeriesMembers, exactPageMatch, normalizeIsbn, safeCoverUrl, exactCoverMatch, coverReviewMatch, coverCounts, coverKey, sameCatalogWork, authorMatches, relevance:relevantMatch, extractBookSeries, parseBulkText, applyClassification, classificationGroups, fillMissingBookDetails, shelfMarkup, galleryMarkup, duplicateCandidates, importOwnership, dnfSeries, groupedDnfMarkup, compareBooks, overviewBookMarkup, overviewSummaryMarkup, bookSpreadMarkup, shelfSpineSpec, editionCoverCandidate, applyReadingDates };
 })();`);
 assert.notEqual(injected, librarySource, "test-only exports inserted");
@@ -108,6 +108,28 @@ assert.equal(config.activeArrangement,"default");
 const many=Array.from({length:930},(_,i)=>({id:"large-"+i,title:"Title "+i,kind:"book",totalPages:i}));
 assert.equal(api.shelfOrder(many,automatic).length,930);
 assert.equal(new Set(api.shelfOrder(many,automatic).map(b=>b.id)).size,930);
+// Spine Design Studio: template inheritance, data roundtrip, placeholder escaping and graphic sanitation.
+const design=api.spineTemplate({id:"template-1",name:"Botanical",background:{mode:"pattern",color:"#AABBCC",color2:"#C0FFEE",pattern:"dots"},border:{kind:"ornament",color:"#FFFFFF"},layers:[
+ {id:"text",type:"text",text:"{{title}} / {{author}} / {{series}} / {{volume}}",x:2,y:-1,rotation:90,fontSize:.2},
+ {id:"sticker",type:"sticker",ornament:"moon"},{id:"graphic",type:"image",image:"data:image/svg+xml;base64,AAAA"}]});
+assert.equal(design.layers[0].x,1);assert.equal(design.layers[0].y,0);assert.equal(design.layers[2].image,null);
+assert.equal(api.spineImage("javascript:alert(1)"),null);
+assert.equal(api.spineImage("data:image/png;base64,AAAA"),"data:image/png;base64,AAAA");
+const styled=api.shelfDefault();styled.templates=[design];styled.activeTheme="pastels";styled.themes[1].templateId=design.id;
+const book=fixture[0], context=api.shelfContext(styled,fixture);
+assert.equal(api.spineTemplateRef(styled,book,context).id,design.id);
+styled.seriesOverrides.push({id:api.shelfSeriesId(book),style:{},templateId:""});
+assert.equal(api.spineTemplateRef(styled,book,api.shelfContext(styled,fixture)),null);
+styled.bookOverrides.push({id:book.id,style:{},templateId:design.id,displayTitle:"<Short>"});
+const roundtrip=api.shelfState(JSON.parse(JSON.stringify(styled)));
+assert.equal(roundtrip.templates[0].name,"Botanical");
+assert.equal(roundtrip.bookOverrides[0].templateId,design.id);
+assert.equal(roundtrip.seriesOverrides[0].templateId,"");
+const rendered=api.spineDesignMarkup(design,book,{display:{displayTitle:"<Short>"},style:{showAuthor:false},lettering:"#FFFFFF"});
+assert.match(rendered,/&lt;Short&gt;/);assert.match(rendered,/Cycle/);assert.doesNotMatch(rendered,/Writer/);assert.match(rendered,/radial-gradient/);assert.match(rendered,/rotate\(90deg\)/);
+assert.equal(api.spineResolvedText("{{title}} {{author}}",book,{displayTitle:"Abbrev"},{showAuthor:false}),"Abbrev ");
+assert.equal(api.shelfState({}).templates.length,0);
+assert.deepEqual(plain(api.shelfState(roundtrip)),plain(roundtrip));
 const sortingFixture=[
  {title:"Zebra",author:"Adams",series:"Cycle",seriesNumber:"2.5"},
  {title:"Alpha",author:"Adams",series:"Cycle",seriesNumber:"0"},
@@ -152,7 +174,7 @@ assert.equal(members[0].title,"First");
 assert.equal(members[0].totalPages,null,"conflicting metadata stays unknown");
 assert.equal(members[1].seriesNumber,"2");
 assert.match(html,/id="bookCatalogEnrich"/);
-assert.ok(worker.includes("book-catalog.css?v=12"));
+assert.ok(worker.includes("book-catalog.css?v=13"));
 
 assert.ok(api.authorMatches("Kathryn Moon","Catherine Moon"));
 assert.ok(!api.authorMatches("Kathryn Jones","Catherine Moon"));
@@ -348,7 +370,7 @@ for (const id of ["bookKind", "libraryKindFilters", "bookCurrentChapter", "bookT
   assert.match(html, new RegExp(`id="${id}"`));
 }
 for (const name of ["library.js", "daily.js", "shop.js"]) {
-  const version = name === "library.js" ? "0.31.4-bookshelf1" : name === "shop.js" ? "0.31.4-kindle1" : "0.31.4-journalpaper2";
+  const version = name === "library.js" ? "0.31.4-bookshelf2" : name === "shop.js" ? "0.31.4-kindle1" : "0.31.4-journalpaper2";
   assert.ok(html.includes(`${name}?v=${version}`));
   assert.ok(worker.includes(`${name}?v=${version}`));
 }
