@@ -230,6 +230,7 @@ class ReadingLibraryBrowserTests(unittest.TestCase):
           LifeRPGApp.saveState();LifeRPGApp.renderAll();
         }""")
         p.locator('[data-library-view="shelf"]').click()
+        p.locator("#libraryStatusFilter").select_option("all")
         p.locator('[data-shelf-action="decorate"]').click()
         p.locator('[data-shelf-action="decor-add:plant"]').click()
         p.locator('[data-shelf-field="decor.before"]').select_option("deco-a")
@@ -271,6 +272,7 @@ class ReadingLibraryBrowserTests(unittest.TestCase):
         p.wait_for_function("window.LifeRPGLibrary && window.LifeRPGApp")
         p.evaluate("LifeRPGApp.showView('library')")
         p.locator('[data-library-view="shelf"]').click()
+        p.locator("#libraryStatusFilter").select_option("all")
         self.assertEqual(3,p.locator("#libraryBoard .shelf-decor-slot").count())
         self.assertEqual(1,p.evaluate("LifeRPGCreativeAssets.list().length"))
         self.assertTrue(p.evaluate("LifeRPGApp.getState().bookLibrary.shelfCustomization.arrangements[0].decorations[0].mirror"))
