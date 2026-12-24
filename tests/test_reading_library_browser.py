@@ -67,6 +67,7 @@ class ReadingLibraryBrowserTests(unittest.TestCase):
 
     def test_bookshelf_theme_and_arrangement_roundtrip(self):
         p = self.page
+        p.add_style_tag(url=f"http://127.0.0.1:{self.server.server_port}/book-catalog.css")
         p.evaluate("""() => {
           LifeRPGApp.getState().bookLibrary.items.push(
             {id:'phase-b', title:'Beta', author:'Example', status:'reading', series:'Cycle', seriesNumber:'2'},
@@ -93,6 +94,8 @@ class ReadingLibraryBrowserTests(unittest.TestCase):
         p.locator("#librarySearch").fill("Gamma")
         self.assertEqual(1, p.locator("#libraryBoard [data-library-detail]").count())
         p.locator("#librarySearch").fill("")
+        self.assertEqual(order, p.locator("#libraryBoard [data-library-detail]").evaluate_all("(nodes)=>nodes.map(n=>n.dataset.libraryDetail)"))
+        p.set_viewport_size({"width": 390, "height": 844})
         self.assertEqual(order, p.locator("#libraryBoard [data-library-detail]").evaluate_all("(nodes)=>nodes.map(n=>n.dataset.libraryDetail)"))
         p.locator('[data-shelf-toolbar="theme"]').select_option("legacy")
         self.assertEqual(order, p.locator("#libraryBoard [data-library-detail]").evaluate_all("(nodes)=>nodes.map(n=>n.dataset.libraryDetail)"))
