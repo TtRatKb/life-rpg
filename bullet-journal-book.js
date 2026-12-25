@@ -4,7 +4,7 @@
   const app = window.LifeRPGApp;
   const journal = window.LifeRPGJournal;
   if (!app?.getState || !app?.saveState || !journal?.getEntry || window.LifeRPGBulletJournalBook) return;
-  const VERSION = "0.31.4-journalbook5";
+  const VERSION = "0.31.4-journalbook6";
   const htmlEscape = value => String(value ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
   const get = id => document.getElementById(id);
   const dateKey = d => [d.getFullYear(), String(d.getMonth()+1).padStart(2,"0"), String(d.getDate()).padStart(2,"0")].join("-");
@@ -36,7 +36,7 @@
   const weekTitle=key=>{
     const start=dayDate(monday(key)),end=dayDate(weekDate(key,6));
     const opts={day:"numeric",month:"short"};
-    return start.toLocaleDateString(undefined,opts)+" – "+end.toLocaleDateString(undefined,{...opts,year:"numeric"});
+    return start.toLocaleDateString(undefined,start.getFullYear()===end.getFullYear()?opts:{...opts,year:"numeric"})+" – "+end.toLocaleDateString(undefined,{...opts,year:"numeric"});
   };
   function noteStatus(value) { const el=get("bjBookStatus");if(el)el.textContent=value;const status=get("bjPersonalStatus");if(status)status.textContent=value; }
   // Project dated source records only. Preferences are the only journal writes.
@@ -118,6 +118,119 @@
       if(link?.taskId)add("task",(link.status==="done"?"✓ ":"↳ ")+(link.title||link.taskId)+" · linked time log");
     }
     return Object.keys(MODULES).filter(id=>groups.has(id)).map(id=>({id,label:MODULES[id],items:groups.get(id)}));
+  }
+  // Weekly/monthly recaps use exactly the same dated, filtered projections as daily pages.
+  function projectPeriod(kind,key,asOf=today()){
+    const start=kind==="weekly"?monday(key):kind==="monthly"?monthStart(key):null;
+    if(!start||!dayDate(asOf))return null;
+    const end=kind==="weekly"?weekDate(start,6):shifted(shiftMonth(start,1),-1);
+    const groups=new Map(),days=[];
+    for(let date=start;date<=end;date=shifted(date,1)){
+      if(date>asOf)continue;
+      const data=projectDay(date);
+      if(!data.length)continue;
+      days.push(date);
+      for(const group of data){
+        if(!groups.has(group.id))groups.set(group.id,{id:group.id,label:group.label,days:[],records:0});
+        const item=groups.get(group.id);
+        item.days.push({date,items:group.items});
+        item.records+=group.items.length;
+      }
+    }
+    return {start,end,days,groups:Object.keys(MODULES).filter(id=>groups.has(id)).map(id=>groups.get(id))};
+  }
+  function isoWeekKey(key){
+    const local=dayDate(key);if(!local)return "";
+    const d=new Date(Date.UTC(local.getFullYear(),local.getMonth(),local.getDate()));
+    d.setUTCDate(d.getUTCDate()+4-(d.getUTCDay()||7));
+    const week=Math.ceil(((d-new Date(Date.UTC(d.getUTCFullYear(),0,1)))/86400000+1)/7);
+    return d.getUTCFullYear()+"-W"+String(week).padStart(2,"0");
+  }
+  const periodKey=kind=>kind==="weekly"?activeWeek:activeMonth;
+  const periodPrefix=kind=>kind==="weekly"?"Week":"Month";
+  const periodRecord=(root,kind,key)=>root.journal?.periodReflectionsV1?.[kind]?.[key];
+  const periodText=(root,kind,key)=>typeof periodRecord(root,kind,key)?.text==="string"?periodRecord(root,kind,key).text:"";
+  const periodCache=new WeakMap();
+  function setPeriodMarkup(target,html,key){
+    if(!target)return;
+    const previous=periodCache.get(target);
+    if(previous?.key===key&&previous.html===html)return;
+    const expanded=previous?.key===key?new Set([...target.querySelectorAll("details[open]")].map(x=>x.dataset.periodGroup)):new Set();
+    target.innerHTML=html;
+    for(const detail of target.querySelectorAll("details"))if(expanded.has(detail.dataset.periodGroup))detail.open=true;
+    periodCache.set(target,{key,html});
+  }
+  function renderPeriod(kind){
+    const key=periodKey(kind);if(!key)return;
+    const data=projectPeriod(kind,key),prefix=periodPrefix(kind);
+    if(!data)return;
+    const markup=data.groups.length?
+      '<p class="bj-period-caption">'+data.days.length+' '+(data.days.length===1?'day':'days')+' with recorded data in your selected daily modules.</p>'+
+      data.groups.map(group=>'<details class="bj-period-group" data-period-group="'+htmlEscape(group.id)+'"><summary><strong>'+htmlEscape(group.label)+'</strong><span>'+group.days.length+' '+(group.days.length===1?'day':'days')+' · '+group.records+' recorded '+(group.records===1?'item':'items')+'</span></summary>'+
+        group.days.map(day=>'<div class="bj-period-day"><button type="button" data-bj-period-day="'+day.date+'">'+htmlEscape(dayDate(day.date).toLocaleDateString(undefined,{weekday:"short",day:"numeric",month:"short"}))+' ↗</button><ul>'+day.items.map(item=>'<li>'+htmlEscape(item)+'</li>').join("")+'</ul></div>').join("")+'</details>').join("")
+      :'<p class="bj-period-caption">No recorded data in the selected modules for this period. Missing days are not missed goals.</p>';
+    setPeriodMarkup(get("bjBook"+prefix+"Recap"),markup,key);
+    const note=periodText(app.getState(),kind,key),area=get("bjBook"+prefix+"ReflectionText");
+    if(area)area.textContent=note||"Space for your own reflection, whenever you want.";
+    if(kind==="weekly"){
+      const existing=app.getState().journal?.weeklyReviews?.[isoWeekKey(key)];
+      const labels={good:"What felt good or helped",hard:"What was hard or draining",credit:"What I give myself credit for",more:"More of next week",lighter:"What could be easier"};
+      const answers=Object.entries(labels).filter(([id])=>present(existing?.answers?.[id])).map(([id,label])=>'<p><strong>'+htmlEscape(label)+'</strong><br>'+htmlEscape(existing.answers[id])+'</p>').join("");
+      setPeriodMarkup(get("bjBookClassicReview"),answers?'<details data-period-group="classic"><summary>Saved Weekly Review</summary>'+answers+'</details>':"",key);
+    }
+  }
+  let periodFrame=0;
+  function refreshPeriod(){
+    if(!bookView?.classList.contains("active")||!["weekly","monthly"].includes(chapter))return;
+    cancelAnimationFrame(periodFrame);periodFrame=requestAnimationFrame(()=>{
+      if(bookView?.classList.contains("active")&&["weekly","monthly"].includes(chapter))renderPeriod(chapter);
+    });
+  }
+  function openClassicReview(){
+    // The existing rewarded review remains its own free feature. Do not create a
+    // new review for an unfinished week; its normal target logic is authoritative.
+    const review=window.LifeRPGWeeklyReview;
+    if(!review?.open){app.showView?.("journal");return;}
+    if(weekDate(activeWeek,6)<=today())review.open(isoWeekKey(activeWeek));
+    else review.open();
+  }
+  function editPeriodReflection(kind){
+    const key=periodKey(kind),root=app.getState(),uid=window.LifeRPGCloudStatus?.snapshot()?.uid||null;
+    if(!key||!root.journal)return;
+    const previous=get("bjPeriodReflectionDialog");if(previous?.open)return;previous?.remove();
+    const before=JSON.stringify(periodRecord(root,kind,key)),original=periodText(root,kind,key);
+    const d=document.createElement("dialog");d.id="bjPeriodReflectionDialog";d.className="bj-writing-dialog";
+    d.setAttribute("aria-label",kind==="weekly"?"Weekly reflection":"Monthly reflection");
+    const title=kind==="weekly"?weekTitle(key):dayDate(key).toLocaleDateString(undefined,{month:"long",year:"numeric"});
+    d.innerHTML='<div class="bj-writing-header"><h2>My '+(kind==="weekly"?"weekly":"monthly")+' reflection</h2><span>'+htmlEscape(title)+'</span></div>'+
+      '<div class="bj-writing-body"><label class="bj-writing-field">My reflection<textarea rows="9" maxlength="60000" placeholder="What would I like to remember?"></textarea></label>'+
+      '<small>Optional writing. No rewards or extra obligations.</small>'+
+      '<button type="button" data-period-save>Save reflection</button><button type="button" data-period-cancel>Cancel</button><p role="status" class="bj-writing-status"></p></div>';
+    const area=d.querySelector("textarea"),status=d.querySelector("[role=status]");area.value=original;
+    d.querySelector("[data-period-cancel]").addEventListener("click",()=>d.close());
+    d.querySelector("[data-period-save]").addEventListener("click",()=>{
+      if(app.getState()!==root||(window.LifeRPGCloudStatus?.snapshot()?.uid||null)!==uid){
+        status.textContent="Account changed. Copy your text before closing.";return;
+      }
+      if(JSON.stringify(periodRecord(root,kind,key))!==before){
+        status.textContent="This reflection changed elsewhere. Copy your text and reopen the period.";return;
+      }
+      const text=area.value;
+      if(text===original||(!text.trim()&&!original)){d.close();return;}
+      if(text.length>60000){status.textContent="Reflection is too long.";return;}
+      const old=root.journal.periodReflectionsV1;
+      const record={...periodRecord(root,kind,key),text,updatedAt:Date.now()};
+      root.journal.periodReflectionsV1={...old,[kind]:{...old?.[kind],[key]:record}};
+      try{
+        if(app.saveState({source:"journal-period-reflection",recoverOnFailure:false,suppressUiRefresh:true})===false)throw Error("Could not save your reflection.");
+      }catch(error){
+        if(old===undefined)delete root.journal.periodReflectionsV1;else root.journal.periodReflectionsV1=old;
+        status.textContent=error.message+" Your draft is still here.";return;
+      }
+      d.close();renderPeriod(kind);
+    });
+    d.addEventListener("close",()=>d.remove(),{once:true});
+    document.body.append(d);d.showModal();
   }
   function dayContents(key){
     const groups=projectDay(key);
@@ -225,13 +338,15 @@
                   '<button type="button" data-bj-action="week-prev" aria-label="Previous week">‹</button>'+
                   '<button type="button" data-bj-action="week-next" aria-label="Next week">›</button>'+
                   '<button type="button" data-bj-action="week-today">This week</button>'+
-                '</nav></div>'+
+                '</nav><label class="bj-period-archive">Week archive <input type="date" id="bjBookWeekArchive"></label></div>'+
               '<div class="bj-book-week-intro"><span aria-hidden="true">✧</span>'+
                 '<h2>Seven little chapters</h2>'+
                 '<p>Every day has its own story. Pick a date to read or write on its page.</p>'+
               '</div>'+
               '<div class="bj-book-week-days" id="bjBookWeekDays" aria-label="Daily pages in this week"></div>'+
-              '<p class="bj-book-week-note">Your original Weekly Review stays available from the Journal overview. Nothing here asks you to fill an extra checklist.</p>'+
+              '<section class="bj-period-section"><h2>Weekly recap</h2><div id="bjBookWeekRecap"></div></section>'+
+              '<section class="bj-period-section"><h2>My reflection</h2><p id="bjBookWeekReflectionText" class="bj-period-writing"></p><button type="button" data-bj-action="week-reflection">Edit weekly reflection</button></section>'+
+              '<section class="bj-period-section"><div id="bjBookClassicReview"></div><button type="button" data-bj-action="classic-review">Open classic Weekly Review ↗</button></section>'+
             '</div></section>'+
           '<section class="bj-book-page bj-book-recorded">'+
             '<div class="bj-book-page-inner"><small>YOUR WEEKLY COLLECTION</small>'+
@@ -251,10 +366,12 @@
               '<nav class="bj-book-nav" aria-label="Turn monthly pages">'+
                 '<button type="button" data-bj-action="month-prev" aria-label="Previous month">‹</button>'+
                 '<button type="button" data-bj-action="month-next" aria-label="Next month">›</button>'+
-                '<button type="button" data-bj-action="month-today">This month</button></nav>'+
+                '<button type="button" data-bj-action="month-today">This month</button></nav><label class="bj-period-archive">Month archive <input type="month" id="bjBookMonthArchive"></label>'+
               '</div>'+
               '<p class="bj-month-intro">Every day belongs in the story. Tap any date to open its page.</p>'+
               '<div id="bjBookMonthCalendar" class="bj-month-calendar" aria-label="Monthly calendar of existing Habit check-ins"></div>'+
+              '<section class="bj-period-section"><h2>Monthly recap</h2><div id="bjBookMonthRecap"></div></section>'+
+              '<section class="bj-period-section"><h2>My reflection</h2><p id="bjBookMonthReflectionText" class="bj-period-writing"></p><button type="button" data-bj-action="month-reflection">Edit monthly reflection</button></section>'+
             '</div></section>'+
           '<section class="bj-book-page bj-book-recorded"><div class="bj-book-page-inner">'+
             '<small>THE LITTLE RITUALS OF THIS MONTH</small>'+
@@ -310,6 +427,8 @@
     bookView.addEventListener("click",e=>{
       const chapterButton=e.target.closest?.("[data-bj-chapter]");
       if(chapterButton){showChapter(chapterButton.dataset.bjChapter);return;}
+      const periodDay=e.target.closest?.("[data-bj-period-day]");
+      if(periodDay){open(periodDay.dataset.bjPeriodDay);return;}
       const monthDay=e.target.closest?.("[data-bj-month-day]");
       if(monthDay){open(monthDay.dataset.bjMonthDay);return;}
       const dayButton=e.target.closest?.("[data-bj-week-day]");
@@ -338,6 +457,9 @@
         else if(window.LifeRPGJournalArtSpread?.init){illustrated=true;window.LifeRPGJournalArtSpread.init(bookView);renderDay();}
         button.textContent=illustrated?"Paper notebook":"Illustrated layout";
       }
+      else if(action==="week-reflection")editPeriodReflection("weekly");
+      else if(action==="month-reflection")editPeriodReflection("monthly");
+      else if(action==="classic-review")openClassicReview();
       else if(action==="week-prev")changeWeek(weekDate(activeWeek,-7));
       else if(action==="week-next")changeWeek(weekDate(activeWeek,7));
       else if(action==="week-today")changeWeek(monday(today()));
@@ -357,6 +479,8 @@
         if(save()){journal.openDayEditor?.(selected);document.querySelector("#journalDayDialog")?.addEventListener("close",()=>renderDay(),{once:true});}
       }
     });
+    bookView.querySelector("#bjBookWeekArchive").addEventListener("change",e=>{if(!changeWeek(e.target.value))e.target.value=activeWeek;});
+    bookView.querySelector("#bjBookMonthArchive").addEventListener("change",e=>{if(!changeMonth(e.target.value+"-01"))e.target.value=activeMonth.slice(0,7);});
     bookView.querySelector("#bjBookDate").addEventListener("change",e=>changeDate(e.target.value));
     bookView.addEventListener("input",event=>{
       const extraArea=event.target.closest?.("[data-bj-extra]");
@@ -646,6 +770,8 @@
         ' aria-label="Open '+pretty+'" class="bj-book-week-day'+(day===activeDay?' is-selected':'')+'">'+
         '<span>'+String(index+1).padStart(2,"0")+'</span><strong>'+htmlEscape(pretty)+'</strong><small>'+ (future?'Upcoming':day===today()?'Today':'Open page ↗') +'</small></button>';
     }).join("");
+    const archive=get("bjBookWeekArchive");archive.max=today();archive.value=activeWeek;
+    renderPeriod("weekly");
     window.LifeRPGBulletJournalHabitTracker?.render?.(activeWeek);
   }
   function renderMonth(){
@@ -654,6 +780,8 @@
     const first=dayDate(activeMonth);
     view.querySelector("#bjBookMonthTitle").textContent=first.toLocaleDateString(undefined,{month:"long",year:"numeric"});
     view.querySelector('[data-bj-action="month-next"]').disabled=activeMonth>=monthStart(today());
+    const archive=get("bjBookMonthArchive");archive.max=today().slice(0,7);archive.value=activeMonth.slice(0,7);
+    renderPeriod("monthly");
     window.LifeRPGBulletJournalMonthly?.render?.(activeMonth);
   }
   function renderCollections(){
@@ -763,18 +891,20 @@
     if(e?.detail?.view!=="bullet-journal"&&(dirty||pendingPrompts.size||pendingExtras.size)){
       if(!save()){app.showView?.("bullet-journal");return;}
     }
-    if(e?.detail?.view==="bullet-journal"&&activeDay&&!editing)renderDay();
+    if(e?.detail?.view==="bullet-journal"&&activeDay&&!editing){
+      if(chapter==="weekly")renderWeek();else if(chapter==="monthly")renderMonth();else if(chapter==="daily")renderDay();
+    }
     if(e?.detail?.view==="bullet-journal")scheduleReadLayout();
     if(e?.detail?.view==="bullet-journal"&&!activeDay){
       activeDay=today();activeWeek=monday(activeDay);activeMonth=monthStart(activeDay);renderDay();showChapter("daily");
     }
   });
-  for(const event of ["life-rpg:state-persisted","life-rpg:render","life-rpg:health-journal-changed"])window.addEventListener(event,updateOverview);
-  document.addEventListener("life-rpg:cloud-status",updateOverview);
+  for(const event of ["life-rpg:state-persisted","life-rpg:render","life-rpg:health-journal-changed"])window.addEventListener(event,()=>{updateOverview();refreshPeriod();});
+  document.addEventListener("life-rpg:cloud-status",()=>{updateOverview();refreshPeriod();});
   window.addEventListener("resize",scheduleReadLayout);
   document.fonts?.ready.then(scheduleReadLayout);
   window.addEventListener("beforeunload",e=>{if(dirty||pendingPrompts.size||pendingExtras.size){e.preventDefault();e.returnValue="";}});
   if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",initialize,{once:true});
   else initialize();
-  window.LifeRPGBulletJournalBook={version:VERSION,projectDay,open,openReflection,openWeekly,openMonth,openCollections,close,save,changeDate,changeWeek,changeMonth,showChapter,getDate:()=>activeDay,getWeek:()=>activeWeek,getMonth:()=>activeMonth,getChapter:()=>chapter};
+  window.LifeRPGBulletJournalBook={version:VERSION,projectDay,projectPeriod,isoWeekKey,open,openReflection,openWeekly,openMonth,openCollections,close,save,changeDate,changeWeek,changeMonth,showChapter,getDate:()=>activeDay,getWeek:()=>activeWeek,getMonth:()=>activeMonth,getChapter:()=>chapter};
 })();

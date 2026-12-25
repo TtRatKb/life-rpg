@@ -117,3 +117,38 @@ console.log('Art journal: image-backed genuine editors, canonical saved fields, 
  assert.ok(api.readingRows(entry).some(x=>x.text.includes('Old answer')));
  console.log('Personal Journal: strict import, merge modes, immutable source, stable fingerprints and prompt IDs verified.');
 })().catch(error=>{console.error(error);process.exitCode=1;});
+
+// Phase 5: calendar periods reuse the same filtered daily source data, without writes.
+{
+ const vm=require('node:vm');
+ const event=(id,date)=>({id,source:'game',label:id,at:date+'T12:00:00'});
+ const state={journal:{entries:{'2020-12-31':{mood:'Cozy'},'2021-01-01':{energy:'Low'},'2021-01-04':{mood:'Other week'},'2020-02-29':{mood:'Leap day'}}},
+   rewardLedger:{events:[event('Old month','2020-12-27'),event('Week start','2020-12-28'),event('New year','2021-01-01'),event('Week end','2021-01-03'),event('Other week','2021-01-04'),event('Leap month','2020-02-29'),event('Not leap month','2020-03-01'),event('DST start','2024-03-31'),event('Next month','2024-04-01')]},
+   dailyPlanner:{days:{}},habits:{items:[],completions:[]}};
+ const window={LifeRPGApp:{getState:()=>state,saveState:()=>{throw Error('Period projection must not write');}},LifeRPGJournal:{getEntry:()=>({})},addEventListener(){}};
+ const document={readyState:'loading',getElementById:()=>null,addEventListener(){}};
+ const ctx=vm.createContext({window,document,console,Date});
+ vm.runInContext(read('activity-log.js'),ctx);vm.runInContext(book,ctx);
+ const api=window.LifeRPGBulletJournalBook,plain=x=>JSON.parse(JSON.stringify(x));
+ const before=JSON.stringify(state);
+ let week=plain(api.projectPeriod('weekly','2021-01-01','2021-01-03'));
+ assert.equal(week.start,'2020-12-28');assert.equal(week.end,'2021-01-03');
+ assert.equal(api.isoWeekKey('2020-12-28'),'2020-W53');assert.equal(api.isoWeekKey('2021-01-04'),'2021-W01');
+ assert.deepEqual(week.days,['2020-12-28','2020-12-31','2021-01-01','2021-01-03']);
+ assert.equal(week.groups.find(g=>g.id==='game').records,3);
+ assert.ok(!JSON.stringify(week).includes('Other week'));
+ const partial=plain(api.projectPeriod('weekly','2021-01-01','2021-01-01'));
+ assert.ok(!JSON.stringify(partial).includes('Week end'));
+ const leap=plain(api.projectPeriod('monthly','2020-02-12','2020-03-31'));
+ assert.equal(leap.end,'2020-02-29');assert.ok(JSON.stringify(leap).includes('Leap month'));assert.ok(!JSON.stringify(leap).includes('Not leap month'));
+ const dst=plain(api.projectPeriod('weekly','2024-03-31','2024-04-02'));
+ assert.equal(dst.end,'2024-03-31');assert.ok(JSON.stringify(dst).includes('DST start'));assert.ok(!JSON.stringify(dst).includes('Next month'));
+ assert.equal(JSON.stringify(state),before);
+ state.journal.dailyOverviewModulesV1={game:false};
+ week=plain(api.projectPeriod('weekly','2021-01-01','2021-01-03'));
+ assert.deepEqual(week.days,['2020-12-31','2021-01-01']);
+ assert.ok(!week.groups.some(g=>g.id==='game'));
+ assert.deepEqual(plain(api.projectPeriod('monthly','2020-04-01','2021-01-01')).groups,[]);
+ assert.equal(api.projectPeriod('weekly','invalid'),null);
+ console.log('Journal period projections: ISO weeks, year rollover, leap day, DST, incomplete periods and module filters verified.');
+}
