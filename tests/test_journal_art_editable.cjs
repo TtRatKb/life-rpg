@@ -48,7 +48,7 @@ console.log('Art journal: image-backed genuine editors, canonical saved fields, 
    bookLibrary:{items:[{id:'b',title:'My book'}],logs:[{id:'b1',bookId:'b',date:day,pages:12,rewardEventId:'r'}]},
    gameLibrary:{items:[{id:'g',title:'My game'}],logs:[{id:'g1',gameId:'g',date:day,amount:2,unitLabel:'levels'}]},
    completionLog:[{id:'q',questId:'q',questName:'Read quest',at,rewardEventId:'dupe'}],
-   rewardLedger:{events:[{id:'r',source:'library',sourceId:'b',label:'Book reward',at},{id:'dupe',source:'quest',label:'Quest reward',at,duplicate:true,duplicateOf:'r'},{id:'finish',source:'book-finish',label:'Finish bonus',at},{id:'s',source:'sound-garden-reflection',label:'Sound reward',at}]},
+   rewardLedger:{events:[{id:'r',source:'library',sourceId:'b',label:'Book reward',at},{id:'dupe',source:'quest',label:'Quest reward',at,duplicate:true,duplicateOf:'r'},{id:'finish',source:'book-finish',label:'Finish bonus',at},{id:'journal-overview-game',source:'game',label:'Synthetic game session',at},{id:'s',source:'sound-garden-reflection',label:'Sound reward',at}]},
    soundGarden:{history:[{key:'s',title:'Song title',artist:'Artist',status:'liked',at,rewardEventId:'s'}]},
    taskProjectsV1:{taskActivityV1:[{id:'x',at,status:'done',title:'Other task'}]}
  };
@@ -58,7 +58,7 @@ console.log('Art journal: image-backed genuine editors, canonical saved fields, 
  vm.runInContext(read('activity-log.js'),ctx);vm.runInContext(book,ctx);
  const project=key=>JSON.parse(JSON.stringify(window.LifeRPGBulletJournalBook.projectDay(key)));
  const before=JSON.stringify(state),groups=project(day),flat=JSON.stringify(groups);
- for(const value of ['Cozy','Low','Tea','coloring','My book','My game','Song title','Other task','Paint'])assert.ok(flat.includes(value),value);
+ for(const value of ['Cozy','Low','Tea','coloring','My book','My game','Synthetic game session','Song title','Other task','Paint'])assert.ok(flat.includes(value),value);
  for(const value of ['High','Headache','Read quest','Finish bonus','Book reward','Sound reward'])assert.ok(!flat.includes(value),value);
  assert.equal(groups.filter(g=>g.id==='creative').length,1);assert.equal(groups.filter(g=>g.id==='time').length,0);
  assert.equal(groups.find(g=>g.id==='book').items.length,1);

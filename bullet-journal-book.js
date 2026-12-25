@@ -98,7 +98,7 @@
       if(linkedHome.get(id)&&eventById.has(linkedHome.get(id)))continue;
       if(event?.duplicateOf&&eventById.has(event.duplicateOf)&&!eventById.get(event.duplicateOf).duplicate)continue;
       if(row.duplicate&&row.source&&id===row.rewardEventId)continue;
-      if(/^(journal|stewardship|talent|achievement|daily-checkin|daily-batch|habit-daypart|habit-coin|gift-find|sound-garden-artist|knowledge-workshop-time)/.test(source)||/^(journal-|stewardship-)/.test(id)||/^(book|game|adventure)-finish$/.test(source))continue;
+      if(/^(journal|stewardship|talent|achievement|daily-checkin|daily-batch|habit-daypart|habit-coin|gift-find|sound-garden-artist|knowledge-workshop-time)/.test(source)||row.category==="journal"||id.startsWith("stewardship-zero-")||/^(book|game|adventure)-finish$/.test(source))continue;
       let group="other";
       if(/^task-progress-|^legacy-task-/.test(id)||source==="schulcockpit-completion")group="task";
       else if(row.category==="time"||source==="time")group=/coloring|creative studio/i.test(row.title)?"creative":/music listening|sound garden/i.test(row.title)?"sound":"time";
