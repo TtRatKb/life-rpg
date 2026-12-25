@@ -53,3 +53,18 @@
 #view-bullet-journal .bj-responsive-notebook.bj-personal-editing:not(.bj-art-enabled) .bj-book-page{background:#f8f5f2;color:#393334;box-shadow:inset 0 -4px #e8dcda}
 #view-bullet-journal .bj-responsive-notebook.bj-personal-editing:not(.bj-art-enabled) :is(.bj-daily-note h2,.bj-book-date-heading h1){font-family:"DM Serif Display",Georgia,serif;color:#79575d}
 #view-bullet-journal .bj-responsive-notebook.bj-personal-editing:not(.bj-art-enabled) textarea{font-family:Quicksand,system-ui,sans-serif;color:#393334}
+/* The illustrated editor has its own date bar and horizontal canvas scroller.
+   Keep the shared mode controls inside the viewport, without shrinking the art. */
+#bjBookDailySpread .bj-personal-toolbar{box-sizing:border-box;width:100%;max-width:100%;min-width:0}
+#bjBookDailySpread .bj-personal-toolbar .bj-book-date-heading,
+#bjBookDailySpread .bj-personal-controls{min-width:0;max-width:100%}
+#bjBookDailySpread .bj-personal-controls label,
+#bjBookDailySpread .bj-personal-controls select{min-width:0;max-width:100%}
+#bjBookDailySpread.bj-art-enabled .bj-personal-toolbar .bj-book-date-heading{display:none}
+@media(max-width:800px){
+ #view-bullet-journal:has(#bjBookDailySpread.bj-art-enabled:not([hidden])){min-width:0;max-width:100%;overflow-x:clip}
+ #view-bullet-journal #bjBookDailySpread.bj-art-enabled{box-sizing:border-box;max-width:100%;min-width:0;overflow:hidden}
+ #bjBookDailySpread.bj-art-enabled .bj-personal-toolbar{padding:8px;display:block}
+ #bjBookDailySpread .bj-personal-controls{width:100%;gap:6px;overflow-wrap:anywhere}
+}
+@media(max-width:800px){#view-bullet-journal #bjBookDailySpread.bj-art-enabled .bj-art-scroller{width:100%!important;max-width:100%!important;overflow-x:auto!important}}
