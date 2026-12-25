@@ -4,7 +4,7 @@
   const app = window.LifeRPGApp;
   const journal = window.LifeRPGJournal;
   if (!app?.getState || !app?.saveState || !journal?.getEntry || window.LifeRPGBulletJournalBook) return;
-  const VERSION = "0.31.4-journalbook3";
+  const VERSION = "0.31.4-journalbook4";
   const htmlEscape = value => String(value ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
   const get = id => document.getElementById(id);
   const dateKey = d => [d.getFullYear(), String(d.getMonth()+1).padStart(2,"0"), String(d.getDate()).padStart(2,"0")].join("-");
@@ -39,33 +39,111 @@
     return start.toLocaleDateString(undefined,opts)+" – "+end.toLocaleDateString(undefined,{...opts,year:"numeric"});
   };
   function noteStatus(value) { const el=get("bjBookStatus");if(el)el.textContent=value;const status=get("bjPersonalStatus");if(status)status.textContent=value; }
-  function getActivities(key) {
-    const events=app.getState().rewardLedger?.events || [];
-    return events.filter(e => {
-      if(!e||e.duplicate||!e.at||!e.label||String(e.source||"").startsWith("journal")||e.source==="daily-checkin")return false;
-      const d=new Date(e.at);
-      return Number.isFinite(d.getTime())&&dateKey(d)===key;
-    }).slice().sort((a,b)=>new Date(a.at)-new Date(b.at));
+  // Project dated source records only. Preferences are the only journal writes.
+  const MODULES={checkin:"Daily check-in",symptoms:"Symptoms",health:"Health · sleep & movement",habit:"Habits",time:"Focus & Time",book:"Reading",game:"Games",creative:"Creative Studio",sound:"Sound Garden",quest:"Quests & adventures",task:"Tasks",other:"Other recorded moments"};
+  const present=v=>v!==undefined&&v!==null&&String(v).trim()!=="";
+  const onDay=(at,key)=>present(at)&&dateKey(new Date(at))===key;
+  function moduleEnabled(id){
+    if(id==="health"||id==="symptoms")return window.LifeRPGHealthJournalDays?.isEnabled(id)===true ||
+      (id==="symptoms"&&(!window.LifeRPGCloudStatus||window.LifeRPGCloudLocalOnly===true)&&app.getState().journal?.dailyOverviewModulesV1?.symptoms===true);
+    return app.getState().journal?.dailyOverviewModulesV1?.[id]!==false;
   }
-  function dayContents(key, all=false) {
-    const entry=entryFor(key);
-    const metricLabels={mood:"Mood",energy:"Energy",sleep:"Sleep",stress:"Stress"};
-    const metrics=Object.entries(metricLabels).filter(([field])=>entry[field]);
-    const events=getActivities(key);
-    let blocks="";
-    if(metrics.length)blocks+='<div class="bj-book-metrics">'+metrics.map(([id,label])=>'<span><strong>'+label+'</strong> '+htmlEscape(entry[id])+'</span>').join("")+'</div>';
-    // Reflections render as editable fields above; don't display them twice.
-    const mins=(app.getState().timeTracking?.entries||[]).reduce((total,item)=>{
-      const start=new Date(item?.startAt||0);
-      return Number.isFinite(start.getTime())&&dateKey(start)===key?total+Math.max(0,Math.min(1440,Number(item.minutes)||0)):total;
-    },0);
-    if(mins>0)blocks+='<p class="bj-book-time">◷ '+Math.round(mins)+' minutes recorded in Focus & Time</p>';
-    if(events.length){
-      blocks+='<section class="bj-book-events"><h4>✦ Recorded moments</h4><ul>'+(all?events:events.slice(0,8)).map(e=>'<li>'+htmlEscape(all?String(e.label):String(e.label).slice(0,140))+'</li>').join("")+'</ul>';
-      if(!all&&events.length>8)blocks+='<small>+'+(events.length-8)+' more in Activity & Rewards</small>';
-      blocks+='</section>';
+  function projectDay(key){
+    const root=app.getState(),entry=entryFor(key),check=root.dailyPlanner?.days?.[key]?.checkIn||{};
+    const groups=new Map();
+    const add=(id,text)=>{if(!present(text)||!moduleEnabled(id))return;if(!groups.has(id))groups.set(id,[]);groups.get(id).push(String(text));};
+    for(const [field,label] of Object.entries({mood:"Mood",energy:"Energy",stress:"Stress",sleep:"Sleep",sleepHours:"Sleep hours"})){
+      const value=present(entry[field])?entry[field]:check[field];
+      if(present(value))add("checkin",label+": "+value+" · "+(present(entry[field])?"Journal / check-in":"Daily Check-in"));
     }
-    return blocks || '<p class="bj-book-quiet">Space for a day that belongs to you.</p>';
+    const body=entry.health||check.health;
+    if(moduleEnabled("symptoms")&&body){
+      const labels={headache:"Headache / migraine",backPain:"Back pain",stomachPain:"Stomach / abdominal pain",periodCramps:"Period cramps",muscleSoreness:"Muscle soreness",exhaustion:"Exhaustion",fatigue:"Fatigue",coldFlu:"Cold / flu symptoms",nausea:"Nausea",other:"Other"};
+      const bits=[...(Array.isArray(body.symptoms)?body.symptoms.map(s=>labels[s]).filter(Boolean):[]),body.other,["mild","moderate","strong"].includes(body.impact)?body.impact+" physical impact":null,body.illness==="yes"?"Felt ill":null,body.sickLeave==="yes"?"Called in sick":null].filter(present);
+      if(bits.length)add("symptoms",bits.join(" · ")+" · Daily Check-in");
+    }
+    const health=window.LifeRPGHealthJournalDays?.get(key)||{};
+    for(const [field,label,unit] of [["sleepMinutes","Sleep","min"],["steps","Steps",""],["exerciseMin","Exercise","min"],["standHours","Standing","h"],["workoutMin","Workout","min"]]){
+      if(Number.isFinite(health[field]))add("health",label+": "+health[field]+(unit?" "+unit:"")+" · Health Journal");
+    }
+    if(present(health.periodCramps))add("symptoms","Period cramps: "+health.periodCramps+" · Health Journal");
+    if(typeof health.periodActive==="boolean")add("symptoms","Menstruation: "+(health.periodActive?"logged":"not active")+" · Health Journal");
+    if(present(health.mood)&&!present(entry.mood)&&!present(check.mood))add("symptoms","Mood: "+health.mood+" · Health Journal");
+    const events=(root.rewardLedger?.events||[]).filter(e=>e&&onDay(e.at,key));
+    const eventById=new Map(events.map(e=>[e.id,e]));
+    const fallback=events.map(e=>({id:e.id,rewardEventId:e.id,source:e.source,title:e.label,duplicate:e.duplicate}));
+    const rows=(window.LifeRPGActivityLog?.collectRows?.(key)||fallback).slice().sort((a,b)=>Number(a.id===a.rewardEventId)-Number(b.id===b.rewardEventId));
+    const nativeIds=new Set(rows.filter(r=>!r.source||r.id!==r.rewardEventId).map(r=>r.rewardEventId).filter(Boolean));
+    const seen=new Set(),soundIds=new Set();
+    for(const item of root.soundGarden?.history||[]){
+      if(!onDay(item.at,key)||!["liked","maybe","disliked"].includes(item.status))continue;
+      if(item.rewardEventId)soundIds.add(item.rewardEventId);
+      add("sound",[item.title,item.artist,item.status].filter(present).join(" · ")+" · Sound Garden");
+    }
+    const times=(root.timeTracking?.entries||[]).filter(t=>onDay(t.endAt||t.startAt,key));
+    const linkedHome=new Map((root.homeQuickActionsV1?.entries||[]).map(x=>["home-quick-"+x.id,x.linkedRewardEventId]));
+    const linkedCompletion=new Set();
+    for(const log of root.completionLog||[]){
+      if(!onDay(log.at,key))continue;
+      if(times.some(t=>t.linkedQuestId===log.questId&&Math.abs(new Date(t.endAt||t.startAt)-new Date(log.at))<=5000))linkedCompletion.add("quest-"+(log.id||log.rewardEventId));
+      if(log.nativeActionKey&&log.rewardEventId&&nativeIds.has(log.rewardEventId)&&rows.some(r=>r.rewardEventId===log.rewardEventId&&!String(r.id).startsWith("quest-")))linkedCompletion.add("quest-"+(log.id||log.rewardEventId));
+    }
+    for(const log of root.sideAdventures?.logs||[]){
+      if(times.some(t=>t.linkedAdventureId===log.adventureId&&Math.abs(new Date(t.endAt||t.startAt)-new Date(log.at))<=5000))linkedCompletion.add("adventure-"+log.id);
+    }
+    for(const row of rows){
+      const id=String(row.id||""),source=String(row.source||eventById.get(row.rewardEventId)?.source||""),event=eventById.get(row.rewardEventId);
+      if(!present(row.title)||linkedCompletion.has(id)||soundIds.has(row.rewardEventId)||seen.has(id))continue;
+      if(row.rewardEventId&&seen.has("reward:"+row.rewardEventId))continue;
+      if(linkedHome.get(id)&&eventById.has(linkedHome.get(id)))continue;
+      if(event?.duplicateOf&&eventById.has(event.duplicateOf)&&!eventById.get(event.duplicateOf).duplicate)continue;
+      if(row.duplicate&&row.source&&id===row.rewardEventId)continue;
+      if(/^(journal|stewardship|talent|achievement|daily-checkin|daily-batch|habit-daypart|habit-coin|gift-find|sound-garden-artist|knowledge-workshop-time)/.test(source)||row.category==="journal"||id.startsWith("stewardship-zero-")||/^(book|game|adventure)-finish$/.test(source))continue;
+      let group="other";
+      if(/^task-progress-|^legacy-task-/.test(id)||source==="schulcockpit-completion")group="task";
+      else if(row.category==="time"||source==="time")group=/coloring|creative studio/i.test(row.title)?"creative":/music listening|sound garden/i.test(row.title)?"sound":"time";
+      else if(row.category==="habit"||source==="habit")group="habit";
+      else if(/^book-/.test(id)||["library","book","book-journal"].includes(source))group="book";
+      else if(/^game-/.test(id)||/^(game|steam)/.test(source))group="game";
+      else if(/coloring|creative|drawing|fanfiction/.test(source))group="creative";
+      else if(source.startsWith("sound-garden"))group="sound";
+      else if(row.category==="quest"||row.category==="adventure"||["quest","external","adventure"].includes(source))group="quest";
+      if(row.source&&id===row.rewardEventId&&nativeIds.has(row.rewardEventId))continue;
+      seen.add(id);if(row.rewardEventId)seen.add("reward:"+row.rewardEventId);
+      // Do not surface reward accounting details or repeat task names inside time.
+      const nativeDetail=(!row.source||id!==row.rewardEventId)?String(row.detail||"").split(" · Aufgaben:")[0].replace(/ · \+[^·]*Skill XP/g,"").replace(/ · \d+ day reward streak/g,""):"";
+      add(group,[row.title,nativeDetail,row.sourceLabel||source].filter(present).join(" · "));
+    }
+    for(const time of times)for(const link of time.taskLinks||[]){
+      if(link?.taskId)add("task",(link.status==="done"?"✓ ":"↳ ")+(link.title||link.taskId)+" · linked time log");
+    }
+    return Object.keys(MODULES).filter(id=>groups.has(id)).map(id=>({id,label:MODULES[id],items:groups.get(id)}));
+  }
+  function dayContents(key){
+    const groups=projectDay(key);
+    return groups.map(g=>'<section class="bj-book-events"><h4>'+htmlEscape(g.label)+'</h4><ul>'+g.items.map(text=>'<li>'+htmlEscape(text)+'</li>').join("")+'</ul></section>').join("")||'<p class="bj-book-quiet">No recorded data for the selected modules.</p>';
+  }
+  function updateOverview(){
+    if(!bookView?.classList.contains("active")||chapter!=="daily"||!activeDay)return;
+    get("bjBookRecorded").innerHTML=dayContents(activeDay);
+    const mood=get("bjBookMoodText");if(mood)mood.hidden=!moduleEnabled("checkin");
+    for(const box of bookView.querySelectorAll("[data-bj-overview-module]"))box.checked=moduleEnabled(box.dataset.bjOverviewModule);
+    if(!editing)scheduleReadLayout();
+  }
+  function setModule(id,enabled){
+    if(!Object.hasOwn(MODULES,id))return;
+    if(id==="health"||id==="symptoms"){
+      const bridge=window.LifeRPGHealthJournalDays;
+      if(bridge?.canConfigure()){bridge.setEnabled(id,enabled);updateOverview();return;}
+      if(id==="health"||(window.LifeRPGCloudStatus&&window.LifeRPGCloudLocalOnly!==true))throw Error("Sign in and wait for Health to load.");
+    }
+    const root=app.getState(),old=root.journal.dailyOverviewModulesV1;
+    root.journal.dailyOverviewModulesV1={...old,[id]:enabled};
+    if(app.saveState({source:"journal-overview-settings",recoverOnFailure:false,suppressUiRefresh:true})===false){
+      if(old===undefined)delete root.journal.dailyOverviewModulesV1;else root.journal.dailyOverviewModulesV1=old;
+      throw Error("Could not save overview settings.");
+    }
+    updateOverview();
   }
   function ensureButton() {
     const parent=document.querySelector("#view-journal .journal-hero-actions-v302");
@@ -216,6 +294,8 @@
     toolbar.className="bj-personal-toolbar";
     toolbar.append(left.querySelector(".bj-book-date-heading"));
     toolbar.insertAdjacentHTML("beforeend",'<div class="bj-personal-controls"><label>Archive <select id="bjPersonalArchive"><option value="">Choose a day</option></select></label><button data-bj-action="edit" type="button">Edit page</button><button data-bj-action="finish-edit" type="button">Save &amp; read</button><button data-bj-action="cancel-edit" type="button">Cancel</button><span id="bjPersonalStatus" role="status"></span></div>');
+    toolbar.insertAdjacentHTML("beforeend",'<details class="bj-overview-options"><summary>Day overview modules</summary><div>'+Object.entries(MODULES).map(([id,label])=>'<label><input type="checkbox" data-bj-overview-module="'+id+'"> '+htmlEscape(label)+'</label>').join(" ")+'</div><small>Health and symptoms are optional; imported Health requires a signed-in account.</small><span id="bjOverviewStatus" role="status"></span></details>');
+    toolbar.addEventListener("change",e=>{const box=e.target.closest?.("[data-bj-overview-module]");if(!box)return;try{setModule(box.dataset.bjOverviewModule,box.checked);get("bjOverviewStatus").textContent="Saved";}catch(error){box.checked=moduleEnabled(box.dataset.bjOverviewModule);get("bjOverviewStatus").textContent=error.message;}});
     daily.prepend(toolbar);
     // Daily summary left, personal writing right in the original editor too.
     left.append(daily.querySelector(".bj-daily-topline"),daily.querySelector(".bj-book-recorded-details"),daily.querySelector("#bjBookDailyMini"));
@@ -511,14 +591,9 @@
       return pages;
     };
     const entry=entryFor(activeDay), extras=extraValues(activeDay);
-    // Reuse the existing recorded-moments projection; no new tracking or health adapter.
-    const summary=document.createElement("div");summary.innerHTML=dayContents(activeDay,true);
-    const overview=paginate("My day",Array.from(summary.children).flatMap(node=>{
-      if(node.classList.contains("bj-book-metrics"))return [...node.querySelectorAll("span")].map(span=>({text:span.textContent}));
-      if(node.classList.contains("bj-book-events"))return [...node.querySelectorAll("li")].map((li,i)=>({label:i===0?"Recorded moments":"",text:li.textContent}));
-      return [{text:node.textContent}];
-    }));
-    const rows=[{label:"Notes & thoughts",text:noteFor(activeDay)},...PROMPTS.map(([field,,label])=>({label:field==="yearQuestion"?(entry.yearQuestionPrompt||label):label,text:entry[field]})),...EXTRA_FIELDS.map((field,i)=>({label:["Focus for today","Today I will…","Little moments that made me happy"][i],text:extras[field]}))].filter(row=>String(row.text||"").trim());
+    const groups=projectDay(activeDay);
+    const overview=paginate("My day",groups.length?groups.flatMap(g=>g.items.map((text,i)=>({label:i===0?g.label:"",text}))):[{text:"No recorded data for the selected modules."}]);
+    const rows=[{label:"Notes & thoughts",text:noteFor(activeDay)},...PROMPTS.map(([field,,label])=>({label:field==="yearQuestion"?(entry.yearQuestionPrompt||label):label,text:entry[field]})),{label:"Thought Untangler",text:entry.thoughtUntangler},...EXTRA_FIELDS.map((field,i)=>({label:["Focus for today","Today I will…","Little moments that made me happy"][i],text:extras[field]}))].filter(row=>String(row.text||"").trim());
     const reflection=paginate("My reflection",rows);
     readPages=[overview[0],reflection[0],...overview.slice(1),...reflection.slice(1)];
     drawPersonalSpread();
@@ -545,7 +620,7 @@
     renderPrompts(activeDay);
     renderExtras(activeDay);
     if(illustrated)window.LifeRPGJournalArtSpread?.render?.(activeDay,view);
-    view.querySelector("#bjBookRecorded").innerHTML=dayContents(activeDay);
+    updateOverview();
     window.LifeRPGBulletJournalDailyTracker?.render?.(activeDay);
     window.LifeRPGJournalAtelier?.render?.(activeDay);
     // Weekly collection renders only on its own spread, never inside a daily page.
@@ -686,10 +761,12 @@
       activeDay=today();activeWeek=monday(activeDay);activeMonth=monthStart(activeDay);renderDay();showChapter("daily");
     }
   });
+  for(const event of ["life-rpg:state-persisted","life-rpg:render","life-rpg:health-journal-changed"])window.addEventListener(event,updateOverview);
+  document.addEventListener("life-rpg:cloud-status",updateOverview);
   window.addEventListener("resize",scheduleReadLayout);
   document.fonts?.ready.then(scheduleReadLayout);
   window.addEventListener("beforeunload",e=>{if(dirty||pendingPrompts.size||pendingExtras.size){e.preventDefault();e.returnValue="";}});
   if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",initialize,{once:true});
   else initialize();
-  window.LifeRPGBulletJournalBook={version:VERSION,open,openReflection,openWeekly,openMonth,openCollections,close,save,changeDate,changeWeek,changeMonth,showChapter,getDate:()=>activeDay,getWeek:()=>activeWeek,getMonth:()=>activeMonth,getChapter:()=>chapter};
+  window.LifeRPGBulletJournalBook={version:VERSION,projectDay,open,openReflection,openWeekly,openMonth,openCollections,close,save,changeDate,changeWeek,changeMonth,showChapter,getDate:()=>activeDay,getWeek:()=>activeWeek,getMonth:()=>activeMonth,getChapter:()=>chapter};
 })();

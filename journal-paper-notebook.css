@@ -68,3 +68,8 @@
  #bjBookDailySpread .bj-personal-controls{width:100%;gap:6px;overflow-wrap:anywhere}
 }
 @media(max-width:800px){#view-bullet-journal #bjBookDailySpread.bj-art-enabled .bj-art-scroller{width:100%!important;max-width:100%!important;overflow-x:auto!important}}
+.bj-overview-options{flex-basis:100%;font-size:.85rem;color:#493b3e}
+.bj-overview-options summary{cursor:pointer;font-weight:500}
+.bj-overview-options>div{display:flex;flex-wrap:wrap;gap:6px 16px;padding:8px 0}
+.bj-overview-options label{display:inline-flex;align-items:center;gap:4px;cursor:pointer}
+.bj-overview-options small,.bj-overview-options [role=status]{display:block}
