@@ -109,6 +109,37 @@ class JournalBookBrowserTests(unittest.TestCase):
         p.evaluate("LifeRPGBulletJournalBook.open('2020-04-17')")
         p.wait_for_function("document.querySelector('#bjPersonalReader').textContent.includes('A saved edit')")
 
+    def test_daily_overview_modules_persist_and_refresh_without_reward(self):
+        p = self.page
+        p.add_script_tag(url="/activity-log.js")
+        p.evaluate("""() => {
+          const root=LifeRPGApp.getState(),date='2020-04-17';
+          root.journal.entries[date]={date,mood:'Synthetic cozy mood',bookNote:'Keep my note'};
+          root.rewardLedger.events.push({id:'journal-overview-game',source:'game',label:'Synthetic game session',at:date+'T12:00:00'});
+          LifeRPGBulletJournalBook.open(date);
+        }""")
+        p.wait_for_function("document.querySelector('#bjPersonalReader').textContent.includes('Synthetic game session')")
+        before = p.evaluate("JSON.stringify(LifeRPGApp.getState().rewardLedger.events)")
+        p.locator(".bj-overview-options summary").click()
+        p.locator("[data-bj-overview-module=game]").uncheck()
+        p.wait_for_function("!document.querySelector('#bjPersonalReader').textContent.includes('Synthetic game session')")
+        self.assertEqual(before,p.evaluate("JSON.stringify(LifeRPGApp.getState().rewardLedger.events)"))
+        p.reload(wait_until="domcontentloaded")
+        p.add_script_tag(url="/activity-log.js")
+        p.evaluate("LifeRPGBulletJournalBook.open('2020-04-17')")
+        p.locator(".bj-overview-options summary").click()
+        self.assertFalse(p.locator("[data-bj-overview-module=game]").is_checked())
+        self.assertFalse(p.locator("[data-bj-overview-module=health]").is_checked())
+        self.assertFalse(p.locator("[data-bj-overview-module=symptoms]").is_checked())
+        p.locator("[data-bj-overview-module=game]").check()
+        p.wait_for_function("document.querySelector('#bjPersonalReader').textContent.includes('Synthetic game session')")
+        p.evaluate("""() => {
+          LifeRPGApp.getState().journal.entries['2020-04-17'].mood='Updated synthetic mood';
+          window.dispatchEvent(new Event('life-rpg:render'));
+        }""")
+        p.wait_for_function("document.querySelector('#bjPersonalReader').textContent.includes('Updated synthetic mood')")
+        self.assertEqual('Keep my note',p.evaluate("LifeRPGApp.getState().journal.entries['2020-04-17'].bookNote"))
+
     def test_daily_prompt_writes_same_entry_and_survives_reload_without_duplicate_reward(self):
         self.page.evaluate("LifeRPGJournal.openReflection()")
         self.assertTrue(self.page.locator("#view-bullet-journal.active").count()==1)
