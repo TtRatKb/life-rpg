@@ -1,4 +1,4 @@
-/* Life RPG Monthly Journal · read-only live layout pilot, no purchase. */
+/* Life RPG Monthly Journal · read-only Habit collection, no purchase. */
 (() => {
   "use strict";
   const book=window.LifeRPGBulletJournalBook;
@@ -93,8 +93,8 @@
     if(!calendar||!collection)return false;
     calendar.innerHTML=calendarHTML(month,data);
     collection.innerHTML=ritualsHTML(data)+
-      '<div class="bj-month-preview-foot"><strong>Monthly pages · early live preview</strong>'+
-      '<p>Uses real Habit data. No points are spent; no paid layout is offered before your feedback.</p></div>';
+      '<div class="bj-month-preview-foot"><strong>Monthly Habit collection</strong>'+
+      '<p>Uses real Habit data. No points are spent.</p></div>';
     return true;
   }
   function bind(){
@@ -111,5 +111,5 @@
   }
   if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",bind,{once:true});
   else bind();
-  window.LifeRPGBulletJournalMonthly={version:"0.31.4-monthly-preview1",render,monthData};
+  window.LifeRPGBulletJournalMonthly={version:"0.31.4-journalbook6",render,monthData};
 })();

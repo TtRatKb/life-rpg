@@ -88,3 +88,19 @@
 .bj-writing-dialog p{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0}
 .bj-writing-dialog h3,.bj-writing-dialog h4{margin:4px 0}
 .bj-writing-status{margin-top:12px!important;font-weight:500}
+/* Weekly and monthly recap pages: the same free paper style as daily pages. */
+.bj-period-archive{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0;color:#685255;font:500 .85rem Quicksand,system-ui,sans-serif}
+.bj-period-archive input{box-sizing:border-box;max-width:100%;min-width:0;background:#fffaf6;border:1px solid #d5b9ba;color:#493b3e;padding:6px;border-radius:6px;font:inherit}
+.bj-period-section{margin:18px 0 0;padding-top:12px;border-top:1px solid #dfcfcb;color:#493b3e;min-width:0;overflow-wrap:anywhere}
+.bj-period-section h2{color:#79575d;font:400 1.35rem "DM Serif Display",Georgia,serif;margin:0 0 10px}
+.bj-period-section p,.bj-period-section li{font-family:Quicksand,system-ui,sans-serif;font-weight:400;line-height:1.55}
+.bj-period-caption{font-size:.85rem;color:#685255}
+.bj-period-group{padding:9px 0;border-bottom:1px solid #e8dcda}
+.bj-period-group summary{cursor:pointer;list-style-position:inside;font-family:Quicksand,system-ui,sans-serif}
+.bj-period-group summary strong{font-weight:500}
+.bj-period-group summary span{display:block;color:#685255;font-size:.8rem;margin:3px 0 0 16px}
+.bj-period-section button{background:#e8dcda;color:#493b3e;border:1px solid #cbb6b3;border-radius:6px;padding:7px 10px;font:500 .85rem Quicksand,system-ui,sans-serif;cursor:pointer;max-width:100%}
+.bj-period-day{margin:10px 0 12px}
+.bj-period-day ul{padding-left:22px;margin:6px 0}
+.bj-period-day li{font-size:.85rem;margin:4px 0;white-space:pre-wrap}
+.bj-period-writing{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6}

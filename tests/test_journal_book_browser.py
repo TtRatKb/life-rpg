@@ -236,6 +236,69 @@ class JournalBookBrowserTests(unittest.TestCase):
         self.assertEqual("Keep mood",p.evaluate("LifeRPGApp.getState().journal.entries['2020-04-16'].mood"))
         self.assertEqual("Keep gratitude",p.evaluate("LifeRPGApp.getState().journal.entries['2020-04-16'].gratitude"))
 
+    def test_period_recaps_reflections_archive_and_legacy_review(self):
+        p=self.page
+        p.add_script_tag(url="/activity-log.js")
+        p.add_script_tag(url="/bullet-journal-monthly.js")
+        p.evaluate("""() => {
+          const s=LifeRPGApp.getState();
+          s.journal.entries['2020-12-31']={date:'2020-12-31',bookNote:'Old daily entry',mood:'Synthetic cozy mood'};
+          s.journal.weeklyReviews={'2020-W53':{weekKey:'2020-W53',answers:{good:'Legacy reflection'},completedAt:1,rewardEventId:'keep'}};
+          for(const [id,date] of [['week-start','2020-12-28'],['month-start','2021-01-01'],['week-end','2021-01-03'],['other-week','2021-01-04']]){
+            s.rewardLedger.events.push({id,source:'game',label:id,at:date+'T12:00:00'});
+          }
+          window.LifeRPGWeeklyReview={open:key=>window.testClassicWeek=key};
+          LifeRPGBulletJournalBook.openWeekly('2021-01-01');
+        }""")
+        before=p.evaluate("""() => {const s=LifeRPGApp.getState();return JSON.stringify({journal:s.journal,rewardLedger:s.rewardLedger,talent:s.talentTreeExpansion,habits:s.habits});}""")
+        self.assertEqual('2020-12-28',p.locator('#bjBookWeekArchive').input_value())
+        game=p.locator('#bjBookWeekRecap [data-period-group=game]')
+        self.assertIn('3 recorded items',game.inner_text())
+        game.locator('summary').click()
+        self.assertIn('week-start',game.inner_text())
+        self.assertIn('week-end',game.inner_text())
+        self.assertNotIn('other-week',game.inner_text())
+        p.locator('#bjBookClassicReview summary').click()
+        self.assertIn('Legacy reflection',p.locator('#bjBookClassicReview').inner_text())
+        p.locator('[data-bj-action=classic-review]').click()
+        self.assertEqual('2020-W53',p.evaluate('window.testClassicWeek'))
+        self.assertEqual(before,p.evaluate("""() => {const s=LifeRPGApp.getState();return JSON.stringify({journal:s.journal,rewardLedger:s.rewardLedger,talent:s.talentTreeExpansion,habits:s.habits});}"""))
+        p.locator('[data-bj-action=week-reflection]').click()
+        dialog=p.locator('#bjPeriodReflectionDialog')
+        dialog.get_by_label('My reflection').fill('Discard this')
+        dialog.get_by_role('button',name='Cancel').click()
+        p.locator('[data-bj-action=week-reflection]').click()
+        dialog.get_by_label('My reflection').fill('My weekly note <b>literal</b>')
+        p.evaluate("() => {window.originalPeriodSave=LifeRPGApp.saveState;LifeRPGApp.saveState=()=>false;}")
+        dialog.get_by_role('button',name='Save reflection').click()
+        dialog.get_by_text('Could not save your reflection.',exact=False).wait_for()
+        self.assertEqual('My weekly note <b>literal</b>',dialog.get_by_label('My reflection').input_value())
+        self.assertTrue(p.evaluate("!LifeRPGApp.getState().journal.periodReflectionsV1"))
+        p.evaluate("() => {LifeRPGApp.saveState=window.originalPeriodSave;}")
+        dialog.get_by_role('button',name='Save reflection').click()
+        p.wait_for_function("!document.querySelector('#bjPeriodReflectionDialog')")
+        self.assertEqual('My weekly note <b>literal</b>',p.locator('#bjBookWeekReflectionText').inner_text())
+        p.locator('#bjBookWeekArchive').fill('2021-01-04')
+        self.assertNotIn('My weekly note',p.locator('#bjBookWeekReflectionText').inner_text())
+        p.locator('#bjBookWeekArchive').fill('2021-01-01')
+        self.assertIn('My weekly note',p.locator('#bjBookWeekReflectionText').inner_text())
+        p.evaluate("LifeRPGBulletJournalBook.openMonth('2021-01-01')")
+        p.locator('[data-bj-action=month-reflection]').click()
+        dialog=p.locator('#bjPeriodReflectionDialog')
+        dialog.get_by_label('My reflection').fill('My monthly note')
+        dialog.get_by_role('button',name='Save reflection').click()
+        p.wait_for_function("!document.querySelector('#bjPeriodReflectionDialog')")
+        p.locator('#bjBookMonthArchive').fill('2020-02')
+        self.assertEqual('2020-02-01',p.evaluate("LifeRPGBulletJournalBook.getMonth()"))
+        self.assertIn('No recorded data',p.locator('#bjBookMonthRecap').inner_text())
+        p.reload(wait_until='domcontentloaded')
+        p.evaluate("LifeRPGBulletJournalBook.openMonth('2021-01-01')")
+        self.assertEqual('My monthly note',p.locator('#bjBookMonthReflectionText').inner_text())
+        p.evaluate("LifeRPGBulletJournalBook.openWeekly('2021-01-01')")
+        self.assertEqual('My weekly note <b>literal</b>',p.locator('#bjBookWeekReflectionText').inner_text())
+        self.assertEqual('Old daily entry',p.evaluate("LifeRPGApp.getState().journal.entries['2020-12-31'].bookNote"))
+        self.assertEqual('keep',p.evaluate("LifeRPGApp.getState().journal.weeklyReviews['2020-W53'].rewardEventId"))
+
     def test_daily_prompt_writes_same_entry_and_survives_reload_without_duplicate_reward(self):
         self.page.evaluate("LifeRPGJournal.openReflection()")
         self.assertTrue(self.page.locator("#view-bullet-journal.active").count()==1)
