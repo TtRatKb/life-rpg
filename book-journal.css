@@ -523,3 +523,20 @@
 .bj-date-correction>div{display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:end;margin-bottom:8px}
 .bj-date-correction p{margin:4px 0 0}
 @media(max-width:630px){.bj-date-correction>div{grid-template-columns:1fr}.bj-date-correction>div button{justify-self:start}}
+
+/* Journal selection is independent of Library/Shelf filters. */
+.bj-category-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;color:var(--ink);padding:4px 8px}
+.bj-category-controls label{display:flex;align-items:center;gap:4px;white-space:nowrap;cursor:pointer}
+.book-journal-dialog .bj-category-controls input{width:auto;min-width:0;accent-color:#956f75}
+.bj-editor-shell .bj-reading-book{width:min(100%,1100px);height:100%;min-height:0;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr)}
+.bj-editor-shell .bj-reading-page{aspect-ratio:auto;min-height:0;padding:24px}
+.bj-editor-shell .bj-reading-paper-content{overflow:auto}
+.bj-editor-shell .bj-book-header{display:flex;flex-direction:column;align-items:flex-start;background:none;padding:0;border:0}
+.bj-editor-shell .bj-book-header .bj-cover{width:min(60%,180px);height:auto;aspect-ratio:2/3}
+.bj-editor-shell .bj-page{background:none;border:0;padding:0;box-shadow:none}
+@media(max-width:700px){.bj-editor-shell .bj-reading-book{height:auto;grid-template-columns:1fr}.bj-editor-shell .bj-reading-page{min-height:0;padding:18px}.bj-editor-shell .bj-book-header{flex-direction:row}.bj-editor-shell .bj-book-header .bj-cover{width:24%}}
+.book-journal-dialog .bj-category-controls label{flex-direction:row}
+[data-bj-categories]{flex:none;background:#eee3e1;border-bottom:1px solid #cbb6b3}
+[data-bj-categories][hidden],.bj-footer button[hidden]{display:none}
+@media(max-width:700px){.bj-reading-shell:not(.bj-index-shell):not(.bj-editor-shell):not(.bj-track-shell):not(.bj-challenge-shell):not(.bj-fav-shell) .bj-reading-page{height:clamp(460px,70dvh,650px);min-height:0}.bj-reading-shell:not(.bj-index-shell):not(.bj-editor-shell):not(.bj-track-shell):not(.bj-challenge-shell):not(.bj-fav-shell) .bj-reading-paper-content{overflow:auto}}
+@media(max-width:700px){.bj-reading-mode .bj-footer{flex-wrap:wrap;padding:6px 12px;gap:6px}.bj-reading-mode .bj-footer>div{flex:1 0 100%}.bj-reading-mode .bj-footer button{font-size:12px;min-height:34px;padding:5px 8px}}

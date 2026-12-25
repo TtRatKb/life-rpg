@@ -2087,6 +2087,8 @@ class SeriesLibraryTests(unittest.TestCase):
         }""")
         self.page.add_script_tag(url='/journal.js')
         self.page.add_style_tag(url='/bullet-journal-book.css')
+        self.page.add_style_tag(url='/book-journal.css')
+        self.page.add_style_tag(url='/journal-paper-notebook.css')
         self.page.add_script_tag(url='/bullet-journal-book.js')
         self.assertEqual(self.page.locator('#bulletJournalBookOpen').count(),1)
         self.assertTrue(self.page.evaluate("LifeRPGBulletJournalBook.open('2020-04-17')"))
@@ -2098,8 +2100,9 @@ class SeriesLibraryTests(unittest.TestCase):
           const main=document.querySelector('.app-shell > main');
           return spread.getBoundingClientRect().width/main.getBoundingClientRect().width;
         }"""),0.9)
-        self.assertEqual(self.page.locator('#bjBookDailySpread .bj-book-writing .bj-book-nav').count(),1)
+        self.assertEqual(self.page.locator('#bjBookDailySpread .bj-book-nav').count(),1)
         self.assertEqual(self.page.locator('#bjBookPrompts .bj-book-prompt-card').count(),4)
+        self.page.locator('[data-bj-action=edit]').click()
         self.page.locator('#bjBookDailySpread .bj-book-recorded-details>summary').click()
         self.assertIn('Played a cozy game',self.page.locator('#bjBookRecorded').inner_text())
         self.assertEqual(self.page.locator('#bjBookPrompt-gratitude').input_value(),'A quiet moment')
@@ -2113,7 +2116,7 @@ class SeriesLibraryTests(unittest.TestCase):
         note="Today was just a day.\\nAnd that's enough.\\n<unsafe-looking-not-markup>"
         self.page.locator('#bjBookText').fill(note)
         self.page.locator('[data-bj-action="save"]').click()
-        self.assertIn('Saved',self.page.locator('#bjBookStatus').inner_text())
+        self.page.wait_for_function("document.querySelector('#bjPersonalReader').textContent.includes('Today was just a day.')")
         edited=self.page.evaluate("""() => ({
           day:LifeRPGApp.getState().journal.entries['2020-04-17'],
           rewards:LifeRPGApp.getState().rewardLedger.events.length,
@@ -2149,16 +2152,22 @@ class SeriesLibraryTests(unittest.TestCase):
         """No empty prompt grids, no future navigation, date changes preserve typing."""
         self.page.add_script_tag(url='/journal.js')
         self.page.add_script_tag(url='/bullet-journal-book.js')
+        self.page.add_style_tag(url='/book-journal.css')
+        self.page.add_style_tag(url='/journal-paper-notebook.css')
         self.page.set_viewport_size({'width':390,'height':844})
         self.assertTrue(self.page.evaluate("LifeRPGBulletJournalBook.open('2021-02-27')"))
         self.assertEqual(self.page.locator('#bjBookRecorded .bj-book-answer').count(),0)
+        self.page.locator('[data-bj-action=edit]').click()
         self.page.locator('#bjBookText').fill('Personal note on Saturday')
+        self.page.locator('[data-bj-action=finish-edit]').click()
         self.page.locator('[data-bj-action="next"]').click()
         self.assertEqual(self.page.locator('#bjBookDate').input_value(),'2021-02-28')
         self.assertEqual(self.page.evaluate(
           "LifeRPGApp.getState().journal.entries['2021-02-27'].bookNote"),
           'Personal note on Saturday')
+        self.page.locator('[data-bj-action=edit]').click()
         self.page.locator('#bjBookText').fill('Sunday is a new page')
+        self.page.locator('[data-bj-action=finish-edit]').click()
         self.page.locator('[data-bj-action="prev"]').click()
         self.assertEqual(self.page.locator('#bjBookDate').input_value(),'2021-02-27')
         self.assertEqual(self.page.locator('#bjBookText').input_value(),'Personal note on Saturday')
@@ -2168,9 +2177,9 @@ class SeriesLibraryTests(unittest.TestCase):
         self.assertFalse(self.page.evaluate(
           "LifeRPGBulletJournalBook.changeDate('2099-01-01')"))
         self.assertEqual(self.page.locator('#bjBookDate').input_value(),'2021-02-27')
+        self.page.locator('[data-bj-action=edit]').click()
         self.page.locator('[data-bj-action="reflect"]').click()
-        self.assertFalse(self.page.locator('#view-bullet-journal').evaluate("(e)=>e.classList.contains('active')"))
-        self.assertTrue(self.page.locator('#view-journal').evaluate("(e)=>e.classList.contains('active')"))
+        self.assertTrue(self.page.locator('#view-bullet-journal').evaluate("(e)=>e.classList.contains('active')"))
         self.assertTrue(self.page.locator('#journalDayDialog').evaluate('(e)=>e.open'))
         self.assertEqual(self.page.evaluate(
           "LifeRPGApp.getState().journal.entries['2021-02-27'].bookNote"),
@@ -2180,12 +2189,15 @@ class SeriesLibraryTests(unittest.TestCase):
         """The book is its own Life RPG route, not a popup; sidebar exit autosaves."""
         self.page.add_script_tag(url='/journal.js')
         self.page.add_style_tag(url='/bullet-journal-book.css')
+        self.page.add_style_tag(url='/book-journal.css')
+        self.page.add_style_tag(url='/journal-paper-notebook.css')
         self.page.add_script_tag(url='/bullet-journal-book.js')
         self.page.evaluate("LifeRPGApp.showView('journal')")
         self.page.locator('#bulletJournalBookOpen').click()
         self.assertTrue(self.page.locator('#view-bullet-journal').evaluate("(e)=>e.classList.contains('active')"))
         self.assertEqual(self.page.locator('#bulletJournalBookDialog').count(),0)
         self.assertFalse(self.page.locator('#view-journal').evaluate("(e)=>e.classList.contains('active')"))
+        self.page.locator('[data-bj-action=edit]').click()
         self.page.locator('#bjBookText').fill('Saved through normal navigation')
         self.page.evaluate("LifeRPGApp.showView('journal')")
         self.assertTrue(self.page.locator('#view-journal').evaluate("(e)=>e.classList.contains('active')"))
