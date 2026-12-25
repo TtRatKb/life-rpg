@@ -4,7 +4,7 @@
   const app = window.LifeRPGApp;
   const journal = window.LifeRPGJournal;
   if (!app?.getState || !app?.saveState || !journal?.getEntry || window.LifeRPGBulletJournalBook) return;
-  const VERSION = "0.31.4-journal-paper2";
+  const VERSION = "0.31.4-journalbook3";
   const htmlEscape = value => String(value ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
   const get = id => document.getElementById(id);
   const dateKey = d => [d.getFullYear(), String(d.getMonth()+1).padStart(2,"0"), String(d.getDate()).padStart(2,"0")].join("-");
@@ -19,7 +19,7 @@
   const entryFor = key => app.getState().journal?.entries?.[key] || {};
   const noteFor = key => typeof entryFor(key).bookNote==="string" ? entryFor(key).bookNote : "";
   let bookView=null,activeDay="",activeWeek="",activeMonth="",chapter="daily",savedNote="",dirty=false,saveTimer=null;
-  let illustrated=false;
+  let illustrated=false, editing=false, editRoot=null, readPages=[], readSpread=0, readFrame=0, saveFailed=false;
   const pendingPrompts=new Map();
   const pendingExtras=new Map();
   const EXTRA_FIELDS=["focusText","intentionText","happyMomentsText"];
@@ -38,7 +38,7 @@
     const opts={day:"numeric",month:"short"};
     return start.toLocaleDateString(undefined,opts)+" – "+end.toLocaleDateString(undefined,{...opts,year:"numeric"});
   };
-  function noteStatus(value) { const el=get("bjBookStatus");if(el)el.textContent=value; }
+  function noteStatus(value) { const el=get("bjBookStatus");if(el)el.textContent=value;const status=get("bjPersonalStatus");if(status)status.textContent=value; }
   function getActivities(key) {
     const events=app.getState().rewardLedger?.events || [];
     return events.filter(e => {
@@ -47,7 +47,7 @@
       return Number.isFinite(d.getTime())&&dateKey(d)===key;
     }).slice().sort((a,b)=>new Date(a.at)-new Date(b.at));
   }
-  function dayContents(key) {
+  function dayContents(key, all=false) {
     const entry=entryFor(key);
     const metricLabels={mood:"Mood",energy:"Energy",sleep:"Sleep",stress:"Stress"};
     const metrics=Object.entries(metricLabels).filter(([field])=>entry[field]);
@@ -61,8 +61,8 @@
     },0);
     if(mins>0)blocks+='<p class="bj-book-time">◷ '+Math.round(mins)+' minutes recorded in Focus & Time</p>';
     if(events.length){
-      blocks+='<section class="bj-book-events"><h4>✦ Recorded moments</h4><ul>'+events.slice(0,8).map(e=>'<li>'+htmlEscape(String(e.label).slice(0,140))+'</li>').join("")+'</ul>';
-      if(events.length>8)blocks+='<small>+'+(events.length-8)+' more in Activity & Rewards</small>';
+      blocks+='<section class="bj-book-events"><h4>✦ Recorded moments</h4><ul>'+(all?events:events.slice(0,8)).map(e=>'<li>'+htmlEscape(all?String(e.label):String(e.label).slice(0,140))+'</li>').join("")+'</ul>';
+      if(!all&&events.length>8)blocks+='<small>+'+(events.length-8)+' more in Activity & Rewards</small>';
       blocks+='</section>';
     }
     return blocks || '<p class="bj-book-quiet">Space for a day that belongs to you.</p>';
@@ -210,7 +210,22 @@
     left.append(daily.querySelector(".bj-daily-note"));
     right.prepend(daily.querySelector(".bj-daily-opening"));
     right.insertBefore(daily.querySelector("#bjBookPrompts"),daily.querySelector(".bj-extra-grid"));
+    // Keep the original editors, including paid content and illustrated layout.
+    // The reading view is a projection of the same entries, never another save.
+    const toolbar=document.createElement("div");
+    toolbar.className="bj-personal-toolbar";
+    toolbar.append(left.querySelector(".bj-book-date-heading"));
+    toolbar.insertAdjacentHTML("beforeend",'<div class="bj-personal-controls"><label>Archive <select id="bjPersonalArchive"><option value="">Choose a day</option></select></label><button data-bj-action="edit" type="button">Edit page</button><button data-bj-action="finish-edit" type="button">Save &amp; read</button><button data-bj-action="cancel-edit" type="button">Cancel</button><span id="bjPersonalStatus" role="status"></span></div>');
+    daily.prepend(toolbar);
+    // Daily summary left, personal writing right in the original editor too.
+    left.append(daily.querySelector(".bj-daily-topline"),daily.querySelector(".bj-book-recorded-details"),daily.querySelector("#bjBookDailyMini"));
+    right.prepend(daily.querySelector(".bj-daily-note"));
+    const reader=document.createElement("div");reader.id="bjPersonalReader";reader.className="bj-personal-reader";
+    reader.innerHTML='<div class="bj-reading-book bj-personal-paper"></div><div class="bj-reading-turn"><button type="button" data-bj-action="read-prev">‹ Previous pages</button><span id="bjPersonalPageNumber"></span><button type="button" data-bj-action="read-next">Next pages ›</button></div>';
+    daily.append(reader);
     daily.classList.add("bj-responsive-notebook");
+    bookView.querySelector("#bjPersonalArchive").addEventListener("change",e=>{if(e.target.value)changeDate(e.target.value);});
+
     bookView.addEventListener("click",e=>{
       const chapterButton=e.target.closest?.("[data-bj-chapter]");
       if(chapterButton){showChapter(chapterButton.dataset.bjChapter);return;}
@@ -222,7 +237,13 @@
       if(!button)return;
       const action=button.dataset.bjAction;
       if(action==="close")close();
+      else if(action==="edit"){beginEdit();}
+      else if(action==="finish-edit"){if(save(true)){finishEdit();}}
+      else if(action==="cancel-edit"){cancelEdit();}
+      else if(action==="read-prev"){readSpread--;drawPersonalSpread();}
+      else if(action==="read-next"){readSpread++;drawPersonalSpread();}
       else if(action==="layout"){
+        if(!editing)beginEdit();
         if(chapter!=="daily"&&!showChapter("daily"))return;
         if(!save())return;
         if(illustrated){window.LifeRPGJournalArtSpread?.destroy?.();illustrated=false;renderDay();}
@@ -235,17 +256,17 @@
       else if(action==="month-prev")changeMonth(shiftMonth(activeMonth,-1));
       else if(action==="month-next")changeMonth(shiftMonth(activeMonth,1));
       else if(action==="month-today")changeMonth(monthStart(today()));
-      else if(action==="save")save(true);
+      else if(action==="save") {if(save(true)){finishEdit();}}
       else if(action==="prev")changeDate(shifted(activeDay,-1));
       else if(action==="next")changeDate(shifted(activeDay,1));
       else if(action==="today")changeDate(today());
       else if(action==="mood"){
         const selected=activeDay;
-        if(close())journal.openDayEditor?.(selected);
+        if(save()){journal.openDayEditor?.(selected);document.querySelector("#journalDayDialog")?.addEventListener("close",()=>renderDay(),{once:true});}
       }
       else if(action==="reflect"){
         const selected=activeDay;
-        if(close())journal.openDayEditor?.(selected);
+        if(save()){journal.openDayEditor?.(selected);document.querySelector("#journalDayDialog")?.addEventListener("close",()=>renderDay(),{once:true});}
       }
     });
     bookView.querySelector("#bjBookDate").addEventListener("change",e=>changeDate(e.target.value));
@@ -260,18 +281,18 @@
       const status=bookView.querySelector('[data-bj-prompt-status="'+field+'"]');
       if(status)status.textContent="Writing…";
       updatePromptPreview(field,area.value,day);
-      const timer=setTimeout(()=>savePrompt(field),850);
+      const timer=illustrated?setTimeout(()=>savePrompt(field),850):null;
       pendingPrompts.set(field,{day,value:area.value,timer});
     });
     bookView.addEventListener("focusout",event=>{
       const area=event.target.closest?.("[data-bj-prompt]");
-      if(area)savePrompt(area.dataset.bjPrompt);
+      if(area&&illustrated)savePrompt(area.dataset.bjPrompt);
       const extraArea=event.target.closest?.("[data-bj-extra]");
-      if(extraArea)saveExtra(extraArea.dataset.bjExtra);
+      if(extraArea&&illustrated)saveExtra(extraArea.dataset.bjExtra);
     });
     bookView.querySelector("#bjBookText").addEventListener("input",()=>{
       dirty=true;noteStatus("Unsaved changes");
-      clearTimeout(saveTimer);saveTimer=setTimeout(()=>save(),800);
+      clearTimeout(saveTimer);if(illustrated)saveTimer=setTimeout(()=>save(),800);
     });
     main.appendChild(bookView);
     // The historical illustrated layout remains opt-in.
@@ -296,11 +317,12 @@
     if(old?.timer)clearTimeout(old.timer);
     const status=bookView?.querySelector('[data-bj-extra-status="'+field+'"]');
     if(status)status.textContent=value.trim().length+" characters · writing…";
-    pendingExtras.set(field,{day,value,timer:setTimeout(()=>saveExtra(field),900)});
+    pendingExtras.set(field,{day,value,timer:illustrated?setTimeout(()=>saveExtra(field),900):null});
   }
   function saveExtra(field) {
     const pending=pendingExtras.get(field);
     if(!pending)return true;
+    if(editRoot!==app.getState())return false;
     clearTimeout(pending.timer);
     const state=app.getState();
     const journalData=state.journal;
@@ -373,6 +395,7 @@
   function savePrompt(field) {
     const pending=pendingPrompts.get(field);
     if(!pending)return true;
+    if(editRoot!==app.getState())return false;
     if(pending.timer)clearTimeout(pending.timer);
     const result=journal.saveReflectionInBook?.(pending.day,field,pending.value);
     const status=bookView?.querySelector('[data-bj-prompt-status="'+field+'"]');
@@ -397,11 +420,15 @@
   }
   function save(showToast=false) {
     clearTimeout(saveTimer);
+    if((dirty||pendingPrompts.size||pendingExtras.size)&&editRoot!==app.getState()){
+      noteStatus("Account changed — copy your draft before leaving.");return false;
+    }
+    saveFailed=true;
     if(!savePendingPrompts()||!savePendingExtras())return false;
-    if(!dirty)return true;
+    if(!dirty){saveFailed=false;return true;}
     const value=get("bjBookText")?.value;
     if(value===undefined)return false;
-    if(value===savedNote){dirty=false;noteStatus("Saved");return true;}
+    if(value===savedNote){dirty=false;saveFailed=false;noteStatus("Saved");return true;}
     const root=app.getState();
     root.journal ||= {schemaVersion:2,entries:{},migrations:{}};
     root.journal.entries ||= {};
@@ -411,14 +438,100 @@
     if(app.saveState({source:"bullet-journal-book-note",suppressUiRefresh:true})===false){
       noteStatus("Could not save. Please check your save status.");return false;
     }
-    savedNote=value;dirty=false;noteStatus("Saved ✓");
+    savedNote=value;dirty=false;saveFailed=false;noteStatus("Saved ✓");
     if(showToast)app.showToast?.("📖 Page saved");
     return true;
   }
+  function beginEdit(){
+    if(editing)return;
+    editing=true;editRoot=app.getState();saveFailed=false;renderDay();
+  }
+  function finishEdit(){
+    if(illustrated){window.LifeRPGJournalArtSpread?.destroy?.();illustrated=false;}
+    const layout=bookView.querySelector('[data-bj-action="layout"]');if(layout)layout.textContent="Illustrated layout";
+    editing=false;saveFailed=false;renderDay();
+  }
+  function cancelEdit(){
+    if(saveFailed){noteStatus("Retry the failed save before discarding.");return;}
+    clearTimeout(saveTimer);
+    for(const pending of [...pendingPrompts.values(),...pendingExtras.values()])clearTimeout(pending.timer);
+    pendingPrompts.clear();pendingExtras.clear();dirty=false;
+    if(illustrated){window.LifeRPGJournalArtSpread?.destroy?.();illustrated=false;}
+    finishEdit();
+  }
+  function leaveEdit(){
+    if(!editing)return save();
+    if((dirty||pendingPrompts.size||pendingExtras.size)&&!window.confirm("Save your journal changes before leaving? Cancel to keep editing."))return false;
+    if(!save())return false;
+    if(illustrated){window.LifeRPGJournalArtSpread?.destroy?.();illustrated=false;}
+    editing=false;const layout=bookView.querySelector('[data-bj-action="layout"]');if(layout)layout.textContent="Illustrated layout";return true;
+  }
+  const personalPage=(html,n)=>'<section class="bj-reading-page"><div class="bj-reading-paper-content">'+html+'</div><span class="bj-reading-number">'+n+'</span></section>';
+  function drawPersonalSpread(){
+    const book=get("bjPersonalReader")?.querySelector(".bj-reading-book");
+    if(!book||!readPages.length)return;
+    const max=Math.ceil(readPages.length/2)-1;
+    readSpread=Math.max(0,Math.min(max,readSpread));
+    const i=readSpread*2;
+    book.innerHTML=personalPage(readPages[i],i+1)+(readPages[i+1]!==undefined?personalPage(readPages[i+1],i+2):personalPage("",""));
+    get("bjPersonalPageNumber").textContent=(i+1)+"–"+Math.min(i+2,readPages.length)+" / "+readPages.length;
+    bookView.querySelector('[data-bj-action="read-prev"]').disabled=readSpread===0;
+    bookView.querySelector('[data-bj-action="read-next"]').disabled=readSpread===max;
+  }
+  function layoutPersonal(){
+    if(editing||chapter!=="daily"||!activeDay||!bookView?.classList.contains("active"))return;
+    const book=get("bjPersonalReader").querySelector(".bj-reading-book");
+    book.innerHTML=personalPage("",1)+personalPage("",2);
+    const probe=book.querySelector(".bj-reading-paper-content");
+    if(!probe.clientHeight)return;
+    const fits=html=>{probe.innerHTML=html;return probe.scrollHeight<=probe.clientHeight+1;};
+    const paginate=(title,rows)=>{
+      const pages=[],heading='<h2>'+htmlEscape(title)+'</h2>',continued='<h2>'+htmlEscape(title)+' · continued</h2>';
+      let head=heading,html=head;
+      const flush=()=>{pages.push(html);head=continued;html=head;};
+      for(const row of rows){
+        let label=row.label?'<h3>'+htmlEscape(row.label)+'</h3>':"";
+        for(const paragraph of String(row.text||"").split(/(?<=\n)/u)){
+          let chars=Array.from(paragraph);
+          while(chars.length){
+            const body=value=>'<p class="bj-reading-text">'+htmlEscape(value)+'</p>';
+            if(fits(html+label+body(chars.join("")))){html+=label+body(chars.join(""));label="";break;}
+            if(html!==head){flush();continue;}
+            let lo=1,hi=chars.length,best=0;
+            while(lo<=hi){const mid=(lo+hi)>>1;if(fits(html+label+body(chars.slice(0,mid).join("")))){best=mid;lo=mid+1;}else hi=mid-1;}
+            best=Math.max(1,best);
+            let boundary=best;
+            while(boundary>Math.max(1,best-60)&&!/\s/u.test(chars[boundary-1]))boundary--;
+            if(boundary>Math.max(1,best-60))best=boundary;
+            html+=label+body(chars.slice(0,best).join(""));chars=chars.slice(best);label="";if(chars.length)flush();
+          }
+        }
+      }
+      if(html!==head||!pages.length)pages.push(html);
+      return pages;
+    };
+    const entry=entryFor(activeDay), extras=extraValues(activeDay);
+    // Reuse the existing recorded-moments projection; no new tracking or health adapter.
+    const summary=document.createElement("div");summary.innerHTML=dayContents(activeDay,true);
+    const overview=paginate("My day",Array.from(summary.children).flatMap(node=>{
+      if(node.classList.contains("bj-book-metrics"))return [...node.querySelectorAll("span")].map(span=>({text:span.textContent}));
+      if(node.classList.contains("bj-book-events"))return [...node.querySelectorAll("li")].map((li,i)=>({label:i===0?"Recorded moments":"",text:li.textContent}));
+      return [{text:node.textContent}];
+    }));
+    const rows=[{label:"Notes & thoughts",text:noteFor(activeDay)},...PROMPTS.map(([field,,label])=>({label:field==="yearQuestion"?(entry.yearQuestionPrompt||label):label,text:entry[field]})),...EXTRA_FIELDS.map((field,i)=>({label:["Focus for today","Today I will…","Little moments that made me happy"][i],text:extras[field]}))].filter(row=>String(row.text||"").trim());
+    const reflection=paginate("My reflection",rows);
+    readPages=[overview[0],reflection[0],...overview.slice(1),...reflection.slice(1)];
+    drawPersonalSpread();
+  }
+  function scheduleReadLayout(){cancelAnimationFrame(readFrame);readFrame=requestAnimationFrame(layoutPersonal);}
   function renderDay(){
     const view=ensureView();
     if(!view||!activeDay)return;
     view.querySelector("#bjBookDate").value=activeDay;
+    const daily=get("bjBookDailySpread");daily.classList.toggle("bj-personal-editing",editing);
+    daily.classList.toggle("bj-personal-reading",!editing);
+    const archive=get("bjPersonalArchive");archive.innerHTML='<option value="">Choose a day</option>'+Object.keys(app.getState().journal?.entries||{}).filter(key=>dayDate(key)).sort().reverse().map(key=>'<option value="'+key+'" '+(key===activeDay?"selected":"")+'>'+key+'</option>').join("");
+    if(!editing){scheduleReadLayout();}
     view.querySelector("#bjBookDate").max=today();
     view.querySelector('[data-bj-action="next"]').disabled=activeDay===today();
     const day=dayDate(activeDay);
@@ -473,7 +586,7 @@
   }
   function showChapter(target){
     if(!["daily","weekly","monthly","collections"].includes(target))return false;
-    if(!save())return false;
+    if(!leaveEdit())return false;
     chapter=target;
     if(!activeWeek)activeWeek=monday(activeDay||today());
     if(!activeMonth)activeMonth=monthStart(activeDay||today());
@@ -486,6 +599,7 @@
       if(button.dataset.bjChapter===chapter)button.setAttribute("aria-current","page");
       else button.removeAttribute("aria-current");
     });
+    if(chapter==="daily")renderDay();
     if(chapter==="weekly")renderWeek();
     if(chapter==="monthly")renderMonth();
     if(chapter==="collections")renderCollections();
@@ -524,16 +638,17 @@
     return true;
   }
   function changeDate(target){
-    if(!dayDate(target)||target>today()){noteStatus("Choose today or an earlier date");return false;}
-    if(!save())return false;
-    activeDay=target;activeWeek=monday(target);activeMonth=monthStart(target);renderDay();return true;
+    if(!dayDate(target)||target>today()){noteStatus("Choose today or an earlier date");get("bjBookDate").value=activeDay;return false;}
+    if(!leaveEdit()){get("bjBookDate").value=activeDay;return false;}
+    readSpread=0;activeDay=target;activeWeek=monday(target);activeMonth=monthStart(target);renderDay();return true;
   }
   function open(target=today()){
     ensureButton();
     const view=ensureView();
     if(!view)return false;
     if(!dayDate(target)||target>today())target=today();
-    if(activeDay&&!save())return false;
+    if(activeDay&&!leaveEdit())return false;
+    readSpread=0;
     activeDay=target;
     activeWeek=monday(target);
     activeMonth=monthStart(target);
@@ -544,27 +659,36 @@
   }
   function openReflection(target=today(),field=null){
     if(!open(target))return false;
+    beginEdit();
     if(illustrated&&window.LifeRPGJournalArtSpread?.focusField?.(field))return true;
     const area=field?get("bjBookPrompt-"+field):get("bjBookPrompt-gratitude");
     requestAnimationFrame(()=>{area?.scrollIntoView?.({behavior:"smooth",block:"center"});area?.focus?.({preventScroll:true});});
     return true;
   }
   function close(){
-    if(!save())return false;
+    if(!leaveEdit())return false;
     app.showView?.("journal");
     return true;
   }
   function initialize(){
+    if(!document.getElementById("bj-reading-fonts")){const fonts=document.createElement("link");fonts.id="bj-reading-fonts";fonts.rel="stylesheet";fonts.href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Quicksand:wght@300;400;500;600;700&display=swap";document.head.append(fonts);}
     ensureButton();
     ensureView();
   }
   // Leaving the book by the sidebar also saves its draft.
   window.addEventListener("life-rpg:view-changed",e=>{
-    if(e?.detail?.view!=="bullet-journal"&&(dirty||pendingPrompts.size||pendingExtras.size))save();
+    if(e?.detail?.view!=="bullet-journal"&&(dirty||pendingPrompts.size||pendingExtras.size)){
+      if(!save()){app.showView?.("bullet-journal");return;}
+    }
+    if(e?.detail?.view==="bullet-journal"&&activeDay&&!editing)renderDay();
+    if(e?.detail?.view==="bullet-journal")scheduleReadLayout();
     if(e?.detail?.view==="bullet-journal"&&!activeDay){
       activeDay=today();activeWeek=monday(activeDay);activeMonth=monthStart(activeDay);renderDay();showChapter("daily");
     }
   });
+  window.addEventListener("resize",scheduleReadLayout);
+  document.fonts?.ready.then(scheduleReadLayout);
+  window.addEventListener("beforeunload",e=>{if(dirty||pendingPrompts.size||pendingExtras.size){e.preventDefault();e.returnValue="";}});
   if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",initialize,{once:true});
   else initialize();
   window.LifeRPGBulletJournalBook={version:VERSION,open,openReflection,openWeekly,openMonth,openCollections,close,save,changeDate,changeWeek,changeMonth,showChapter,getDate:()=>activeDay,getWeek:()=>activeWeek,getMonth:()=>activeMonth,getChapter:()=>chapter};

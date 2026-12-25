@@ -80,6 +80,38 @@ class BookJournalBrowserTests(unittest.TestCase):
         return self.page.evaluate("LifeRPGApp.getState().rewardLedger.events.filter(e=>e.source==='book-journal').length")
 
 
+    def test_journal_categories_are_independent_and_persistent(self):
+        p=self.page
+        p.evaluate("""() => {const s=LifeRPGApp.getState();s.bookLibrary.items.push(
+            {id:'k',title:'Knowledge',kind:'book',role:'knowledge',status:'finished'},
+            {id:'j',title:'Japanese',kind:'book',role:'japanese',status:'finished'},
+            {id:'u',title:'Unclassified',kind:'book',status:'finished'});
+            LifeRPGApp.saveState();LifeRPGBookJournal.open();}""")
+        p.locator("[data-bj-mode=shelf]").click()
+        self.assertEqual({"audio","u"},set(p.locator("[data-bj-open]").evaluate_all("els=>els.map(e=>e.dataset.bjOpen)")))
+        p.locator("[data-bj-category=manga]").check()
+        self.assertTrue(p.locator("[data-bj-open=m]").is_visible())
+        p.locator("[data-bj-category=knowledge]").check()
+        self.assertTrue(p.locator("[data-bj-open=k]").is_visible())
+        self.assertEqual(0,p.locator("[data-bj-open=j]").count())
+        p.locator("[data-bj-category=japanese]").check()
+        self.assertTrue(p.locator("[data-bj-open=j]").is_visible())
+        p.locator("[data-bj-category=manga]").uncheck()
+        p.reload(wait_until="domcontentloaded")
+        p.evaluate("LifeRPGBookJournal.open()")
+        p.locator("[data-bj-mode=shelf]").click()
+        self.assertTrue(p.locator("[data-bj-category=knowledge]").is_checked())
+        self.assertTrue(p.locator("[data-bj-category=japanese]").is_checked())
+        self.assertFalse(p.locator("[data-bj-category=manga]").is_checked())
+        self.assertEqual("Keep original notes",p.evaluate("LifeRPGLibrary.findBook('m').notes"))
+        p.locator("[data-bj-open=audio]").click()
+        p.locator("[data-bj-nav] [data-bj-tab=thoughts]").click()
+        self.assertEqual(2,p.locator(".bj-editor-shell .bj-reading-page").count())
+        p.locator("[data-bj-prompt=review]").fill("Discard this")
+        p.once("dialog",lambda d:d.accept())
+        p.locator("[data-bj-cancel-edit]").click()
+        self.assertEqual(0,p.evaluate("LifeRPGApp.getState().bookJournalV1.entries?.length||0"))
+
     def test_collected_reading_journal_index_and_reviews(self):
         p=self.page
         p.evaluate("""() => {
@@ -245,6 +277,7 @@ class BookJournalBrowserTests(unittest.TestCase):
         # A tracker removal neither erases nor rewards the journal archive.
         p.evaluate("LifeRPGApp.getState().bookLibrary.items=LifeRPGApp.getState().bookLibrary.items.filter(b=>b.id!=='m');LifeRPGApp.saveState();LifeRPGBookJournal.open()")
         p.locator("[data-bj-mode=shelf]").click()
+        p.locator("[data-bj-category=manga]").check()
         p.locator("[data-bj-open=m]").click()
         p.locator("[data-bj-nav] [data-bj-tab=ratings]").click()
         self.assertEqual("4.5",p.locator("[data-bj-rating=overall]").input_value())

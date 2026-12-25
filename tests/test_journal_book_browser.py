@@ -3,6 +3,7 @@
 Uses synthetic localStorage only; no cloud connection, HealthKit or personal data.
 """
 import functools
+import os
 import http.server
 import pathlib
 import re
@@ -26,12 +27,13 @@ class JournalBookBrowserTests(unittest.TestCase):
         cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
         cls.thread.start()
         cls.playwright = sync_playwright().start()
-        cls.browser = cls.playwright.chromium.launch(headless=True, args=["--no-sandbox"])
+        cls.browser = cls.playwright.chromium.launch(headless=True, args=["--no-sandbox"], executable_path=os.environ.get("CHROMIUM_PATH"))
         html = (ROOT / "index.html").read_text()
         html = re.sub(r"<script\b[^>]*>.*?</script>", "", html, flags=re.S)
         html = re.sub(r"<link\b[^>]*>", "", html)
         cls.html = html.replace("</body>",
             '<style>.hidden{display:none!important}.view:not(.active){display:none!important}</style>'
+            '<link rel="stylesheet" href="/book-journal.css"><link rel="stylesheet" href="/journal-paper-notebook.css">'
             '<script src="/data/quests.js"></script>'
             '<script src="/pako.min.js"></script>'
             '<script src="/app.js"></script>'
@@ -73,16 +75,50 @@ class JournalBookBrowserTests(unittest.TestCase):
         else:
             route.abort()
 
+    def test_personal_reader_pagination_cancel_and_archive(self):
+        p=self.page
+        text="".join(f"Paragraph {i}: synthetic text <literal> ✨\n" for i in range(170))
+        p.evaluate("(text)=>{const s=LifeRPGApp.getState();s.journal.entries['2020-04-17']={date:'2020-04-17',bookNote:text,gratitude:'Keep this old reflection'};LifeRPGApp.saveState();}",text)
+        p.evaluate("LifeRPGBulletJournalBook.open('2020-04-17')")
+        p.wait_for_selector("#bjPersonalReader .bj-reading-page")
+        self.assertFalse(p.locator("#bjBookText").is_visible())
+        chunks=[]
+        for _ in range(100):
+            for paper in p.locator("#bjPersonalReader .bj-reading-paper-content").all():
+                self.assertLessEqual(paper.evaluate("el=>el.scrollHeight-el.clientHeight"),2)
+                chunks.extend(paper.locator(".bj-reading-text").all_text_contents())
+            btn=p.locator("[data-bj-action=read-next]")
+            if btn.is_disabled():break
+            btn.click()
+        self.assertIn(text,"".join(chunks))
+        p.locator("[data-bj-action=edit]").click()
+        p.locator("#bjBookText").fill("Discard this")
+        p.locator("[data-bj-action=cancel-edit]").click()
+        self.assertEqual(text,p.evaluate("LifeRPGApp.getState().journal.entries['2020-04-17'].bookNote"))
+        p.locator("[data-bj-action=edit]").click()
+        p.locator("#bjBookText").fill("A saved edit")
+        p.locator("[data-bj-action=finish-edit]").click()
+        p.locator("[data-bj-action=today]").click()
+        p.locator("#bjPersonalArchive").select_option("2020-04-17")
+        p.wait_for_function("document.querySelector('#bjPersonalReader').textContent.includes('A saved edit')")
+        p.set_viewport_size({"width":390,"height":844})
+        p.wait_for_timeout(200)
+        self.assertTrue(p.locator("#bjPersonalReader").is_visible())
+        self.assertEqual("Keep this old reflection",p.evaluate("LifeRPGApp.getState().journal.entries['2020-04-17'].gratitude"))
+        p.reload(wait_until="domcontentloaded")
+        p.evaluate("LifeRPGBulletJournalBook.open('2020-04-17')")
+        p.wait_for_function("document.querySelector('#bjPersonalReader').textContent.includes('A saved edit')")
+
     def test_daily_prompt_writes_same_entry_and_survives_reload_without_duplicate_reward(self):
         self.page.evaluate("LifeRPGJournal.openReflection()")
         self.assertTrue(self.page.locator("#view-bullet-journal.active").count()==1)
         self.assertEqual(1,self.page.locator("#bjBookPrompt-gratitude").count())
         self.assertEqual(1,self.page.locator("#bjBookText").count())
         self.page.locator("#bjBookPrompt-gratitude").fill("A synthetic sunshine moment.")
-        self.page.locator("#bjBookText").click()
+        self.page.evaluate("LifeRPGBulletJournalBook.save()")
         self.page.wait_for_function("""day => LifeRPGApp.getState().journal.entries[day]?.gratitude === 'A synthetic sunshine moment.'""",arg=self.day)
         self.page.locator("#bjBookText").fill("A private synthetic notebook note.")
-        self.page.locator("#bjBookDayTitle").click()
+        self.page.locator("[data-bj-action=finish-edit]").click()
         self.page.wait_for_function("""day => LifeRPGApp.getState().journal.entries[day]?.bookNote === 'A private synthetic notebook note.'""",arg=self.day)
         self.assertEqual(1,self.page.evaluate("""day => LifeRPGApp.getState().rewardLedger.events.filter(
           e => e.source==='journal-reflection-base' && e.sourceId===day+':base-v0310').length""",arg=self.day))
@@ -99,7 +135,7 @@ class JournalBookBrowserTests(unittest.TestCase):
     def test_journal_book_navigation_does_not_erase_prompt(self):
         self.page.evaluate("LifeRPGJournal.openReflection()")
         self.page.locator("#bjBookPrompt-smallWin").fill("Synthetic small win")
-        self.page.locator("#bjBookText").click()
+        self.page.evaluate("LifeRPGBulletJournalBook.save()")
         self.page.wait_for_function("""day => LifeRPGApp.getState().journal.entries[day]?.smallWin === 'Synthetic small win'""",arg=self.day)
         self.page.locator("#view-bullet-journal [data-bj-chapter='weekly']").first.click()
         self.page.locator("#bjBookWeeklySpread [data-bj-chapter='daily']").click()
@@ -114,7 +150,9 @@ class JournalBookBrowserTests(unittest.TestCase):
         self.page.add_style_tag(content="#mobileCloudGate{display:none!important}")
         self.page.evaluate("LifeRPGBulletJournalBook.open()")
         self.assertEqual(0,self.page.locator("#bjArtPaper").count())
-        self.assertTrue(self.page.locator(".bj-daily-left #bjBookText").is_visible())
+        self.assertTrue(self.page.locator("#bjPersonalReader").is_visible())
+        self.page.locator("[data-bj-action=edit]").click()
+        self.assertTrue(self.page.locator(".bj-daily-right #bjBookText").is_visible())
         self.page.locator("#bjBookText").fill("My paper notebook")
         self.page.locator("[data-bj-action=layout]").click()
         self.assertTrue(self.page.locator("#bjArtPaper #bjBookText").is_visible())
