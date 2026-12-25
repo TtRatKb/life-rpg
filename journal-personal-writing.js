@@ -129,7 +129,12 @@
   const app=()=>window.LifeRPGApp;
   const account=()=>window.LifeRPGCloudStatus?.snapshot()?.uid||null;
   const allCollections=root=>[...BUILTINS,...list(root.journal?.personalPromptCollectionsV1)];
-  const knownIds=root=>new Set(allCollections(root).flatMap(c=>list(c.questions).map(q=>q.id)));
+  function knownIds(root){
+    const ids=new Set(allCollections(root).flatMap(c=>list(c.questions).map(q=>q.id)));
+    // A deleted custom question can still be identified by its historical answer.
+    for(const entry of Object.values(root.journal?.entries||{}))for(const answer of list(dataOf(entry).promptAnswers))if(nonempty(answer.promptId))ids.add(answer.promptId);
+    return ids;
+  }
   const currentEntry=(root,day)=>root.journal.entries[day];
   function transaction(root,uid,day,expected,next,source){
     if(app().getState()!==root||account()!==uid)throw Error("Account changed. Close this form and open it again.");
