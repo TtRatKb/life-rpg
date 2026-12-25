@@ -73,3 +73,18 @@
 .bj-overview-options>div{display:flex;flex-wrap:wrap;gap:6px 16px;padding:8px 0}
 .bj-overview-options label{display:inline-flex;align-items:center;gap:4px;cursor:pointer}
 .bj-overview-options small,.bj-overview-options [role=status]{display:block}
+.bj-writing-dialog{box-sizing:border-box;width:min(720px,94vw);max-height:88dvh;overflow:auto;background:#faf5f0;color:#433739;border:1px solid #d5b9ba;border-radius:12px;padding:20px;font-family:Quicksand,system-ui,sans-serif}
+.bj-writing-dialog::backdrop{background:#30252899}
+.bj-writing-header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:16px}
+.bj-writing-header h2{flex:1;margin:0;font:1.55rem "DM Serif Display",Georgia,serif}
+.bj-writing-body{display:flex;flex-direction:column;gap:12px;min-width:0}
+.bj-writing-field{display:flex;flex-direction:column;gap:6px;min-width:0;font-weight:500;overflow-wrap:anywhere}
+.bj-writing-field:has(input[type=checkbox]){flex-direction:row-reverse;justify-content:flex-end;align-items:center}
+.bj-writing-dialog input:not([type=checkbox]),.bj-writing-dialog textarea,.bj-writing-dialog select{width:100%;min-width:0;box-sizing:border-box;background:#fffdf9;color:#433739;border:1px solid #c9b3b3;border-radius:6px;padding:9px;font:inherit}
+.bj-writing-dialog textarea{resize:vertical;min-height:64px}
+.bj-writing-dialog button{background:#e8dcda;color:#493b3e;border:1px solid #cbb6b3;border-radius:6px;padding:8px 12px;font:inherit;cursor:pointer}
+.bj-writing-dialog button:disabled{opacity:.5;cursor:default}
+.bj-writing-dialog fieldset,.bj-writing-item,.bj-writing-preview{min-width:0;border:1px solid #e1ccca;border-radius:8px;padding:12px;margin:8px 0;display:flex;flex-direction:column;gap:8px}
+.bj-writing-dialog p{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0}
+.bj-writing-dialog h3,.bj-writing-dialog h4{margin:4px 0}
+.bj-writing-status{margin-top:12px!important;font-weight:500}

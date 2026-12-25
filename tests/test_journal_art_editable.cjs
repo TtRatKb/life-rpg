@@ -89,3 +89,31 @@ console.log('Art journal: image-backed genuine editors, canonical saved fields, 
  vm.runInContext("user={uid:'B'};days=new Map()",ctx);
  assert.equal(api.isEnabled('symptoms'),false);
 }
+
+// Phase 4: strict external contract and lossless preview/merge, without a save.
+(async()=>{
+ const vm=require('node:vm'),{webcrypto}=require('node:crypto'),window={};
+ vm.runInNewContext(read('journal-personal-writing.js'),{window,crypto:webcrypto,TextEncoder});
+ const api=window.LifeRPGPersonalWriting,plain=v=>JSON.parse(JSON.stringify(v));
+ const schema='life-rpg-personal-journal-v1',date='2024-02-29',known=new Set(['builtin-checkout-1']);
+ const raw={schema,date,reflection:'Meine Reflexion <script>literal</script> 🌸',sections:{highlights:['Tea','Tea'],ideas:['Idea'],ignored:['secret']},promptAnswers:[{question:'Question?',answer:'Answer',promptId:'unknown'}],taskSuggestions:[{title:'Finish',action:'complete',dueDate:'2024-03-01',durationMinutes:20,project:'Home'}],health:{steps:100},rewardLedger:{}};
+ const checked=api.validate(JSON.stringify(raw),known),p=plain(checked.payload);
+ assert.equal(checked.warnings.length,4);assert.ok(!('health' in p));assert.ok(!('promptId' in p.promptAnswers[0]));
+ for(const invalid of ['{','[]',{...raw,schema:'bad'},{...raw,date:'2023-02-29'},{schema,date},{schema,date,reflection:10},{schema,date,sections:{ideas:'wrong'}},{schema,date,promptAnswers:[{question:'q',answer:2}]},{schema,date,taskSuggestions:[{title:'task',action:'delete'}]},{schema,date,taskSuggestions:[{title:'task',action:'create',durationMinutes:0}]},{schema,date,reflection:'x'.repeat(60001)}])assert.throws(()=>api.validate(invalid,known));
+ assert.equal(api.validate({schema,date,reflection:'ä'.repeat(20000)},known).payload.reflection.length,20000);
+ const entry={date,bookNote:'Old note',mood:'Cozy',gratitude:'Keep',dailySpreadV1:{focusText:'Keep'},personalJournalV1:{sections:{highlights:['Tea'],insights:['Keep insight']},promptAnswers:[{id:'a',question:'Question?',answer:'Old answer'}],taskSuggestions:[{id:'t',title:'Finish',action:'complete',durationMinutes:10}],importReceipts:['old']}};
+ const old=JSON.stringify(entry);let n=0,id=()=>String(++n);
+ const merge=api.makePlan(entry,p,'merge',{},id);assert.equal(merge.conflicts.length,3);
+ const choices=Object.fromEntries(merge.conflicts.map(c=>[c.key,'both']));
+ const combined=plain(api.makePlan(entry,p,'merge',choices,id));
+ assert.equal(combined.next.sections.highlights.length,1);assert.equal(combined.next.promptAnswers.length,2);assert.equal(combined.next.taskSuggestions.length,2);
+ assert.ok(combined.reflection.includes('Old note'));assert.equal(combined.next.sections.insights[0],'Keep insight');assert.equal(combined.next.importReceipts[0],'old');
+ const replaced=plain(api.makePlan(entry,{schema,date,sections:{highlights:['New']}},'replace',{},id));
+ assert.equal(replaced.reflection,'Old note');assert.deepEqual(replaced.next.sections.highlights,['New']);assert.equal(replaced.next.promptAnswers[0].id,'a');assert.equal(replaced.next.sections.insights[0],'Keep insight');
+ const appended=api.makePlan(entry,{schema,date,reflection:'New'},'append',{},id);assert.equal(appended.reflection,'Old note\n\nNew');
+ assert.equal(JSON.stringify(entry),old);
+ const a=await api.fingerprint(p),b=await api.fingerprint({...p,date:p.date});assert.equal(a,b);assert.notEqual(a,await api.fingerprint({...p,date:'2024-03-01'}));
+ assert.equal(api.BUILTINS.length,5);assert.equal(new Set(api.BUILTINS.flatMap(c=>c.questions.map(q=>q.id))).size,15);
+ assert.ok(api.readingRows(entry).some(x=>x.text.includes('Old answer')));
+ console.log('Personal Journal: strict import, merge modes, immutable source, stable fingerprints and prompt IDs verified.');
+})().catch(error=>{console.error(error);process.exitCode=1;});

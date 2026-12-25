@@ -38,6 +38,7 @@ class JournalBookBrowserTests(unittest.TestCase):
             '<script src="/pako.min.js"></script>'
             '<script src="/app.js"></script>'
             '<script src="/journal.js"></script>'
+            '<script src="/journal-personal-writing.js"></script>'
             '<script src="/bullet-journal-book.js"></script>'
             '<script src="/journal-art-editable.js"></script>'
             '</body>')
@@ -139,6 +140,101 @@ class JournalBookBrowserTests(unittest.TestCase):
         }""")
         p.wait_for_function("document.querySelector('#bjPersonalReader').textContent.includes('Updated synthetic mood')")
         self.assertEqual('Keep my note',p.evaluate("LifeRPGApp.getState().journal.entries['2020-04-17'].bookNote"))
+
+    def test_personal_import_preview_cancel_merge_reload_and_custom_prompts(self):
+        p = self.page
+        day = "2020-04-17"
+        p.evaluate("""day => {
+          const root=LifeRPGApp.getState();
+          root.journal.entries[day]={date:day,bookNote:'Old note',gratitude:'Keep existing reflection',mood:'Cozy'};
+          LifeRPGBulletJournalBook.open(day);
+        }""", day)
+        payload = '{"schema":"life-rpg-personal-journal-v1","date":"2020-04-17","reflection":"New note <b>literal</b>","sections":{"highlights":["Cozy tea"],"ideas":["Keep private"]},"taskSuggestions":[{"title":"Send mail","action":"create"}]}'
+        before = p.evaluate("JSON.stringify(LifeRPGApp.getState().rewardLedger.events)")
+        def import_form():
+            p.locator("[data-bj-action=import]").click()
+            dialog = p.locator("#bjPersonalWritingDialog")
+            dialog.get_by_label("Paste the returned JSON").fill(payload)
+            dialog.get_by_role("button", name="Validate & review").click()
+            return dialog
+        d = import_form()
+        d.get_by_role("button", name="Preview result").click()
+        d.get_by_text("Resolve conflict", exact=False).wait_for()
+        d.get_by_role("button", name="Close", exact=True).click()
+        self.assertEqual("Old note",p.evaluate("LifeRPGApp.getState().journal.entries['2020-04-17'].bookNote"))
+        d=import_form()
+        d.get_by_label("Ideas",exact=True).uncheck()
+        d.get_by_role("button",name="Preview result").click()
+        d.get_by_text("Resolve conflict",exact=False).wait_for()
+        d.locator("fieldset").filter(has_text="Resolve conflict").locator("select").select_option("both")
+        d.get_by_role("button",name="Apply selected content").click()
+        p.wait_for_function("!document.querySelector('#bjPersonalWritingDialog')")
+        state=p.evaluate("""() => LifeRPGApp.getState().journal.entries['2020-04-17']""")
+        self.assertEqual("Old note\n\nNew note <b>literal</b>",state["bookNote"])
+        self.assertEqual("Keep existing reflection",state["gratitude"])
+        self.assertEqual(["Cozy tea"],state["personalJournalV1"]["sections"]["highlights"])
+        self.assertNotIn("ideas",state["personalJournalV1"]["sections"])
+        self.assertEqual("Send mail",state["personalJournalV1"]["taskSuggestions"][0]["title"])
+        self.assertEqual(before,p.evaluate("JSON.stringify(LifeRPGApp.getState().rewardLedger.events)"))
+        p.reload(wait_until="domcontentloaded")
+        p.evaluate("LifeRPGBulletJournalBook.open('2020-04-17')")
+        d=import_form()
+        d.get_by_label("Ideas",exact=True).uncheck()
+        d.get_by_role("button",name="Preview result").click()
+        d.get_by_text("This exact selected content was already imported.",exact=False).wait_for()
+        self.assertTrue(d.get_by_role("button",name="Apply selected content").is_disabled())
+        d.get_by_role("button",name="Close",exact=True).click()
+        p.locator("[data-bj-action=guided]").click()
+        d=p.locator("#bjPersonalWritingDialog")
+        d.get_by_role("button",name="Manage my collections").click()
+        d.get_by_role("button",name="New collection").click()
+        d.get_by_label("Collection name").fill("My questions")
+        d.get_by_role("button",name="Add question").click()
+        d.get_by_label("Question",exact=True).fill("Original question?")
+        d.get_by_role("button",name="Save collections").click()
+        d.get_by_label("Original question?").fill("Historical answer")
+        d.get_by_role("button",name="Save answers").click()
+        p.locator("[data-bj-action=guided]").click()
+        d=p.locator("#bjPersonalWritingDialog")
+        d.get_by_role("button",name="Manage my collections").click()
+        d.get_by_label("Question",exact=True).fill("Renamed question?")
+        d.get_by_role("button",name="Save collections").click()
+        d.get_by_role("button",name="Close",exact=True).click()
+        historic=p.evaluate("LifeRPGApp.getState().journal.entries['2020-04-17'].personalJournalV1.promptAnswers[0]")
+        self.assertEqual("Original question?",historic["question"])
+        self.assertEqual("Historical answer",historic["answer"])
+        self.assertEqual(historic["promptId"],p.evaluate("LifeRPGApp.getState().journal.personalPromptCollectionsV1[0].questions[0].id"))
+
+    def test_personal_import_wrong_day_replace_and_failed_save(self):
+        p=self.page
+        p.evaluate("""() => {
+          const root=LifeRPGApp.getState();
+          root.journal.entries['2020-04-17']={date:'2020-04-17',bookNote:'Open day unchanged'};
+          root.journal.entries['2020-04-16']={date:'2020-04-16',bookNote:'Replace only this',mood:'Keep mood',gratitude:'Keep gratitude'};
+          LifeRPGBulletJournalBook.open('2020-04-17');
+        }""")
+        p.locator("[data-bj-action=import]").click()
+        d=p.locator("#bjPersonalWritingDialog")
+        d.get_by_label("Paste the returned JSON").fill('{"schema":"life-rpg-personal-journal-v1","date":"2020-04-16","reflection":"New"}')
+        d.get_by_role("button",name="Validate & review").click()
+        d.get_by_label("How to combine with existing writing").select_option("replace")
+        d.get_by_role("button",name="Preview result").click()
+        d.get_by_role("button",name="Apply selected content").wait_for()
+        p.once("dialog",lambda dialog:dialog.dismiss())
+        d.get_by_role("button",name="Apply selected content").click()
+        self.assertEqual("Replace only this",p.evaluate("LifeRPGApp.getState().journal.entries['2020-04-16'].bookNote"))
+        p.evaluate("() => {window.originalJournalSave=LifeRPGApp.saveState; LifeRPGApp.saveState=()=>false;}")
+        p.on("dialog",lambda dialog:dialog.accept())
+        d.get_by_role("button",name="Apply selected content").click()
+        d.get_by_text("Save failed. Nothing was imported.",exact=True).wait_for()
+        self.assertEqual("Replace only this",p.evaluate("LifeRPGApp.getState().journal.entries['2020-04-16'].bookNote"))
+        p.evaluate("() => {LifeRPGApp.saveState=window.originalJournalSave;}")
+        d.get_by_role("button",name="Apply selected content").click()
+        p.wait_for_function("!document.querySelector('#bjPersonalWritingDialog')")
+        self.assertEqual("New",p.evaluate("LifeRPGApp.getState().journal.entries['2020-04-16'].bookNote"))
+        self.assertEqual("Open day unchanged",p.evaluate("LifeRPGApp.getState().journal.entries['2020-04-17'].bookNote"))
+        self.assertEqual("Keep mood",p.evaluate("LifeRPGApp.getState().journal.entries['2020-04-16'].mood"))
+        self.assertEqual("Keep gratitude",p.evaluate("LifeRPGApp.getState().journal.entries['2020-04-16'].gratitude"))
 
     def test_daily_prompt_writes_same_entry_and_survives_reload_without_duplicate_reward(self):
         self.page.evaluate("LifeRPGJournal.openReflection()")

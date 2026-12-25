@@ -4,7 +4,7 @@
   const app = window.LifeRPGApp;
   const journal = window.LifeRPGJournal;
   if (!app?.getState || !app?.saveState || !journal?.getEntry || window.LifeRPGBulletJournalBook) return;
-  const VERSION = "0.31.4-journalbook4";
+  const VERSION = "0.31.4-journalbook5";
   const htmlEscape = value => String(value ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
   const get = id => document.getElementById(id);
   const dateKey = d => [d.getFullYear(), String(d.getMonth()+1).padStart(2,"0"), String(d.getDate()).padStart(2,"0")].join("-");
@@ -294,6 +294,7 @@
     toolbar.className="bj-personal-toolbar";
     toolbar.append(left.querySelector(".bj-book-date-heading"));
     toolbar.insertAdjacentHTML("beforeend",'<div class="bj-personal-controls"><label>Archive <select id="bjPersonalArchive"><option value="">Choose a day</option></select></label><button data-bj-action="edit" type="button">Edit page</button><button data-bj-action="finish-edit" type="button">Save &amp; read</button><button data-bj-action="cancel-edit" type="button">Cancel</button><span id="bjPersonalStatus" role="status"></span></div>');
+    if(window.LifeRPGPersonalWriting)toolbar.querySelector(".bj-personal-controls").insertAdjacentHTML("beforeend",'<button data-bj-action="guided" type="button">Guided reflection</button><button data-bj-action="import" type="button">ChatGPT import</button>');
     toolbar.insertAdjacentHTML("beforeend",'<details class="bj-overview-options"><summary>Day overview modules</summary><div>'+Object.entries(MODULES).map(([id,label])=>'<label><input type="checkbox" data-bj-overview-module="'+id+'"> '+htmlEscape(label)+'</label>').join(" ")+'</div><small>Health and symptoms are optional; imported Health requires a signed-in account.</small><span id="bjOverviewStatus" role="status"></span></details>');
     toolbar.addEventListener("change",e=>{const box=e.target.closest?.("[data-bj-overview-module]");if(!box)return;try{setModule(box.dataset.bjOverviewModule,box.checked);get("bjOverviewStatus").textContent="Saved";}catch(error){box.checked=moduleEnabled(box.dataset.bjOverviewModule);get("bjOverviewStatus").textContent=error.message;}});
     daily.prepend(toolbar);
@@ -318,6 +319,13 @@
       const action=button.dataset.bjAction;
       if(action==="close")close();
       else if(action==="edit"){beginEdit();}
+      else if(action==="guided"||action==="import"){
+        if(!leaveEdit())return;
+        finishEdit();
+        const writing=window.LifeRPGPersonalWriting;
+        const method=action==="guided"?"openGuided":"openImport";
+        writing?.[method](activeDay,day=>{renderDay();noteStatus(day===activeDay?"Saved ✓":"Saved "+day+" ✓");});
+      }
       else if(action==="finish-edit"){if(save(true)){finishEdit();}}
       else if(action==="cancel-edit"){cancelEdit();}
       else if(action==="read-prev"){readSpread--;drawPersonalSpread();}
@@ -593,7 +601,7 @@
     const entry=entryFor(activeDay), extras=extraValues(activeDay);
     const groups=projectDay(activeDay);
     const overview=paginate("My day",groups.length?groups.flatMap(g=>g.items.map((text,i)=>({label:i===0?g.label:"",text}))):[{text:"No recorded data for the selected modules."}]);
-    const rows=[{label:"Notes & thoughts",text:noteFor(activeDay)},...PROMPTS.map(([field,,label])=>({label:field==="yearQuestion"?(entry.yearQuestionPrompt||label):label,text:entry[field]})),{label:"Thought Untangler",text:entry.thoughtUntangler},...EXTRA_FIELDS.map((field,i)=>({label:["Focus for today","Today I will…","Little moments that made me happy"][i],text:extras[field]}))].filter(row=>String(row.text||"").trim());
+    const rows=[{label:"Notes & thoughts",text:noteFor(activeDay)},...PROMPTS.map(([field,,label])=>({label:field==="yearQuestion"?(entry.yearQuestionPrompt||label):label,text:entry[field]})),{label:"Thought Untangler",text:entry.thoughtUntangler},...EXTRA_FIELDS.map((field,i)=>({label:["Focus for today","Today I will…","Little moments that made me happy"][i],text:extras[field]})),...(window.LifeRPGPersonalWriting?.readingRows(entry)||[])].filter(row=>String(row.text||"").trim());
     const reflection=paginate("My reflection",rows);
     readPages=[overview[0],reflection[0],...overview.slice(1),...reflection.slice(1)];
     drawPersonalSpread();
