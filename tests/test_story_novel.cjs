@@ -1,0 +1,55 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const root=path.join(__dirname,'..'), n=require('../story-novel.js');
+const read=f=>fs.readFileSync(path.join(root,f),'utf8');
+const pack=n.validatePack(JSON.parse(Buffer.from(read('content/NOVEL_001.dat'),'base64')));
+const oldKey=Buffer.from('LifeRPG-SP4-chapter-continuity-shield-v1'),oldBytes=Buffer.from(read('content/SP_004.dat'),'base64');
+const original=JSON.parse(Buffer.from(oldBytes.map((v,i)=>v^oldKey[i%oldKey.length])));
+assert.deepEqual(pack.chapters.map(c=>c.id),['N001','N002','N003']);
+let count=0;
+for(const c of pack.chapters){
+ const wc=c.nodes.filter(b=>b.type==='beat').flatMap(b=>b.content).map(b=>b.text).join(' ').trim().split(/\s+/).length;
+ assert.equal(wc,c.wordCount);assert.ok(wc>=2000&&wc<=3000);
+ const old=original.scenes.find(s=>s.id===c.sourceSceneId);assert.ok(old);
+ for(const ch of c.nodes.filter(s=>s.type==='choice')){
+  const [id,node]=ch.legacyKey.split(':');assert.equal(id,old.id);
+  const oldChoice=old.nodes.find(b=>b.id===node);assert.ok(oldChoice);
+  assert.deepEqual(ch.options.map(o=>o.id).sort(),oldChoice.options.map(o=>o.id).sort());count++;
+ }
+}
+assert.equal(count,6);
+const [a,b,c]=pack.chapters;
+const state={storyEnergy:38,flags:{important:true},inventory:{coins:99},story:{packId:'SP_004',unlockedSceneIds:[a.sourceSceneId],completedSceneIds:[b.sourceSceneId],activeSceneId:c.sourceSceneId,readerStep:3,choiceSelections:{'V2_001:c1_reply':'dry'},bonds:{mina:17},relationships:{mina:{affinity:9}},social:{seenTalkIds:['old']}}};
+const before=structuredClone(state);assert.ok(n.entitled(state.story,a));assert.ok(n.entitled(state.story,b));assert.ok(!n.entitled(state.story,c));
+assert.throws(()=>n.grant(state.story,c));n.grant(state.story,a);n.grant(state.story,c,true);
+const first=a.nodes.find(x=>x.type==='choice'),second=a.nodes.filter(x=>x.type==='choice')[1];
+assert.equal(n.selections(state.story,pack.chapters)[a.id+':'+first.id],'dry');
+assert.equal(n.select(state.story,a,first,'open',pack.chapters),false);
+assert.equal(n.select(state.story,a,second,'yes_cautious',pack.chapters),true);
+assert.equal(n.select(state.story,a,second,'yes_dry',pack.chapters),false);
+n.setCursor(state.story,a,a.nodes[2]);assert.equal(n.resume(state.story,a,a.nodes),2);assert.equal(n.resume(state.story,{...a,revision:2},a.nodes),0);
+const cb=b.nodes.flatMap(x=>x.content||[]).find(x=>x.callback);assert.ok(cb);assert.notEqual(n.textFor(cb,n.selections(state.story,pack.chapters)),cb.callback.fallback);
+n.finish(state.story,a);n.finish(state.story,a);assert.deepEqual(state.story.novel.completed,[a.id]);assert.equal(n.resume(state.story,a,a.nodes),0);
+const check=structuredClone(state);delete check.story.novel;assert.deepEqual(check,before);
+const storage=new Map(), fake={getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v)};
+const schema='life-rpg-novel-import-v1', prose={id:'b01',type:'beat',content:[{kind:'prose',text:'Private draft'}]};
+const chapter={id:'MY_1',title:'Private',revision:1,nodes:[prose]};
+const snap=n.readLocal(fake),document=JSON.stringify({schema,kind:'chapter',chapter});
+const plan=n.previewImport(document,'append',snap.draft,pack);
+assert.equal(storage.size,0);n.commitLocal(plan,snap,fake);assert.throws(()=>n.commitLocal(plan,snap,fake));
+assert.throws(()=>n.previewImport(document,'append',n.readLocal(fake).draft,pack));
+let next=n.readLocal(fake);
+const section={...prose,id:'b02'};
+let add=n.previewImport(JSON.stringify({schema,kind:'section',chapterId:chapter.id,section}),'append',next.draft,pack);
+n.commitLocal(add,next,fake);next=n.readLocal(fake);
+assert.equal(next.draft.chapters.MY_1.nodes.length,2);
+let replace=n.previewImport(JSON.stringify({schema,kind:'section',chapterId:chapter.id,section:{...prose,content:[{kind:'prose',text:'Revised'}]}}),'replace',next.draft,pack);
+assert.equal(replace.next.chapters.MY_1.nodes.length,2);assert.equal(replace.next.history.length,2);n.commitLocal(replace,next,fake);
+assert.throws(()=>n.previewImport(JSON.stringify({schema,kind:'chapter',chapter:{...chapter,id:'constructor'}}),'append',snap.draft,pack));
+assert.throws(()=>n.previewImport(JSON.stringify({schema,kind:'chapter',chapter:{...chapter,nodes:[{...prose,effects:[{type:'reward'}]}]}}),'append',snap.draft,pack));
+assert.throws(()=>n.previewImport(JSON.stringify({schema,kind:'chapter',chapter:{...chapter,nodes:[prose,prose]}}),'append',snap.draft,pack));
+assert.deepEqual(n.previewImport(JSON.stringify({schema,kind:'section',chapterId:a.id,section:{...prose,id:'new'}}),'append',snap.draft,pack).next.chapters[a.id].nodes.length,a.nodes.length+1);
+assert.deepEqual(JSON.parse(Buffer.from(read('content/NOVEL_001.dat'),'base64')),pack);
+global.LifeRPGCloudStatus={snapshot:()=>({uid:'different',ready:true,settled:true})};
+assert.equal(Object.keys(n.readLocal(fake).draft.chapters).length,0);assert.throws(()=>n.commitLocal(plan,snap,fake));delete global.LifeRPGCloudStatus;
+assert.ok(read('index.html').includes('story-novel.js?v=0.31.4-novel1'));assert.ok(read('service-worker.js').includes('content/NOVEL_001.dat?v=1'));
+console.log('Novel: 3 chapters, 6 mapped choices, isolated progress/rewards, safe local import/replacement and account isolation verified.');

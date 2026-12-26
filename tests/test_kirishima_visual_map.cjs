@@ -141,7 +141,7 @@ const sw = content('service-worker.js');
 const prefix = '0.31.4-kirishima-nine1';
 const heroPrefix = '0.31.4-kirishima-hero1';
 assert.ok(html.indexOf('kirishima-visual-map.js?v=' + heroPrefix) > 0);
-assert.ok(html.indexOf('kirishima-visual-map.js?v=' + heroPrefix) < html.indexOf('story-ui.js?v=' + prefix));
+assert.ok(html.indexOf('kirishima-visual-map.js?v=' + heroPrefix) < html.indexOf('story-ui.js?v=0.31.4-novel1'));
 for (const file of ['kirishima-visual-map.js','story-engine.js']) {
   assert.ok(sw.includes(`./${file}?v=${heroPrefix}`));
   assert.ok(html.includes(`${file}?v=${heroPrefix}`));
@@ -151,7 +151,9 @@ assert.ok(content('story-engine.js').includes(`content/SP_004.dat?v=${heroPrefix
 const pwaVersion = content('pwa.js').match(/const VERSION = "([^"]+)"/)?.[1];
 assert.ok(pwaVersion, 'PWA version must be readable');
 assert.ok(sw.includes(`const CACHE_NAME = "life-rpg-v${pwaVersion}"`), 'PWA and service worker cache versions must match');
-for (const file of ['story-ui.js','companion-moments.js',
+assert.ok(sw.includes('./story-ui.js?v=0.31.4-novel1'));
+assert.ok(html.includes('story-ui.js?v=0.31.4-novel1'));
+for (const file of ['companion-moments.js',
   'living-world-v3.js','dreamscape.js']) {
   assert.ok(sw.includes(`./${file}?v=${prefix}`), `PWA must refresh ${file}`);
   assert.ok(html.includes(`${file}?v=${prefix}`), `HTML must refresh ${file}`);
