@@ -68,3 +68,15 @@
 .sg-music-recovery-dz34 p{margin:0;color:#846878;line-height:1.45;font-size:.78rem}
 .sg-music-recovery-dz34 button{margin-top:.25rem}
 .sg-music-recovery-dz34 button:disabled{opacity:.5;cursor:not-allowed}
+
+/* Mini discovery remains usable in puzzle focus and native puzzle dialogs. */
+.sg-mini-player button:disabled{opacity:.55;cursor:default}
+.sg-mini-player [hidden]{display:none!important}
+.sg-mini-player{bottom:max(.65rem,env(safe-area-inset-bottom))}
+.sg-mini-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.sg-mini-actions button{min-width:0;white-space:normal;overflow-wrap:anywhere}
+.sg-mini-identity{display:grid;gap:.35rem;margin-top:.4rem}
+.sg-mini-identity button{text-align:left;display:grid;gap:.2rem}
+.sg-mini-identity small{font-size:.72rem;overflow-wrap:anywhere}
+.sg-mini-in-dialog{position:sticky;bottom:0;right:auto;left:auto;margin:.5rem 0 0 auto;width:min(430px,100%);box-sizing:border-box}
+@media(max-width:600px){.sg-mini-player{bottom:max(.45rem,env(safe-area-inset-bottom))}.sg-mini-in-dialog{bottom:0}}

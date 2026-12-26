@@ -39,6 +39,9 @@ on:
       - 'daily.js'
       - 'library.js'
       - 'shop.js'
+      - 'sound-garden.js'
+      - 'sound-garden.css'
+      - 'tests/test_sound_garden_mini_browser.py'
       - 'app.js'
       - 'cloud-save.js'
       - 'tests/test_coin_reset.cjs'
@@ -135,6 +138,9 @@ on:
       - 'daily.js'
       - 'library.js'
       - 'shop.js'
+      - 'sound-garden.js'
+      - 'sound-garden.css'
+      - 'tests/test_sound_garden_mini_browser.py'
       - 'app.js'
       - 'cloud-save.js'
       - 'tests/test_coin_reset.cjs'
@@ -243,6 +249,7 @@ jobs:
           node --check library.js
           node --check daily.js
           node --check shop.js
+          node --check sound-garden.js
           node --check app.js
           node --input-type=module --check < cloud-save.js
       - name: Test calendar math, optional branches and safe saves
@@ -288,6 +295,8 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_story_novel_browser.py' -v
       - name: Browser smoke test for one-time coin reset
         run: python -m unittest discover -s tests -p 'test_coin_reset_browser.py' -v
+      - name: Browser smoke test for persistent Sound Garden Discovery Player
+        run: python -m unittest discover -s tests -p 'test_sound_garden_mini_browser.py' -v
       - name: Browser smoke test for reading formats
         run: python -m unittest discover -s tests -p 'test_reading_library_browser.py' -v
       - name: Browser smoke test for Book Journal, rewards and archive
