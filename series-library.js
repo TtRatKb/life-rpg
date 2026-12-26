@@ -282,7 +282,7 @@
       const plan={id:uid('watch-plan'),seriesId:id,episodeId,watchCycleId:item.activeCycleId,startAt:start.toISOString(),endAt:end.toISOString(),createdAt:new Date().toISOString()};model().plans.push(plan);return {ok:true,plan};});
   }
   function removePlan(id){return transaction(()=>{model().plans=model().plans.filter(p=>p.id!==id);return {ok:true};});}
-  function eligibleItems(){if(app.getState().seriesLibrary?.schemaVersion!==1)return [];return model().items.filter(item=>!item.archivedAt && ['want','watching'].includes(item.status) && nextEpisode(item) && item.motivation!=='low');}
+  function eligibleItems(){if(app.getState().seriesLibrary?.schemaVersion!==1)return [];return model().items.filter(item=>!item.archivedAt && ['want','watching','paused'].includes(item.status) && nextEpisode(item) && item.motivation!=='low');}
   function completion(pick){const log=model().logs.find(l=>!l.undone&&!l.historical&&l.seriesId===pick.sourceId&&l.episodeId===pick.seriesEpisodeId&&l.watchCycleId===pick.seriesCycleId&&+new Date(l.at)>=Number(pick.pickedAt||0));return {done:Boolean(log),progress:log?1:0,progressText:log?'Episode watched ✓':'One episode, whenever you feel like it'};}
 
   // TVmaze used to return results directly. Keep it independent of anime fallbacks:
@@ -380,7 +380,7 @@
       provider:{name:'TVmaze',id:result.id,url:result.url,license:'CC BY-SA',snapshotAt:new Date().toISOString(),snapshot:{title:result.title,year:result.year}}};
   }
 
-  function open(id,episodeId=null,options={}){selected=id;const item=find(id);if(!item)return;if(options.startWatching && item.status==='want' && !item.archivedAt){const result=updateItem(id,{status:'watching'});if(!result.ok)return;}app.showView?.('series');render();const dialog=document.getElementById('seriesDetail');dialog.dataset.episodeId=episodeId||nextEpisode(item)?.id||'';detail();if(!dialog.open)dialog.showModal();}
+  function open(id,episodeId=null,options={}){selected=id;const item=find(id);if(!item)return;if(options.startWatching && ['want','paused'].includes(item.status) && !item.archivedAt){const result=updateItem(id,{status:'watching'});if(!result.ok)return;}app.showView?.('series');render();const dialog=document.getElementById('seriesDetail');dialog.dataset.episodeId=episodeId||nextEpisode(item)?.id||'';detail();if(!dialog.open)dialog.showModal();}
   function options(values,current){return Object.entries(values).map(([id,title])=>`<option value="${escape(id)}" ${id===current?'selected':''}>${escape(title)}</option>`).join('');}
   function cover(item){return item.cover?`<img src="${escape(item.cover)}" alt="" loading="lazy" referrerpolicy="no-referrer" data-series-cover>`:'<span class="series-placeholder" aria-hidden="true">📺</span>';}
   function attribution(item){return item.provider?.name==='TVmaze'?`<p class="muted">Metadata: <a href="${escape(safeURL(item.provider.url)||'https://www.tvmaze.com')}" target="_blank" rel="noopener noreferrer">TVmaze</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA</a> · editable snapshot</p>`:'';}

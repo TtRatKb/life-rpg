@@ -2223,6 +2223,7 @@
       </label>
 
       <label>Ownership<select id="bookOwnership"><option value="unknown">Not specified</option><option value="kindle">Owned on Kindle</option><option value="owned">Owned (selected format)</option><option value="unowned">Not owned yet</option></select></label>
+      <fieldset id="bookDnfFeedback" class="hidden"><legend>Why did you stop? (optional)</legend><label>Reason<select id="bookDnfReason"><option value="">Prefer not to say</option><option value="timing">Not the right time</option><option value="style">Writing style (less weight for this author)</option><option value="series">Not enjoying this series</option><option value="plot">Plot</option><option value="characters">Characters</option><option value="content">Content or tropes</option><option value="other">Other</option></select></label><small>Only explicitly selected saved tags lower the priority of books sharing those tags.</small><div id="bookDnfTags"></div></fieldset>
       <label id="bookDnfSeriesOption" class="library-check-v16 hidden"><input id="bookDnfSeries" type="checkbox"/><span><strong>Discontinue this entire series</strong><small>Mark all tracked unfinished volumes by this author DNF; finished books and progress stay intact.</small></span></label>
       <div id="bookQuickPreview" class="library-quick-preview-v16"></div>
       <div id="bookRewardHint" class="collection-reward-hint-v291">New book · up to <strong>+0.4 🔥 · +2 XP</strong> from Life RPG upkeep today.</div>
@@ -2992,9 +2993,11 @@ League of Legends — PC" required></textarea></label>
         <label>Status<select id="adventureStatus"><option value="active">Active</option><option value="paused">Paused</option><option value="finished">Finished</option></select></label>
         <label>Energy needed<select id="adventureEnergy"><option value="low">☕ Low</option><option value="medium" selected>🌤️ Medium</option><option value="high">⚡ High</option></select></label>
       </div>
-      <label>Typical session length<select id="adventureMinutes"><option value="10">10 minutes</option><option value="15">15 minutes</option><option value="20">20 minutes</option><option value="30" selected>30 minutes</option><option value="45">45 minutes</option><option value="60">1 hour</option><option value="90">1½ hours</option><option value="120">2 hours</option></select></label>
+      <label>Typical session length<select id="adventureMinutes"><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="15">15 minutes</option><option value="20">20 minutes</option><option value="30" selected>30 minutes</option><option value="45">45 minutes</option><option value="60">1 hour</option><option value="90">1½ hours</option><option value="120">2 hours</option></select></label>
 
-      <label class="adventure-next-field-v15">Concrete next action<input id="adventureNextAction" required maxlength="140" placeholder="e.g. Crochet 3 more rounds of the body" /><small>Think finish line, not category: “read chapter 6” instead of “read”; “sew the waistband” instead of “sewing”.</small></label>
+      <label>Planning style<select id="adventurePlanningMode"><option value="single">Just one next action</option><option value="roadmap">Step-by-step roadmap</option></select></label>
+      <label id="adventureRoadmapWrap" class="hidden">Append steps<textarea id="adventureRoadmapInput" rows="5" maxlength="40000" placeholder="One step per line, or paste JSON"></textarea><small>Existing steps and their progress stay intact. For ChatGPT: return JSON with schema life-rpg-adventure-steps-v1 and steps containing label, minutes (5–240), energy (low/medium/high), optional (true/false). Duplicate labels are ignored.</small><span id="adventureRoadmapCount"></span></label>
+      <label class="adventure-next-field-v15" id="adventureNextActionWrap">Concrete next action<input id="adventureNextAction" maxlength="140" placeholder="e.g. Crochet 3 more rounds of the body" /><small>Think finish line, not category: “read chapter 6” instead of “read”; “sew the waistband” instead of “sewing”.</small></label>
 
       <div class="form-grid">
         <label>Progress tracking<select id="adventureProgressMode"><option value="percent">Track percentage</option><option value="simple">No percentage — sessions only</option></select></label>
@@ -3043,7 +3046,8 @@ League of Legends — PC" required></textarea></label>
         <label>Where are you now?<input id="adventureLogProgress" type="number" min="0" max="100" step="1" value="0" /></label>
         <div id="adventureLogQuickProgress" class="adventure-log-quick-v15"></div>
       </div>
-      <label>Next action after this <span class="muted">(optional)</span><input id="adventureLogNextAction" maxlength="140" placeholder="e.g. Attach the eyes" /><small>Leave blank if the current next action still applies.</small></label>
+      <label id="adventureLogCompleteWrap" class="library-check-v16"><input id="adventureLogCompleteAction" type="checkbox" checked/> Finish this next action</label>
+      <label>Next action after this <span class="muted">(optional)</span><input id="adventureLogNextAction" maxlength="140" placeholder="e.g. Attach the eyes" /><small>Leave blank to finish this action without planning another. To log partial progress instead, uncheck “Finish this next action”.</small></label>
       <section id="adventureStepWorkspace" class="adventure-step-workspace-v310 hidden">
         <div class="workspace-step-heading-v310"><div><small id="adventureStepWorkspaceType">PROJECT MEMORY</small><strong>Keep what future-you will need</strong></div><span>optional, but rewarded</span></div>
         <p id="adventureStepWorkspaceHint" class="muted"></p>
@@ -3688,19 +3692,19 @@ League of Legends — PC" required></textarea></label>
   <script src="daily-streaks.js?v=0.31.4z"></script>
   <script src="stewardship.js?v=0.31.3a"></script>
   <script src="habits.js?v=0.31.4-refocus-week1"></script>
-  <script src="adventures.js?v=0.31.4ag"></script>
-  <script src="adventure-workspace.js?v=0.31.4c"></script>
+  <script src="adventures.js?v=0.31.4-refocus-library1"></script>
+  <script src="adventure-workspace.js?v=0.31.4-refocus-library1"></script>
   <dialog id="shelfEditor" class="shelf-editor-dialog" aria-label="Bookshelf customization">
     <header><h2>Bookshelf customization</h2></header>
     <div id="shelfPreview"></div><div id="shelfEditorBody"></div>
     <footer><button type="button" class="secondary-button" id="shelfCancel">Cancel</button><button type="button" class="primary-button" id="shelfSave">Save</button></footer>
   </dialog>
   <script src="creative-assets.js?v=2"></script>
-  <script src="library.js?v=0.31.4-bookshelf5"></script>
+  <script src="library.js?v=0.31.4-refocus-library1"></script>
   <script src="book-journal.js?v=20"></script>
   <script src="games.js?v=0.31.4dz43"></script>
-  <script src="series-library.js?v=0.31.4-refocus-data1"></script>
-  <script src="time.js?v=0.31.4-task-time2"></script>
+  <script src="series-library.js?v=0.31.4-refocus-library1"></script>
+  <script src="time.js?v=0.31.4-refocus-library1"></script>
   <script src="my-week.js?v=0.31.4-refocus-week1"></script>
   <script src="universal-timers.js?v=0.31.4-task-time2"></script>
   <script src="inspirations.js?v=0.31.4-refocus-data1"></script>
@@ -3721,7 +3725,7 @@ League of Legends — PC" required></textarea></label>
   <script src="smart-quests.js?v=0.31.0"></script>
   <script src="japanese-practice-library.js?v=0.31.4dz4"></script>
   <script src="holiday-planner.js?v=0.31.4-refocus-week1"></script>
-  <script src="daily.js?v=0.31.4-refocus-daily1"></script>
+  <script src="daily.js?v=0.31.4-refocus-library1"></script>
   <script src="data/year-journal-questions.js?v=0.31.4ar"></script>
   <script src="journal.js?v=0.31.4-soft-floral1"></script>
   <script src="journal-personal-writing.js?v=0.31.4-journalbook5"></script>
@@ -3774,7 +3778,7 @@ League of Legends — PC" required></textarea></label>
   <script type="module" src="cloud-save.js?v=0.31.4-coin-reset1"></script>
   <script src="health-import-core.js?v=0.31.4-healthbatch1"></script>
   <script type="module" src="health-bridge-dz44.js?v=0.31.4-journalbook4"></script>
-  <script src="pwa.js?v=0.31.4-refocus-daily1"></script>
+  <script src="pwa.js?v=0.31.4-refocus-library1"></script>
   <script src="life-hub-v314dk.js?v=0.31.4-renewal-chapter1"></script>
   <script src="creative-hub-v314dl.js?v=0.31.4-refocus-data1"></script>
   <script src="knowledge-workshop.js?v=0.31.4do"></script>

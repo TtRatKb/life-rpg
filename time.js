@@ -536,10 +536,12 @@
   function startAdventureTimer(options = {}) {
     const item = window.LifeRPGAdventures?.getItem?.(options.adventureId);
     if (!item) return false;
-    const step = Array.isArray(item.roadmap) ? item.roadmap.find(entry => entry.id === options.roadmapStepId) : null;
+    const step = window.LifeRPGAdventures?.getCurrentStep?.(item.id);
+    const actionId = step?.id || item.nextActionId || null;
+    if (item.status !== "active" || !item.nextAction || (options.roadmapStepId && actionId !== options.roadmapStepId)) return false;
     const minutes = Math.max(1, Number(options.minutes || step?.minutes || item.sessionMinutes || 30));
     const context = timerContextForAdventure(item);
-    startActive({ mode: "action", categoryId: context.categoryId, subcategory: context.subcategory, label: options.label || step?.label || item.nextAction || item.name, targetMinutes: minutes, breakMinutes: 0, linkedAdventureId: item.id, linkedRoadmapStepId: step?.id || null });
+    startActive({ mode: "action", categoryId: context.categoryId, subcategory: context.subcategory, label: options.label || step?.label || item.nextAction || item.name, targetMinutes: minutes, breakMinutes: 0, linkedAdventureId: item.id, linkedRoadmapStepId: actionId });
     return true;
   }
 
