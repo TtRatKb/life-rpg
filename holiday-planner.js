@@ -60,20 +60,26 @@
     if (m.seedVersion === 1 || (m.breaks || []).some(b => b.id === 'autumn-2026')) return false;
     m.breaks ||= [];
     m.breaks.push({id:'autumn-2026',title:'Herbstferien 2026',start:'2026-10-10',end:'2026-10-25',goals:SEED.map((data,i) => ({id:`autumn26-${String(i+1).padStart(2,'0')}`,title:data[0],group:data[1],priority:data[2],minutes:data[3],effort:data[4],doneAt:'',linkedTodoistId:'',linkedBookId:''}))});
-    m.activeId='autumn-2026'; m.seedVersion=1;
+    if(!m.breaks.some(b=>b.id===m.activeId))m.activeId='autumn-2026'; m.seedVersion=1;
     return true;
   }
   function active() {const m=model(), all=Array.isArray(m.breaks)?m.breaks:[]; return all.find(x=>x.id===m.activeId)||all[all.length-1]||null;}
   function chapterTasks(b=active()) {return Array.isArray(b?.lifeChapter?.tasks)?b.lifeChapter.tasks:[];}
   function goalById(id) {return active()?.goals?.find(g=>g.id===id) || chapterTasks().find(g=>g.id===id) || null;}
-  function createBreak(raw) {
+  function validDate(value){return /^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value+"T12:00:00Z"))&&new Date(value+"T12:00:00Z").toISOString().slice(0,10)===value;}
+  function createBreak(raw,{select=true}={}) {
     const name=String(raw.title||'').trim().slice(0,100);
     const start=String(raw.start||''), end=String(raw.end||'');
-    if(!name || !/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end) || end<start) return false;
-    const m=model();m.breaks.push({id:uid(),title:name,start,end,goals:[]});m.activeId=m.breaks[m.breaks.length-1].id;persist('break-create');return true;
+    if(!name || !validDate(start) || !validDate(end) || end<start) return false;
+    const m=model(), previousId=m.activeId;
+    if(m.breaks.some(b=>b.start===start&&b.end===end&&b.title===name))return false;
+    const entry={id:uid(),title:name,start,end,goals:[]};m.breaks.push(entry);
+    if(select)m.activeId=entry.id;
+    if(persist('break-create',{recoverOnFailure:false})){window.LifeRPGWeekV2?.reconcile?.();window.LifeRPGWeekV2?.render?.();return true;}
+    m.breaks=m.breaks.filter(b=>b.id!==entry.id);m.activeId=previousId;return false;
   }
   function inPeriod(date=today()) {const b=active();return !!b && date>=b.start && date<=b.end;}
-  function persist(source) {const ok=app.saveState({source,suppressUiRefresh:true});if(ok){render();window.LifeRPGDaily?.render?.();}return ok;}
+  function persist(source,options={}) {const ok=app.saveState({source,suppressUiRefresh:true,...options});if(ok){render();window.LifeRPGDaily?.render?.();}return ok;}
   function normalize(raw) {return {id:uid(),title:String(raw.title||'').trim().slice(0,140),group:GROUPS[raw.group]?raw.group:'joy',priority:PRIORITY[raw.priority]?raw.priority:'want',minutes:Math.max(5,Math.min(240,Math.round(Number(raw.minutes)||20))),effort:['low','medium','high'].includes(raw.effort)?raw.effort:'medium',doneAt:'',linkedTodoistId:String(raw.linkedTodoistId||'').slice(0,40),linkedBookId:String(raw.linkedBookId||'').slice(0,100)};}
   function add(raw) {const b=active();if(!b)return null;const item=normalize(raw);if(!item.title)return null;b.goals.push(item);persist('break-goal-add');return item;}
   function linkTodoist(task) {
@@ -208,7 +214,23 @@
   let taskCompanionImport=null,taskCompanionError='';
   function connectTaskCompanionProject(projectId){
     const b=active();if(!b||!taskCompanionImport)return false;
-    b.lifeChapter=projectSnapshot(taskCompanionImport,projectId);taskCompanionImport=null;taskCompanionError='';persist('life-chapter-task-companion-project');return true;
+    const next=projectSnapshot(taskCompanionImport,projectId);
+    archiveReplacedProject(b,next);
+    b.lifeChapter=next;taskCompanionImport=null;taskCompanionError='';persist('life-chapter-task-companion-project');return true;
+  }
+  function archiveReplacedProject(b,next){
+    const previous=b.lifeChapter;
+    if(!previous||previous.projectId===next.projectId)return;
+    const archive=Array.isArray(b.lifeChapterHistory)?b.lifeChapterHistory:(b.lifeChapterHistory=[]);
+    if(!archive.some(item=>item.projectId===previous.projectId&&item.importedAt===previous.importedAt))archive.push(previous);
+  }
+  function archivedProjects(b){
+    return (Array.isArray(b.lifeChapterHistory)?b.lifeChapterHistory:[]).map(chapter=>`<details class="break-import-panel"><summary>${esc(chapter.projectName)} · ${chapter.tasks.filter(isDone).length}/${chapter.tasks.length} erledigt</summary><ul>${chapter.tasks.map(task=>`<li>${isDone(task)?'✓':'○'} ${esc(task.title)}</li>`).join('')}</ul></details>`).join('');
+  }
+  function breakOptions(b){
+    const all=model().breaks||[],date=today();
+    const options=items=>items.map(item=>`<option value="${esc(item.id)}" ${item.id===b.id?'selected':''}>${esc(item.title)} · ${esc(item.start)}–${esc(item.end)}</option>`).join('');
+    return `<optgroup label="Aktuell &amp; geplant">${options(all.filter(item=>item.end>=date))}</optgroup><optgroup label="Archiv · vergangene Zeiträume">${options(all.filter(item=>item.end<date))}</optgroup>`;
   }
   async function readTaskCompanionFile(file){
     if(!file)return false;
@@ -267,10 +289,11 @@
     const chapter=b.lifeChapter;
     const visibleTasks=tasks.filter(g=>filter==='all'||(filter==='open'?!g.doneAt:g.priority===filter));
     const taskSection=visibleTasks.length?`<section class="break-group life-chapter-group"><h3>🎯 Vor den Ferien <small>${tasks.filter(isDone).length}/${tasks.length}</small></h3>${visibleTasks.map(taskCompanionCard).join('')}</section>`:'';
-    mount.innerHTML=`<div class="break-hero"><span class="eyebrow">LIFE CHAPTER · ${esc(dateLabel(b.start))}–${esc(dateLabel(b.end))}</span><h1>🌸 ${esc(chapter?.projectName||b.title)}</h1><p>${chapter?'Dein bewusst ausgewähltes Task-Companion-Projekt. Life RPG zeigt den Weg; erledigt und bearbeitet wird weiterhin in Task Companion.':'Verbinde ein Task-Companion-Projekt oder nutze den Ferienplan lokal. Verpasste Schritte sperren keine Erholung.'}</p><div class="break-progress"><span style="width:${all.length?done/all.length*100:0}%"></span></div><small>${done} von ${all.length} Schritten · ohne doppeltes Reward-Logging</small></div>
-    <div class="break-new"><label>Auszeit <select data-break-switch>${(model().breaks||[]).map(item=>`<option value="${esc(item.id)}" ${item.id===b.id?'selected':''}>${esc(item.title)}</option>`).join('')}</select></label><details><summary>+ Neue Auszeit planen</summary><form id="breakNewForm"><input name="title" required maxlength="100" placeholder="z. B. Weihnachtsferien 2026"><label>Beginn <input name="start" type="date" required></label><label>Ende <input name="end" type="date" required></label><button type="submit" class="primary-button">Auszeit anlegen</button></form></details></div>
+    mount.innerHTML=`<div class="break-hero"><span class="eyebrow">${b.end<today()?'LIFE CHAPTER · ARCHIV':'LIFE CHAPTER'} · ${esc(dateLabel(b.start))}–${esc(dateLabel(b.end))}</span><h1>🌸 ${esc(chapter?.projectName||b.title)}</h1><p>${chapter?'Dein bewusst ausgewähltes Task-Companion-Projekt. Life RPG zeigt den Weg; erledigt und bearbeitet wird weiterhin in Task Companion.':'Verbinde ein Task-Companion-Projekt oder nutze den Ferienplan lokal. Verpasste Schritte sperren keine Erholung.'}</p><div class="break-progress"><span style="width:${all.length?done/all.length*100:0}%"></span></div><small>${done} von ${all.length} Schritten · ohne doppeltes Reward-Logging</small></div>
+    <div class="break-new"><label>Auszeit <select data-break-switch>${breakOptions(b)}</select></label><details><summary>+ Neue Auszeit planen</summary><form id="breakNewForm"><input name="title" required maxlength="100" placeholder="z. B. Weihnachtsferien 2026"><label>Beginn <input name="start" type="date" required></label><label>Ende <input name="end" type="date" required></label><button type="submit" class="primary-button">Auszeit anlegen</button></form></details></div>
     <div class="break-toolbar"><label>Ansicht <select data-break-filter><option value="all" ${filter==='all'?'selected':''}>Alle Ziele</option><option value="open" ${filter==='open'?'selected':''}>Noch offen</option><option value="must" ${filter==='must'?'selected':''}>Muss</option><option value="want" ${filter==='want'?'selected':''}>Wünsche</option><option value="bonus" ${filter==='bonus'?'selected':''}>Optional</option></select></label><label class="secondary-button">${chapter?'Task-Companion-Export neu einlesen':'Task-Companion-Projekt auswählen'}<input data-task-companion-file type="file" accept="application/json,.json" hidden></label>${chapter?`<a class="secondary-button" href="${TASK_COMPANION_URL}" target="_blank" rel="noopener">Task Companion öffnen ↗</a>`:''}</div>${taskCompanionPanel()}${pickerOpen?`<section class="break-import-panel"><h3>Todoist-Aufgaben bewusst auswählen</h3>${selectionMarkup()}</section>`:''}
     <form class="break-add" id="breakAddForm"><input name="title" required maxlength="140" placeholder="Neuer Ferienwunsch oder kleiner nächster Schritt…"><select name="group">${Object.entries(GROUPS).map(([k,v])=>`<option value="${k}">${esc(v)}</option>`).join('')}</select><select name="priority"><option value="want">Möchte ich</option><option value="must">Muss</option><option value="bonus">Optional</option></select><select name="effort"><option value="low">Leicht</option><option value="medium" selected>Mittel</option><option value="high">Anstrengend</option></select><label>Min. <input type="number" min="5" max="240" step="5" name="minutes" value="20"></label><button type="submit" class="primary-button">Hinzufügen</button></form>
+    ${archivedProjects(b)?`<section class="break-group"><h3>Archivierte Task-Companion-Projekte</h3>${archivedProjects(b)}</section>`:''}
     <div class="break-groups">${taskSection}${byGroup||(!taskSection?'<p>Keine passenden Ziele.</p>':'')}</div>
     <p class="break-footnote">Wichtig: Schulcockpit-Abschlüsse, Buch-/Game-Logs und Todoist-Aufgaben werden nicht durch ein zweites Ferien-Reward dupliziert. Im Daily Plan können offene Ferienziele als echte Vorschläge erscheinen. Bereits geloggte Aktivitäten bleiben in ihren ursprünglichen Systemen.</p>`;
   }
@@ -311,5 +334,5 @@
   setup();
   initSeed(); // intentionally no startup save: cloud state may still be loading
   render();
-  window.LifeRPGHoliday={active,inPeriod,goalById,eligibleForDaily,scoreForDaily,markDone,undo,add,createBreak,linkTodoist,refreshLinkedCompletions,refreshBookCompletions,linkBook,render,importSelected,pickerCandidates,open:()=>app.showView('breaks'),_test:{model,normalize,SEED,parseTaskCompanionBackup,projectSnapshot,taskAvailableToday}};
+  window.LifeRPGHoliday={active,inPeriod,goalById,eligibleForDaily,scoreForDaily,markDone,undo,add,createBreak,linkTodoist,refreshLinkedCompletions,refreshBookCompletions,linkBook,render,importSelected,pickerCandidates,open:()=>app.showView('breaks'),_test:{model,normalize,SEED,parseTaskCompanionBackup,projectSnapshot,taskAvailableToday,archiveReplacedProject,breakOptions}};
 })();

@@ -75,3 +75,10 @@
 /* Timestamp-only events (quick logs/quests): correct position without inventing a duration. */
 .my-week-view .week-quick-log{position:absolute;inset:0;pointer-events:none;z-index:1;display:block}
 .my-week-view .week-quick-log .week-quick-chip{position:absolute;left:3px;right:3px;padding:3px 4px;border-radius:6px;border:1px solid #d5c3df;border-left:3px solid #9877b0;background:#f9f2ff;color:#705978;font-size:9px;line-height:1.2;overflow-wrap:anywhere;box-shadow:0 1px 3px rgba(70,40,65,.08)}
+
+/* Ferienzeitraum: keep the range form accessible on narrow screens. */
+.week-holiday-panel{margin:0 0 1rem;padding:1rem}
+.week-holiday-panel summary{cursor:pointer;font-weight:600}
+.week-holiday-panel form{display:flex;flex-wrap:wrap;gap:.75rem;align-items:end}
+.week-holiday-panel form label{display:grid;gap:.3rem;min-width:9rem}
+.week-holiday-panel p{margin:.65rem 0}

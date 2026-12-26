@@ -20,7 +20,7 @@
   <link rel="stylesheet" href="health-bridge-dz44.css?v=0.31.4-health-echo1" />
   <link rel="stylesheet" href="play-qol-dz28.css?v=0.31.4dz28" />
   <link rel="stylesheet" href="ui-chrome.css?v=0.31.4dz19" />
-  <link rel="stylesheet" href="my-week.css?v=0.31.4cu" />
+  <link rel="stylesheet" href="my-week.css?v=0.31.4-refocus-week1" />
   <link rel="stylesheet" href="skills.css?v=0.31.4dz25" />
   <link rel="stylesheet" href="skillpoint-exchange.css?v=0.31.4-exchange1" />
   <link rel="stylesheet" href="skill-feedback-dz29.css?v=0.31.4dz29" />
@@ -374,7 +374,7 @@
             </div>
             <div class="habit-board-actions-v1">
               <div class="habit-date-switch-v249" aria-label="Habit log date">
-                <span class="habit-date-label-v249" id="habitPlanDateLabel">Today</span>
+                <span class="habit-date-label-v249" id="habitPlanDateLabel">Today</span><label>Choose date <input id="habitLogDate" type="date" aria-label="Habit log date"></label>
                 <button class="secondary-button habit-date-toggle-v249" id="habitDateToggle" type="button">← Log Yesterday</button>
               </div>
               <button class="text-button hidden" id="toggleArchivedHabits" type="button">Show archived</button>
@@ -1455,6 +1455,7 @@
         <div id="weekTimerCard" class="my-week-timer" aria-live="off"></div>
         <div class="my-week-toolbar"><div><button id="weekPrev" type="button" aria-label="Vorherige Woche">←</button><button id="weekToday" type="button">Diese Woche</button><button id="weekNext" type="button" aria-label="Nächste Woche">→</button></div><h2 id="weekRange"></h2><span class="week-legend"><i class="legend-planned"></i> Geplant <i class="legend-logged"></i> Erfasst <i class="legend-canceled"></i> Entfallen</span></div>
         <div id="weekSummary" class="week-summary"></div>
+        <details class="panel week-holiday-panel"><summary>🌸 Ferienzeitraum</summary><p id="weekHolidayStatus"></p><form id="weekHolidayForm"><label>Bezeichnung <input name="title" required maxlength="100" placeholder="Weihnachtsferien"></label><label>Von <input name="start" type="date" required></label><label>Bis einschließlich <input name="end" type="date" required></label><button type="submit" class="primary-button">Ferien speichern</button></form><p>Feste Stunden entfallen automatisch. Tatsächliche freiwillige Arbeit kannst du weiterhin manuell oder per Timer erfassen.</p><button class="secondary-button" type="button" data-break-open>Life Chapters &amp; frühere Zeiträume</button></details>
         <div id="taskWorkWindowsWeekMount"></div>
         <div class="week-body">
           <section class="week-calendar panel" aria-label="Wochenkalender"><div class="week-calendar-scroll"><div class="week-calendar-layout"><div class="week-day-top-spacer"></div><div id="weekDayHeaders" class="week-day-heads"></div><div id="weekHours" class="week-hours"></div><div id="weekColumns" class="week-columns"></div></div></div><p class="week-calendar-tip">✦ Rechts eine Blockart wählen; am Computer klicken und ziehen. Auf dem iPad einen freien Bereich länger berühren und ziehen. Einfacher Tipp: Datum und Zeit übernehmen. Bestehende Blöcke antippen zum Ändern, Bestätigen oder als entfallen markieren.</p></section>
@@ -3685,7 +3686,7 @@ League of Legends — PC" required></textarea></label>
   <script src="meal-planner.js?v=0.31.4dz12"></script>
   <script src="daily-streaks.js?v=0.31.4z"></script>
   <script src="stewardship.js?v=0.31.3a"></script>
-  <script src="habits.js?v=0.31.4-realhabits1"></script>
+  <script src="habits.js?v=0.31.4-refocus-week1"></script>
   <script src="adventures.js?v=0.31.4ag"></script>
   <script src="adventure-workspace.js?v=0.31.4c"></script>
   <dialog id="shelfEditor" class="shelf-editor-dialog" aria-label="Bookshelf customization">
@@ -3699,7 +3700,7 @@ League of Legends — PC" required></textarea></label>
   <script src="games.js?v=0.31.4dz43"></script>
   <script src="series-library.js?v=0.31.4-refocus-data1"></script>
   <script src="time.js?v=0.31.4-task-time2"></script>
-  <script src="my-week.js?v=0.31.4-task-time2"></script>
+  <script src="my-week.js?v=0.31.4-refocus-week1"></script>
   <script src="universal-timers.js?v=0.31.4-task-time2"></script>
   <script src="inspirations.js?v=0.31.4-refocus-data1"></script>
   <script src="data/sudoku-levels.js?v=0.31.4h"></script>
@@ -3718,7 +3719,7 @@ League of Legends — PC" required></textarea></label>
   <script src="smart-action-router.js?v=0.31.4dz4"></script>
   <script src="smart-quests.js?v=0.31.0"></script>
   <script src="japanese-practice-library.js?v=0.31.4dz4"></script>
-  <script src="holiday-planner.js?v=0.31.4-renewal-chapter1"></script>
+  <script src="holiday-planner.js?v=0.31.4-refocus-week1"></script>
   <script src="daily.js?v=0.31.4-journalpaper2"></script>
   <script src="data/year-journal-questions.js?v=0.31.4ar"></script>
   <script src="journal.js?v=0.31.4-soft-floral1"></script>
@@ -3772,7 +3773,7 @@ League of Legends — PC" required></textarea></label>
   <script type="module" src="cloud-save.js?v=0.31.4-coin-reset1"></script>
   <script src="health-import-core.js?v=0.31.4-healthbatch1"></script>
   <script type="module" src="health-bridge-dz44.js?v=0.31.4-journalbook4"></script>
-  <script src="pwa.js?v=0.31.4-refocus-data1"></script>
+  <script src="pwa.js?v=0.31.4-refocus-week1"></script>
   <script src="life-hub-v314dk.js?v=0.31.4-renewal-chapter1"></script>
   <script src="creative-hub-v314dl.js?v=0.31.4-refocus-data1"></script>
   <script src="knowledge-workshop.js?v=0.31.4do"></script>
@@ -3780,7 +3781,7 @@ League of Legends — PC" required></textarea></label>
   <script src="work-event-bridge.js?v=0.31.4dz49"></script>
   <script type="module" src="work-event-cloud.js?v=0.31.4dz49"></script>
   <script src="dashboard-v2.js?v=0.31.4dz20"></script>
-  <script src="refocus-navigation.js?v=0.31.4-refocus-nav1"></script>
+  <script src="refocus-navigation.js?v=0.31.4-refocus-week1"></script>
   <script>window.addEventListener('DOMContentLoaded',()=>{requestAnimationFrame(()=>requestAnimationFrame(()=>document.documentElement.classList.remove('life-rpg-hydrating')));},{once:true});</script>
 </body>
 </html>
