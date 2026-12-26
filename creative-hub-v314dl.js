@@ -8,7 +8,7 @@
   const PaintingStore=window.LifeRPGColoringStorage||null;
   const coloringPreviewUrls=new Map();
   const ID={coloring:"LifeRPGColoringStudioBridge",drawing:"LifeRPGDrawingStudioBridge"};
-  const FRAMES={coloring:"coloring-studio.html?embedded=1&v=0.31.4dz34",drawing:"drawing-studio.html?embedded=1&v=0.31.4dl"};
+  const FRAMES={coloring:"coloring-studio.html?embedded=1&v=0.31.4-refocus-data1",drawing:"drawing-studio.html?embedded=1&v=0.31.4dl"};
   const modes={coloring:"gallery",drawing:"gallery"};
   const selected={coloring:null,drawing:null};
   let drawingFilter="all";
@@ -68,10 +68,10 @@
     const card=b.catalog().find(x=>x.id===id);if(!card)return;
     if(kind==="coloring"&&!cardOwned(card)){window.LifeRPGTalentTreeGraph?.focusContent?.("Hobbies",card.unlockId);return false;}
     selected[kind]=id;mode(kind,"editor");setCreativeFocus(true);view(kind)?.querySelector("[data-creative-title]").replaceChildren(document.createTextNode(card.title));
-    if(kind==="coloring")b.openCard(id);else{const meta=completedDrawing();b.openChallenge(id,meta.continueId===id);}
+    if(kind==="coloring")b.openCard(id).catch(error=>{console.warn("Coloring card could not open",error);app.showToast?.("Painting not loaded. Existing data retained.");});else{const meta=completedDrawing();b.openChallenge(id,meta.continueId===id);}
     if(!fromLoad)requestAnimationFrame(()=>{try{frame(kind)?.contentWindow?.dispatchEvent(new Event("resize"));}catch{}});
   }
-  async function gallery(kind){if(!ID[kind])return;const b=bridge(kind);if(b){try{await (kind==="coloring"?b.flush():b.gallery());}catch(e){console.warn("Creative Studio could not flush in-app gallery",e);}}
+  async function gallery(kind){if(!ID[kind])return;const b=bridge(kind);if(b){try{const result=await (kind==="coloring"?b.flush():b.gallery());if(kind==="coloring"&&result===false){app.showToast?.("Painting not saved. Retry or export PNG before leaving.");return;}}catch(e){console.warn("Creative Studio could not flush in-app gallery",e);if(kind==="coloring")return;}}
     selected[kind]=null;mode(kind,"gallery");render(kind);
   }
   function suspend(kind){const b=bridge(kind);if(!b)return;try{const p=b.flush();if(p?.catch)p.catch(e=>console.warn("Creative Studio save failed",e));}catch(e){console.warn("Creative Studio save failed",e);}}

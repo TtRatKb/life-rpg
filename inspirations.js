@@ -5,7 +5,6 @@
   if (!app?.getState || !app?.saveState) return;
 
   const SCHEMA = 1;
-  const MAX_ITEMS = 300;
   const TYPES = {
     hairstyle: { icon: "💇", label: "Hairstyles", questRole: "new-hairstyle" },
     makeup: { icon: "💄", label: "Makeup looks", questRole: "makeup-look" }
@@ -44,6 +43,7 @@
 
   let tryContext = null;
   let uploadData = "";
+  let editorGeneration = 0, uploadGeneration = 0, imagePending = false;
 
   init();
 
@@ -65,8 +65,8 @@
     state.schemaVersion = SCHEMA;
     if (!Array.isArray(state.items)) state.items = [];
     if (!state.assignments || typeof state.assignments !== "object" || Array.isArray(state.assignments)) state.assignments = {};
-    state.items = state.items.filter(item => item && typeof item === "object" && TYPES[item.type]).slice(-MAX_ITEMS);
-    state.items.forEach(item => {
+    // Do not truncate or discard saved entries; unsupported legacy entries remain in the save.
+    state.items.filter(validItem).forEach(item => {
       if (!item.id) item.id = makeId("insp");
       if (!item.status || !["want", "tried", "favorite", "not_for_me"].includes(item.status)) item.status = "want";
       item.title = clean(item.title) || "Saved inspiration";
@@ -80,12 +80,21 @@
   }
 
   function state() { return ensureState(); }
+  function validItem(item) { return item && typeof item === "object" && Object.hasOwn(TYPES, item.type); }
+  function items() { return state().items.filter(validItem); }
+  function snapshot() { return JSON.parse(JSON.stringify(state())); }
 
-  function persist(source = "inspirations") {
-    app.saveState({ source });
+  function persist(source, previous) {
+    if (app.saveState({ source, recoverOnFailure: false }) === false) {
+      app.getState().inspirations = previous;
+      render();
+      app.showToast?.("Not saved. Your previous inspiration library is intact. Please retry.");
+      return false;
+    }
     render();
     app.renderAll?.();
     try { window.dispatchEvent(new CustomEvent("life-rpg:inspiration-change", { detail: { source } })); } catch { /* noop */ }
+    return true;
   }
 
   function bindEvents() {
@@ -113,7 +122,8 @@
 
   function openEditor(id = null, presetType = "hairstyle") {
     if (!els.dialog || !els.form) return;
-    const item = id ? state().items.find(entry => entry.id === id) : null;
+    const item = id ? items().find(entry => entry.id === id) : null;
+    editorGeneration++; imagePending = false;
     els.form.reset();
     uploadData = "";
     if (els.id) els.id.value = item?.id || "";
@@ -130,10 +140,12 @@
     window.setTimeout(() => (els.url || els.title)?.focus(), 30);
   }
 
-  function closeEditor() { if (els.dialog?.open) els.dialog.close(); }
+  function closeEditor() { editorGeneration++; imagePending = false; if (els.dialog?.open) els.dialog.close(); }
 
   function saveEditor(event) {
     event.preventDefault();
+    if (imagePending) { app.showToast?.("Wait until your preview image is ready."); return; }
+    const previous = snapshot();
     const type = TYPES[els.type?.value] ? els.type.value : "hairstyle";
     const title = clean(els.title?.value) || titleFromUrl(els.url?.value) || `${TYPES[type].label} inspiration`;
     const current = state();
@@ -146,35 +158,41 @@
     item.note = clean(els.note?.value);
     item.updatedAt = Date.now();
     if (!existing) current.items.push(item);
+    if (!persist(existing ? "inspiration-edit" : "inspiration-add", previous)) {
+      if (els.fetchStatus) els.fetchStatus.textContent = "Not saved. Your input is still here; please retry.";
+      return;
+    }
     closeEditor();
-    persist(existing ? "inspiration-edit" : "inspiration-add");
-    app.showToast?.(`${TYPES[type].icon} Saved to ${TYPES[type].label}`);
+    app.showToast?.(`${TYPES[type].icon} Saved locally to ${TYPES[type].label}`);
   }
 
   function deleteEditorItem() {
     const id = els.id?.value;
-    const item = state().items.find(entry => entry.id === id);
+    const item = items().find(entry => entry.id === id);
     if (!item) return;
     if (!window.confirm(`Remove “${item.title}” from your inspiration library?`)) return;
-    state().items = state().items.filter(entry => entry.id !== id);
+    const previous = snapshot();
+    state().items = state().items.filter(entry => entry?.id !== id);
     Object.values(state().assignments).forEach(day => {
       Object.keys(day || {}).forEach(key => { if (day[key] === id) delete day[key]; });
     });
-    closeEditor();
-    persist("inspiration-delete");
+    if (persist("inspiration-delete", previous)) closeEditor();
   }
 
   async function fetchEditorMetadata() {
     const url = normalizeUrl(els.url?.value);
     if (!url) return app.showToast?.("Paste a link first.");
     if (els.fetchStatus) els.fetchStatus.textContent = "Looking up the link…";
+    const generation = editorGeneration;
     try {
       const metadata = await fetchLinkMetadata(url);
+      if (generation !== editorGeneration || !els.dialog?.open) return;
       if (metadata.title && !clean(els.title?.value)) els.title.value = metadata.title;
       if (metadata.image && !uploadData && !clean(els.image?.value)) els.image.value = metadata.image;
       if (metadata.description && !clean(els.note?.value)) els.note.value = metadata.description.slice(0, 500);
       if (els.fetchStatus) els.fetchStatus.textContent = metadata.enriched ? "Found preview details ✨" : "Saved the link. This site did not expose a full preview, so you can leave the rest blank or add only what you want.";
     } catch {
+      if (generation !== editorGeneration || !els.dialog?.open) return;
       if (els.fetchStatus) els.fetchStatus.textContent = "The site blocked automatic preview details. The link still works; everything else stays optional.";
     }
     renderEditorPreview();
@@ -183,13 +201,17 @@
   async function handleUpload(event) {
     const file = event.target.files?.[0];
     if (!file) return;
+    const generation = editorGeneration, upload = ++uploadGeneration;
+    imagePending = true;
     try {
-      uploadData = await compressImage(file, 900, 0.82);
+      const data = await compressImage(file, 900, 0.82);
+      if (generation !== editorGeneration || upload !== uploadGeneration || !els.dialog?.open) return;
+      uploadData = data;
       renderEditorPreview();
       app.showToast?.("Preview image added");
     } catch {
-      app.showToast?.("That image could not be prepared.");
-    }
+      if (generation === editorGeneration && upload === uploadGeneration) app.showToast?.("That image could not be prepared.");
+    } finally { if (generation === editorGeneration && upload === uploadGeneration) imagePending = false; }
   }
 
   function renderEditorPreview() {
@@ -202,30 +224,34 @@
   }
 
   function setStatus(id, status) {
-    const item = state().items.find(entry => entry.id === id);
+    const item = items().find(entry => entry.id === id);
     if (!item || !["want", "tried", "favorite", "not_for_me"].includes(status)) return;
+    const previous = snapshot();
     item.status = status;
     if (["tried", "favorite", "not_for_me"].includes(status) && !item.triedAt) item.triedAt = Date.now();
     item.updatedAt = Date.now();
-    persist("inspiration-status");
+    persist("inspiration-status", previous);
   }
 
   function availableItems(type) {
-    return state().items.filter(item => item.type === type && item.status === "want");
+    return items().filter(item => item.type === type && item.status === "want");
   }
 
   function assignmentFor(type, date = todayKey()) {
     const current = state();
-    current.assignments[date] ||= {};
-    const assignedId = current.assignments[date][type];
-    const assigned = current.items.find(item => item.id === assignedId && item.type === type && item.status === "want");
+    const assignedId = current.assignments[date]?.[type];
+    const assigned = current.items.find(item => validItem(item) && item.id === assignedId && item.type === type && item.status === "want");
     if (assigned) return assigned;
     const candidates = availableItems(type).sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0));
     if (!candidates.length) return null;
     const index = Math.floor(seeded(`${date}|${type}|inspiration`) * candidates.length);
     const picked = candidates[index] || candidates[0];
+    const previous = snapshot();
+    current.assignments[date] ||= {};
     current.assignments[date][type] = picked.id;
-    app.saveState({ source: "inspiration-assignment" });
+    if (app.saveState({ source: "inspiration-assignment", recoverOnFailure: false, suppressUiRefresh: true }) === false) {
+      app.getState().inspirations = previous;
+    }
     return picked;
   }
 
@@ -267,7 +293,7 @@
   }
 
   function openTryById(id, questId = "") {
-    const item = state().items.find(entry => entry.id === id);
+    const item = items().find(entry => entry.id === id);
     if (!item || !els.tryDialog) return;
     tryContext = { itemId: item.id, questId };
     if (els.tryTitle) els.tryTitle.textContent = item.title;
@@ -290,12 +316,13 @@
   function completeTry() {
     const ctx = tryContext;
     if (!ctx?.itemId || !ctx.questId) return;
-    const item = state().items.find(entry => entry.id === ctx.itemId);
+    const item = items().find(entry => entry.id === ctx.itemId);
     if (!item) return;
+    const previous = snapshot();
     item.status = "tried";
     item.triedAt = Date.now();
     item.updatedAt = item.triedAt;
-    app.saveState({ source: "inspiration-tried" });
+    if (!persist("inspiration-tried", previous)) return;
     const result = app.logQuestProgress?.(ctx.questId, 1, { showOverlay: false, smartBypass: true });
     closeTry();
     render();
@@ -304,19 +331,19 @@
 
   function render() {
     if (!els.grid) return;
-    const items = [...state().items].sort((a, b) => {
+    const visibleItems = items().sort((a, b) => {
       const statusOrder = { want: 0, favorite: 1, tried: 2, not_for_me: 3 };
       return (statusOrder[a.status] ?? 9) - (statusOrder[b.status] ?? 9) || Number(b.updatedAt || 0) - Number(a.updatedAt || 0);
     });
-    const hairOpen = items.filter(item => item.type === "hairstyle" && item.status === "want").length;
-    const makeupOpen = items.filter(item => item.type === "makeup" && item.status === "want").length;
+    const hairOpen = visibleItems.filter(item => item.type === "hairstyle" && item.status === "want").length;
+    const makeupOpen = visibleItems.filter(item => item.type === "makeup" && item.status === "want").length;
     if (els.hairstyleCount) els.hairstyleCount.textContent = `${hairOpen} to try`;
     if (els.makeupCount) els.makeupCount.textContent = `${makeupOpen} to try`;
-    if (!items.length) {
+    if (!visibleItems.length) {
       els.grid.innerHTML = `<div class="smart-empty-v307 inspiration-empty-v310"><strong>Nothing saved yet.</strong><span>Paste a Pinterest, TikTok or web link. Life RPG will try to create the card for you.</span></div>`;
       return;
     }
-    els.grid.innerHTML = items.map(item => {
+    els.grid.innerHTML = visibleItems.map(item => {
       const type = TYPES[item.type];
       const statusLabel = ({ want: "Want to try", tried: "Tried", favorite: "Favorite", not_for_me: "Not for me" })[item.status];
       return `<article class="inspiration-card-v310 status-${escAttr(item.status)}">
@@ -391,7 +418,7 @@
     openForQuest,
     openEditor,
     getSuggested: type => assignmentFor(type),
-    getItems: () => state().items.map(item => ({ ...item })),
+    getItems: () => items().map(item => ({ ...item })),
     render
   };
 })();

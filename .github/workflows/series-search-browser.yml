@@ -44,6 +44,8 @@ jobs:
           python -m playwright install --with-deps chromium
       - name: Run real Series search UI regression
         run: |
+          python -m unittest discover -s tests -p 'test_series_library.py' -k test_unknown_ongoing_specials_and_historical_import -v
+          python -m unittest discover -s tests -p 'test_series_library.py' -k test_quota_failure_rolls_back_rewards_and_keeps_form_input -v
           python -m unittest discover -s tests -p 'test_series_library.py' -k test_catalog_search_buttons_render_results_and_seasons_without_hanging -v
           python -m unittest discover -s tests -p 'test_series_library.py' -k test_daily_no_duplicate_games_and_assessment_icon -v
           python -m unittest discover -s tests -p 'test_series_library.py' -k test_soundgarden_ -v
