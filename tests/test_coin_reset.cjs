@@ -20,3 +20,14 @@ f=fixture();assert.throws(()=>f.c.resetCoinsOnce({uid:'different',coins:2300}));
 // Cloud preflight must check the actual remote revision; the regular sync remains revision guarded.
 assert.ok(cloud.includes('await getDocFromServer(currentSaveRef())'));assert.ok(cloud.includes('remoteRevision !== knownRemoteRevision'));assert.ok(cloud.includes('backupRemote || firstCoinReset'));assert.ok(cloud.includes('remoteData?.coinResetId !== coinResetId'));
 console.log('P1d: exact adjustment, idempotency, backup, rollback, stale revision, account and storage guards passed');
+const preflightCode=cloud.slice(cloud.indexOf('window.LifeRPGCoinResetSync ='),cloud.indexOf('const els = {'));
+async function cloudScenario(remote,extra={}){
+ const c={window:{},cloudAuthSettled:true,isLocalOnly:()=>false,conflictOpen:false,currentUser:{uid:'uid'},cloudReady:true,navigator:{onLine:true},app:{hasPendingLocalSave:()=>false},cloudSaveInFlight:null,knownRemoteRevision:7,currentSaveRef:()=>({}),getDocFromServer:async()=>({exists:()=>true,data:()=>({revision:remote})}),...extra};
+ vm.createContext(c);vm.runInContext(preflightCode,c);return c.window.LifeRPGCoinResetSync.prepare();
+}
+(async()=>{
+ assert.equal((await cloudScenario(7)).uid,'uid');
+ await assert.rejects(cloudScenario(8));await assert.rejects(cloudScenario(7,{conflictOpen:true}));await assert.rejects(cloudScenario(7,{navigator:{onLine:false}}));
+ assert.equal((await cloudScenario(7,{currentUser:null})).uid,null);
+ console.log('P1d: cloud preflight allows matching revision and blocks divergent, conflict and offline states');
+})().catch(error=>{console.error(error);process.exitCode=1;});
