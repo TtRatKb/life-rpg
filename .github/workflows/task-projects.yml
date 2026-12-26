@@ -27,6 +27,9 @@ on:
       - 'living-companion.js'
       - 'bakugo-visual-map.js'
       - 'kirishima-visual-map.js'
+      - 'story-engine.js'
+      - 'content/SP_004.dat'
+      - 'assets/story/characters/kirishima-hero-*.png'
       - 'story-ui.js'
       - 'living-world-v3.js'
       - 'daily.js'
@@ -111,6 +114,9 @@ on:
       - 'living-companion.js'
       - 'bakugo-visual-map.js'
       - 'kirishima-visual-map.js'
+      - 'story-engine.js'
+      - 'content/SP_004.dat'
+      - 'assets/story/characters/kirishima-hero-*.png'
       - 'story-ui.js'
       - 'living-world-v3.js'
       - 'daily.js'
@@ -205,6 +211,7 @@ jobs:
           node --check living-companion.js
           node --check bakugo-visual-map.js
           node --check kirishima-visual-map.js
+          node --check story-engine.js
           node --check story-ui.js
           node --check living-companion-personality.js
           node --check life-hub-v314dk.js

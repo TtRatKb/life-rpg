@@ -75,8 +75,58 @@ for (const [expression, emotion] of Object.entries({
   tired: 'soft', vulnerable: 'soft', surprised: 'surprised',
   caughtOffGuard: 'surprised', unknownFutureEmotion: 'neutral'
 })) assert.equal(visuals.emotionForExpression(expression), emotion, expression);
-assert.equal(visuals.forItem(character, {id: 'kirishima', outfit: 'hero', expression: 'happy'}), null,
-  'An unapproved Kirishima Pro Hero set must never be simulated');
+const heroNames = ['neutral','soft','happy','teasing','flustered'];
+assert.deepEqual(visuals.heroBases, heroNames);
+assert.deepEqual(Object.keys(k.heroApproved), heroNames);
+for (const emotion of heroNames) {
+  const filename = `assets/story/characters/kirishima-hero-${emotion}.png`;
+  assert.equal(visuals.heroPaths[emotion], filename);
+  assert.equal(k.heroApproved[emotion], filename);
+  const image = read(filename);
+  assert.equal(image.subarray(0,8).toString('hex'), '89504e470d0a1a0a');
+  assert.equal(image.readUInt32BE(16), 1122);
+  assert.equal(image.readUInt32BE(20), 1402);
+  assert.equal(image[25], 6);
+  assert.equal(crypto.createHash('sha256').update(image).digest('hex'), k.heroDigests[emotion]);
+}
+for (const [expression, emotion] of Object.entries({
+  neutral:'neutral', default:'neutral', happy:'happy', confident:'teasing',
+  teasing:'teasing', flustered:'flustered', soft:'soft', serious:'neutral',
+  surprised:'neutral', laughing:'happy', excited:'happy'
+})) {
+  const result = visuals.forItem(character,{id:'kirishima',outfit:'hero',expression});
+  assert.equal(result.src, visuals.heroPaths[emotion]);
+  assert.notEqual(result.src, visuals.pathFor(expression));
+}
+let heroCount = 0, casualCount = 0;
+const used = new Set();
+function inspectVisuals(value) {
+  if (!value || typeof value !== 'object') return;
+  if (Array.isArray(value.characters)) {
+    const bakugoHero = value.characters.some(c => c.id === 'bakugo' && c.outfit === 'hero');
+    for (const c of value.characters.filter(c => c.id === 'kirishima')) {
+      const resolved = visuals.forItem(character, c);
+      if (c.outfit === 'hero') {
+        heroCount++;
+        assert.ok(['gym','agency'].includes(value.background));
+        const declared = character.outfits.hero[c.expression];
+        assert.equal(resolved.src, declared.src);
+        used.add(resolved.emotion);
+      } else {
+        casualCount++;
+        assert.equal(resolved.src, visuals.pathFor(c.expression));
+        if (bakugoHero && ['gym','agency'].includes(value.background)) {
+          assert.fail('Hero encounter incorrectly uses a casual Kirishima sprite');
+        }
+      }
+    }
+  }
+  Object.values(value).forEach(inspectVisuals);
+}
+story.scenes.forEach(inspectVisuals);
+assert.equal(heroCount,16);
+assert.ok(casualCount > 100);
+assert.deepEqual(new Set(used), new Set(heroNames));
 assert.equal(visuals.forItem(character, {id: 'bakugo', expression: 'happy'}), null);
 
 // Browser-global smoke test for the classic script, independently of CommonJS.
@@ -89,12 +139,19 @@ assert.equal(browser.LifeRPGKirishimaVisuals.pathFor('angry'), visuals.paths.ser
 const html = content('index.html');
 const sw = content('service-worker.js');
 const prefix = '0.31.4-kirishima-nine1';
-assert.ok(html.indexOf('kirishima-visual-map.js?v=' + prefix) > 0);
-assert.ok(html.indexOf('kirishima-visual-map.js?v=' + prefix) < html.indexOf('story-ui.js?v=' + prefix));
+const heroPrefix = '0.31.4-kirishima-hero1';
+assert.ok(html.indexOf('kirishima-visual-map.js?v=' + heroPrefix) > 0);
+assert.ok(html.indexOf('kirishima-visual-map.js?v=' + heroPrefix) < html.indexOf('story-ui.js?v=' + prefix));
+for (const file of ['kirishima-visual-map.js','story-engine.js']) {
+  assert.ok(sw.includes(`./${file}?v=${heroPrefix}`));
+  assert.ok(html.includes(`${file}?v=${heroPrefix}`));
+}
+assert.ok(sw.includes(`./content/SP_004.dat?v=${heroPrefix}`));
+assert.ok(content('story-engine.js').includes(`content/SP_004.dat?v=${heroPrefix}`));
 const pwaVersion = content('pwa.js').match(/const VERSION = "([^"]+)"/)?.[1];
 assert.ok(pwaVersion, 'PWA version must be readable');
 assert.ok(sw.includes(`const CACHE_NAME = "life-rpg-v${pwaVersion}"`), 'PWA and service worker cache versions must match');
-for (const file of ['kirishima-visual-map.js','story-ui.js','companion-moments.js',
+for (const file of ['story-ui.js','companion-moments.js',
   'living-world-v3.js','dreamscape.js']) {
   assert.ok(sw.includes(`./${file}?v=${prefix}`), `PWA must refresh ${file}`);
   assert.ok(html.includes(`${file}?v=${prefix}`), `HTML must refresh ${file}`);
@@ -109,6 +166,7 @@ for (const file of ['companion-moments.js', 'companion-moments-v2.js',
   assert.ok(content(file).includes('LifeRPGKirishimaVisuals'), `${file} must use the resolver`);
 }
 assert.ok(content('story-ui.js').includes('LifeRPGKirishimaVisuals?.forItem'));
+for (const emotion of heroNames) assert.ok(!sw.includes(`./${visuals.heroPaths[emotion]}`));
 for (const emotion of names) {
   assert.ok(!sw.includes(`./${visuals.paths[emotion]}`), `${emotion} must load on demand, not on install`);
 }
@@ -118,4 +176,4 @@ for (const old of ['kirishima-angry.png', 'kirishima-tired.png']) {
 for (const name of ['neutral', 'happy', 'serious']) {
   assert.ok(fs.existsSync(path.join(root, `assets/ui/thumbs/characters/kirishima-${name}.webp`)));
 }
-console.log(`Kirishima: ${names.length} original RGBA PNGs byte-verified, ${expressions.length} Story aliases mapped, browser/PWA/companion smoke checks passed`);
+console.log(`Kirishima: ${names.length} original RGBA PNGs byte-verified, ${expressions.length} Story aliases mapped, 16 Hero beats + 5 originals verified, browser/PWA/companion smoke checks passed`);

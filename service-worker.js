@@ -1,4 +1,4 @@
-const CACHE_NAME = "life-rpg-v0.31.4-journalbook6";
+const CACHE_NAME = "life-rpg-v0.31.4-kirishima-hero1";
 const ASSET_CACHE_NAME = "life-rpg-assets-v6";
 const MAX_RUNTIME_ASSETS = 96;
 const CORE = [
@@ -195,7 +195,7 @@ const CORE = [
   "./bullet-journal-daily-tracker.css?v=0.31.4-atelier-preview1",
   "./weekly-review.js?v=0.31.4ag",
   "./manifest.webmanifest?v=0.30.3a",
-  "./pwa.js?v=0.31.4-journalbook6",
+  "./pwa.js?v=0.31.4-kirishima-hero1",
   "./focus-dock.css?v=0.31.4dz16",
   "./focus-dock.js?v=0.31.4dz50c",
   "./visual-performance.js?v=0.31.4bu",
@@ -246,9 +246,9 @@ const CORE = [
   "./bullet-journal-book.js?v=0.31.4-journalbook6",
   "./bullet-journal-monthly.js?v=0.31.4-journalbook6",
   "./bullet-journal-collections.js?v=0.31.4-book-journal1",
-  "./story-engine.js?v=0.31.4dz16",
+  "./story-engine.js?v=0.31.4-kirishima-hero1",
   "./bakugo-visual-map.js?v=0.31.4-bakugo-hero-seven1",
-  "./kirishima-visual-map.js?v=0.31.4-kirishima-nine1",
+  "./kirishima-visual-map.js?v=0.31.4-kirishima-hero1",
   "./assets/story/characters/bakugo-angry.webp",
   "./assets/story/characters/bakugo-annoyed.webp",
   "./assets/story/characters/bakugo-flustered.webp",
@@ -270,7 +270,7 @@ const CORE = [
   "./relationship-engine.js?v=0.31.4ba",
   "./gifts.js?v=0.31.4ba",
   "./seasons.js?v=0.31.4ba",
-  "./content/SP_004.dat?v=0.31.4dz16",
+  "./content/SP_004.dat?v=0.31.4-kirishima-hero1",
   "./shop.js?v=0.31.4-kindle1",
   "./achievements.js?v=0.31.0",
   "./activity-log.js?v=0.31.4-book-journal1",
