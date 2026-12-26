@@ -75,11 +75,11 @@
     if(m.breaks.some(b=>b.start===start&&b.end===end&&b.title===name))return false;
     const entry={id:uid(),title:name,start,end,goals:[]};m.breaks.push(entry);
     if(select)m.activeId=entry.id;
-    if(persist('break-create'))return true;
+    if(persist('break-create',{recoverOnFailure:false})){window.LifeRPGWeekV2?.reconcile?.();window.LifeRPGWeekV2?.render?.();return true;}
     m.breaks=m.breaks.filter(b=>b.id!==entry.id);m.activeId=previousId;return false;
   }
   function inPeriod(date=today()) {const b=active();return !!b && date>=b.start && date<=b.end;}
-  function persist(source) {const ok=app.saveState({source,suppressUiRefresh:true});if(ok){render();window.LifeRPGDaily?.render?.();}return ok;}
+  function persist(source,options={}) {const ok=app.saveState({source,suppressUiRefresh:true,...options});if(ok){render();window.LifeRPGDaily?.render?.();}return ok;}
   function normalize(raw) {return {id:uid(),title:String(raw.title||'').trim().slice(0,140),group:GROUPS[raw.group]?raw.group:'joy',priority:PRIORITY[raw.priority]?raw.priority:'want',minutes:Math.max(5,Math.min(240,Math.round(Number(raw.minutes)||20))),effort:['low','medium','high'].includes(raw.effort)?raw.effort:'medium',doneAt:'',linkedTodoistId:String(raw.linkedTodoistId||'').slice(0,40),linkedBookId:String(raw.linkedBookId||'').slice(0,100)};}
   function add(raw) {const b=active();if(!b)return null;const item=normalize(raw);if(!item.title)return null;b.goals.push(item);persist('break-goal-add');return item;}
   function linkTodoist(task) {
