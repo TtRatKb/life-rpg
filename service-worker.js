@@ -1,4 +1,4 @@
-const CACHE_NAME = "life-rpg-v0.31.4-novel1";
+const CACHE_NAME = "life-rpg-v0.31.4-coin-reset1";
 const ASSET_CACHE_NAME = "life-rpg-assets-v6";
 const MAX_RUNTIME_ASSETS = 96;
 const CORE = [
@@ -195,14 +195,14 @@ const CORE = [
   "./bullet-journal-daily-tracker.css?v=0.31.4-atelier-preview1",
   "./weekly-review.js?v=0.31.4ag",
   "./manifest.webmanifest?v=0.30.3a",
-  "./pwa.js?v=0.31.4-novel1",
+  "./pwa.js?v=0.31.4-coin-reset1",
   "./focus-dock.css?v=0.31.4dz16",
   "./focus-dock.js?v=0.31.4dz50c",
   "./visual-performance.js?v=0.31.4bu",
   "./modal-manager.js?v=0.31.4-readingmap1",
   "./training-focus.js?v=0.31.4o",
   "./pako.min.js?v=0.31.4dz30",
-  "./app.js?v=0.31.4-series2",
+  "./app.js?v=0.31.4-coin-reset1",
   "./meal-planner.js?v=0.31.4dz12",
   "./daily-streaks.js?v=0.31.4z",
   "./stewardship.js?v=0.31.3a",
@@ -273,12 +273,12 @@ const CORE = [
   "./gifts.js?v=0.31.4ba",
   "./seasons.js?v=0.31.4ba",
   "./content/SP_004.dat?v=0.31.4-kirishima-hero1",
-  "./shop.js?v=0.31.4-kindle1",
+  "./shop.js?v=0.31.4-coin-reset1",
   "./achievements.js?v=0.31.0",
   "./activity-log.js?v=0.31.4-book-journal1",
   "./kotoba-integration.js?v=0.31.4dz47",
   "./kotoba-quick-training.js?v=0.31.4dz37",
-  "./cloud-save.js?v=0.31.4-book-journal1",
+  "./cloud-save.js?v=0.31.4-coin-reset1",
   "./mobile-cloud-gate-dz45.js?v=0.31.4dz45",
   "./assets/app-icon-192.png",
   "./assets/app-icon-512.png",
