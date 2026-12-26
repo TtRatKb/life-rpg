@@ -639,7 +639,7 @@
 
       const adventureLog = event.target.closest?.("[data-daily-adventure-log]");
       if (adventureLog) {
-        window.LifeRPGAdventures?.openLog?.(adventureLog.dataset.dailyAdventureLog);
+        window.LifeRPGAdventures?.openLog?.(adventureLog.dataset.dailyAdventureLog, adventureLog.dataset.dailyAdventureAction || null);
         return;
       }
 
@@ -1220,7 +1220,7 @@
       const episode = item.seasons.flatMap(s => s.episodes).find(e => e.id === pick.seriesEpisodeId);
       if (!episode) return unavailablePickMarkup(pick, slot, "This episode is unavailable.");
       const completion = pickCompletion(pick);
-      if (item.archivedAt && !completion.done) return unavailablePickMarkup(pick, slot, "This title is archived. Restore it or swap this invitation.");
+      if (!completion.done && (item.archivedAt || !["want","watching","paused"].includes(item.status) || window.LifeRPGSeries.nextEpisode(item)?.id !== episode.id || item.activeCycleId !== pick.seriesCycleId)) return unavailablePickMarkup(pick, slot, "This episode is no longer the next available one. Swap this invitation.");
       return `<article class="daily-pick-v14 ${slot.className} ${completion.done ? "done" : ""}"><div class="daily-pick-body-v14"><small>${esc(slot.title)} · Series · Optional</small><h3>Watch ${esc(window.LifeRPGSeries.label(item, episode))} of ${esc(item.title)}</h3><p>${pick.seriesMinutes ? `~${Number(pick.seriesMinutes)} min estimated` : "Duration unknown"} · ${esc(pick.reason)}</p><p>${esc(completion.progressText)}</p><button type="button" class="primary-button" data-daily-series="${escAttr(item.id)}" data-daily-series-episode="${escAttr(episode.id)}">Open episode</button></div><div class="daily-pick-actions-v14"><button class="secondary-button" type="button" data-daily-swap="${escAttr(pick.slot)}">↻ Swap</button></div></article>`;
     }
     if (pick.sourceType === "book") {
@@ -1228,7 +1228,7 @@
       if (!book) return unavailablePickMarkup(pick, slot, "This book is no longer in the Library. Reroll this card to replace it.");
       const completion = pickCompletion(pick);
       const done = completion.done;
-      if (book.status !== "reading" && !done) return unavailablePickMarkup(pick, slot, "This book is no longer marked Reading. Reroll this card to replace it.");
+      if (!isEligibleBook(book) && !done) return unavailablePickMarkup(pick, slot, "This book is no longer available for reading. Reroll this card to replace it.");
       const progress = bookProgress(book);
       const role = bookRoleMeta(book.role);
       const goal = pick.bookGoal || bookGoal(book, pick.slot, todayRecord()?.checkIn || {});
@@ -1266,7 +1266,7 @@
       if (!game) return unavailablePickMarkup(pick, slot, "This game is no longer in the Games shelf. Reroll this card to replace it.");
       const completion = pickCompletion(pick);
       const done = completion.done;
-      if (!["playing", "endless", "backlog"].includes(game.status) && !done) return unavailablePickMarkup(pick, slot, "This game is no longer available for today. Reroll this card to replace it.");
+      if (!isEligibleGame(game) && !done) return unavailablePickMarkup(pick, slot, "This game is no longer available for today. Reroll this card to replace it.");
       const role = gameRoleMeta(game.role);
       const motivation = window.LifeRPGGames?.motivationMeta?.(game.motivation) || { icon: "🙂", label: "Okay" };
       const goal = (pick.gameGoal?.amount ? pick.gameGoal : gameGoal(game, pick.slot, todayRecord()?.checkIn || {}));
@@ -1308,6 +1308,8 @@
       if (!adventure) return unavailablePickMarkup(pick, slot, "This Side Adventure is no longer active. Reroll this card to replace it.");
       const completion = pickCompletion(pick);
       const done = completion.done;
+      const expected = pick.roadmapStepId || pick.nextActionId;
+      if (!done && (adventure.status !== "active" || !adventure.nextAction || (expected && adventureActionId(adventure) !== expected) || (!expected && pick.adventureGoal?.label && adventureGoal(adventure,pick.slot,todayRecord()?.checkIn || {}).label !== pick.adventureGoal.label))) return unavailablePickMarkup(pick,slot,"This step has changed. Swap for a current action.");
       const progress = adventure.progressMode === "percent" ? clamp(Number(adventure.progress || 0), 0, 100) : null;
       const finishLine = pick.adventureGoal?.label || adventureGoal(adventure, pick.slot, todayRecord()?.checkIn || {}).label;
       const workspaceContext = window.LifeRPGAdventureWorkspace?.contextForItem?.(adventure) || null;
@@ -1331,7 +1333,7 @@
             <p class="daily-pick-reason-v14"><b>Why this today?</b> ${esc(pick.reason || reasonForAdventure(adventure, pick.slot, todayRecord()?.checkIn || {}))}</p>
           </div>
           <div class="daily-pick-actions-v14">
-            <button class="primary-button" data-daily-adventure-log="${escAttr(adventure.id)}" type="button">${done ? "Log more" : "Log this step"}</button>
+            <button class="primary-button" data-daily-adventure-log="${escAttr(adventure.id)}" data-daily-adventure-action="${escAttr(done ? "" : expected || adventureActionId(adventure) || "")}" type="button">${done ? "Log more" : "Log this step"}</button>
             <button class="secondary-button" data-daily-adventure-workspace="${escAttr(adventure.id)}" type="button">Project memory</button>
             <button class="secondary-button" data-daily-swap="${escAttr(pick.slot)}" type="button">↻ Swap</button>
           </div>
@@ -2052,31 +2054,66 @@
 
   function eligibleAdventures() {
     const items = app.getState().sideAdventures?.items;
-    return Array.isArray(items) ? items.filter(item => item && item.id && item.name && item.status === "active" && String(item.nextAction || "").trim()) : [];
+    return Array.isArray(items) ? items.filter(item => item && item.id && item.name && item.status === "active" && String(item.nextAction || "").trim() && (item.roadmapManaged === false || !item.roadmap?.length || item.roadmap.some(step => step.status === "pending"))) : [];
+  }
+
+  function isEligibleBook(book) {
+    if (!book?.id || !book.title || !(["reading","paused"].includes(book.status) || (["owned","want"].includes(book.status) && (book.ownership === "owned" || (book.status === "owned" && book.ownership !== "unowned"))))) return false;
+    if (!book.kind || book.kind === "book") return !(Number(book.totalPages) > 0 && Number(book.currentPage) >= Number(book.totalPages));
+    const volumes = book.kind !== "fanfiction" && book.progressUnit === "volumes";
+    const current = Number(volumes ? book.currentVolume : book.currentChapter) || 0;
+    const available = Number(volumes ? book.totalVolumes : book.totalChapters) || 0;
+    return !(available > 0 && current >= available);
   }
 
   function eligibleBooks() {
-    const items = app.getState().bookLibrary?.items;
-    return Array.isArray(items) ? items.filter(book => {
-      if (!book || !book.id || !book.title || book.status !== "reading") return false;
-      if (!book.kind || book.kind === "book") return true;
-      const volumes = book.kind !== "fanfiction" && book.progressUnit === "volumes";
-      const current = Number(volumes ? book.currentVolume : book.currentChapter) || 0;
-      const available = Number(volumes ? book.totalVolumes : book.totalChapters) || 0;
-      return !(available > 0 && current >= available);
-    }) : [];
+    return (app.getState().bookLibrary?.items || []).filter(isEligibleBook);
+  }
+
+  function isEligibleGame(game) {
+    return game?.id && game.title && game.owned !== false && ["playing","endless","paused","backlog"].includes(game.status);
+  }
+
+  function adventureActionId(item) {
+    return item?.roadmapManaged !== false && item?.roadmap?.length ? item.roadmap.find(step => step.status === "pending")?.id || null : item?.nextActionId || null;
+  }
+
+  function bookTasteSignal(book) {
+    const books = app.getState().bookLibrary?.items || [];
+    const records = new Map((app.getState().bookJournalV1?.entries || []).map(row => [String(row.bookId),row]));
+    const key = value => String(value || "").trim().normalize("NFKC").toLowerCase();
+    const tagsFor = id => (window.LifeRPGBookJournal?.allTags?.(records.get(String(id))) || []).map(key).filter(Boolean);
+    const tags = new Set(tagsFor(book.id));
+    const shared = new Set();
+    let author = false, series = false, positive = false;
+    for (const other of books) {
+      if (other.id === book.id) continue;
+      if (other.status === "dnf" && other.dnfFeedback) {
+        const feedback = other.dnfFeedback;
+        for (const tag of Array.isArray(feedback.tags) ? feedback.tags : []) if (tags.has(key(tag))) shared.add(key(tag));
+        const sameAuthor = key(book.author) && key(book.author) === key(other.author);
+        if (feedback.reason === "style" && sameAuthor) author = true;
+        if (feedback.reason === "series" && sameAuthor && key(book.series) && key(book.series) === key(other.series)) series = true;
+      }
+      if (other.status === "finished" && Number(window.LifeRPGBookJournal?.summary?.(records.get(String(other.id)),other)?.overall || 0) >= 4 && tagsFor(other.id).some(tag => tags.has(tag))) positive = true;
+    }
+    const penalty = Math.min(3.5, shared.size * 1.2 + (author ? 1.5 : 0) + (series ? 2 : 0));
+    const reasons = [];
+    if (positive) reasons.push("Shares saved tags with a highly rated finished book.");
+    if (penalty) reasons.push("Ranked lower due to your explicit DNF feedback (" + [shared.size ? [...shared].join(", ") : "", author ? "writing style" : "", series ? "series" : ""].filter(Boolean).join("; ") + ").");
+    return {score:(positive ? 0.8 : 0)-penalty, reason:reasons.join(" ")};
   }
 
   function eligibleSeries() { return window.LifeRPGSeries?.eligibleItems?.() || []; }
   function scoreSeries(item, slot, checkIn) {
     if (slot === "focus") return -100;
-    return 3.6 + (item.motivation === "high" ? 1.5 : 0) + (item.priority === "favorite" ? 0.5 : 0) +
+    return 3.6 + (item.status === "watching" ? 0.8 : item.status === "paused" ? -0.5 : 0) + (item.motivation === "high" ? 1.5 : 0) + (item.priority === "favorite" ? 0.5 : 0) +
       (item.comfort && (checkIn.gentle || ["low", "fumes"].includes(checkIn.energy) || checkIn.stress === "high") ? 1 : 0);
   }
 
   function eligibleGames() {
     const items = app.getState().gameLibrary?.items;
-    return Array.isArray(items) ? items.filter(game => game && game.id && game.title && ["playing", "endless", "backlog"].includes(game.status)) : [];
+    return Array.isArray(items) ? items.filter(isEligibleGame) : [];
   }
 
   function eligibleActiveGames() {
@@ -2248,7 +2285,7 @@
     if (type === "game") {
       const backlog = item?.status === "backlog";
       const gameRole = item?.role || "fun";
-      if (slot === "focus") return !backlog && ["japanese", "challenge"].includes(gameRole);
+      if (slot === "focus") return !backlog && item.status !== "paused" && ["japanese", "challenge"].includes(gameRole);
       if (slot === "gentle") return backlog || ["fun", "social"].includes(gameRole) || gameEstimatedMinutes(item || {}, gameSessionAmount(item || {})) <= 30;
       return true;
     }
@@ -2417,14 +2454,22 @@
   }
 
   function makePickFromCandidate(slot,candidate,checkIn,previous=null) {
-    if (previous && sourceKey(previous.sourceType||"quest",previous.sourceId)===sourceKey(candidate.sourceType,candidate.item.id)) return previous;
+    if (previous && sourceKey(previous.sourceType||"quest",previous.sourceId)===sourceKey(candidate.sourceType,candidate.item.id)) {
+      if (candidate.sourceType === "adventure") {
+        if ((previous.roadmapStepId || previous.nextActionId || null) === adventureActionId(candidate.item) && previous.adventureGoal?.label === adventureGoal(candidate.item,slot,checkIn).label) return previous;
+      } else if (candidate.sourceType === "series") {
+        if (previous.seriesEpisodeId === window.LifeRPGSeries.nextEpisode(candidate.item)?.id && previous.seriesCycleId === candidate.item.activeCycleId) return previous;
+      } else return previous;
+      previous = {...previous, pickedAt:Date.now()};
+    }
     const pick=makeRawPick(slot,candidate,checkIn,previous);
     if(holidayToday() && sourceRealm(candidate.sourceType,candidate.item)==="Work") pick.reason="School is on holiday. This is optional work, not scheduled duty. "+pick.reason;
     pick.individualBonus=true;
     pick.bonusIdentity=bonusIdentity(pick,candidate.item);
-    if (candidate.sourceType==="adventure" && candidate.item.roadmapManaged!==false) {
-      const step=(candidate.item.roadmap||[]).find(step=>step.status==="pending");
+    if (candidate.sourceType==="adventure") {
+      const step=candidate.item.roadmapManaged!==false && (candidate.item.roadmap||[]).find(step=>step.status==="pending");
       if (step) pick.roadmapStepId=step.id;
+      else if (candidate.item.nextActionId) pick.nextActionId=candidate.item.nextActionId;
     }
     return pick;
   }
@@ -2433,7 +2478,7 @@
     if (candidate.sourceType === "series") {
       const item = candidate.item, episode = window.LifeRPGSeries.nextEpisode(item);
       return {slot,sourceType:"series",sourceId:item.id,seriesEpisodeId:episode.id,seriesCycleId:item.activeCycleId,
-        seriesMinutes:episode.minutes,reason:item.comfort?"A familiar world, if it would feel good today.":item.status==="want"?"Try one episode, only if it sounds good today.":"One episode of a series you want to return to.",
+        seriesMinutes:episode.minutes,reason:item.comfort?"A familiar world, if it would feel good today.":item.status==="want"?"Try one episode, only if it sounds good today.":item.status==="paused"?"An optional return to a paused series.":"One episode of a series you want to return to.",
         pickedAt:Date.now(),rerolls:Number(previous?.rerolls || 0)};
     }
     if (candidate.sourceType === "todoist") return {slot,sourceType:"todoist",sourceId:candidate.item.id,reason:"Eine konkrete fällige Todoist-Aufgabe – ohne den Freizeit-Slot zu verdrängen.",rerolls:Number(previous?.rerolls||0),pickedAt:Date.now()};
@@ -2476,7 +2521,7 @@
         sourceType: "book",
         sourceId: candidate.item.id,
         bookGoal: bookGoal(candidate.item, slot, checkIn),
-        reason: reasonForBook(candidate.item, slot, checkIn),
+        reason: [reasonForBook(candidate.item, slot, checkIn), bookTasteSignal(candidate.item).reason].filter(Boolean).join(" "),
         rerolls: Number(previous?.rerolls || 0),
         pickedAt: previous?.sourceType === "book" && previous?.sourceId === candidate.item.id ? Number(previous.pickedAt || Date.now()) : Date.now()
       };
@@ -2702,6 +2747,7 @@
     if (progress >= 70) score += 0.75;
     if (progress >= 90) score += 1.0;
     if (book.continueSeries && book.series) score += 0.45;
+    score += bookTasteSignal(book).score + (book.status === "reading" ? 1.25 : book.status === "paused" ? -1 : -0.5);
 
     if (slot === "focus") {
       if (["knowledge", "growth", "japanese", "work"].includes(role)) score += 4.1;
@@ -2756,6 +2802,7 @@
     score += motivation;
     score += gameRecentMomentumBoost(game);
     if (["playing", "endless"].includes(game.status)) score += 1.5;
+    if (game.status === "paused") score -= 0.75;
     score += duration <= timeBudget ? 1.7 : -Math.min(3.8, (duration - timeBudget) / 20);
     score += Math.min(3.2, Math.max(0, days - 3) * 0.13);
     if (gameTouchedToday(game.id)) score -= 6;
@@ -3623,7 +3670,7 @@
     }
 
     if (type === "adventure") {
-      const logs = adventureLogs(pick.sourceId).filter(log => timeFromValue(log.at) >= start && (!pick.roadmapStepId||log.roadmapStepId===pick.roadmapStepId));
+      const logs = adventureLogs(pick.sourceId).filter(log => timeFromValue(log.at) >= start && (!pick.roadmapStepId||log.roadmapStepId===pick.roadmapStepId) && (!pick.nextActionId||log.nextActionId===pick.nextActionId));
       return { done: logs.length > 0, progress: logs.length, progressText: logs.length ? "Next action logged ✓" : "Next action still open" };
     }
 
@@ -3654,7 +3701,7 @@
       const receipts=app.getState().todoistBridgeV1?.receipts||{};
       return [receipts[`todoist:${id}:${todayKey()}`],receipts[`todoist:${id}`]].some(r=>r && !r.blocked && timeFromValue(r.at)>=start);
     }
-    if (pick.sourceType==="adventure" && pick.roadmapStepId) return adventureLogs(pick.sourceId).some(log=>timeFromValue(log.at)>=start && log.roadmapStepId===pick.roadmapStepId);
+    if (pick.sourceType==="adventure" && (pick.roadmapStepId || pick.nextActionId)) return adventureLogs(pick.sourceId).some(log=>timeFromValue(log.at)>=start && (pick.roadmapStepId ? log.roadmapStepId===pick.roadmapStepId : log.nextActionId===pick.nextActionId));
     return true;
   }
 
@@ -4012,6 +4059,7 @@
   }
 
   function reasonForGame(game, slot, checkIn) {
+    if (game.status === "paused") return "A paused game you can optionally resume with one bounded session.";
     const days = daysSinceTimestamp(gameLastPlayedAt(game) || game.createdAt);
     const motivation = window.LifeRPGGames?.motivationMeta?.(game.motivation) || { icon: "🙂", label: "Okay" };
     const openGoals = Array.isArray(game.goals) ? game.goals.filter(goal => !goal.done) : [];
@@ -4061,6 +4109,8 @@
   }
 
   function reasonForBook(book, slot, checkIn) {
+    if (book.status === "paused") return "An optional small return to a paused read.";
+    if (book.status !== "reading") return "An unread book already in your collection, if you feel like starting something new.";
     const days = daysSinceTimestamp(book.lastReadAt || book.startedAt || book.createdAt);
     const progress = bookProgress(book);
     const role = bookRoleMeta(book.role);

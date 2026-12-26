@@ -39,6 +39,9 @@ on:
       - 'daily.js'
       - 'daily-plan-v2.css'
       - 'tests/test_refocus_daily.cjs'
+      - 'tests/test_refocus_library.cjs'
+      - 'adventures.js'
+      - 'adventure-workspace.js'
       - 'tests/test_refocus_daily_browser.py'
       - 'library.js'
       - 'shop.js'
@@ -155,6 +158,9 @@ on:
       - 'daily.js'
       - 'daily-plan-v2.css'
       - 'tests/test_refocus_daily.cjs'
+      - 'tests/test_refocus_library.cjs'
+      - 'adventures.js'
+      - 'adventure-workspace.js'
       - 'tests/test_refocus_daily_browser.py'
       - 'library.js'
       - 'shop.js'
@@ -313,6 +319,7 @@ jobs:
           node tests/test_book_journal.cjs
           node tests/test_life_chapter.cjs
           TZ=Europe/Berlin node tests/test_refocus_daily.cjs
+          TZ=Europe/Berlin node tests/test_refocus_library.cjs
           TZ=Europe/Berlin node tests/test_task_google_calendar.cjs
       - uses: actions/setup-python@v5
         with:

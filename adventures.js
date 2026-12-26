@@ -303,6 +303,22 @@
     els.form?.addEventListener("submit", saveAdventureFromDialog);
     els.deleteButton?.addEventListener("click", deleteCurrentAdventure);
     els.progressMode?.addEventListener("change", renderFormState);
+    byId("adventurePlanningMode")?.addEventListener("change", () => {
+      const item = model().items.find(entry => entry.id === els.editId?.value);
+      if (byId("adventurePlanningMode").value === "single" && item?.roadmapManaged !== false && item?.roadmap?.length) {
+        els.nextAction.value = item.manualNextAction || "";
+        if (item.manualProgress) {
+          els.progressMode.value = item.manualProgress.mode;
+          els.progress.value = String(item.manualProgress.progress);
+          els.increment.value = String(item.manualProgress.increment);
+        } else els.increment.value = "5";
+        if (item.status === "finished" && Number(els.progress.value) >= 100) {
+          els.progressMode.value = "simple";
+          els.statusField.value = "active";
+        }
+      }
+      renderFormState();
+    });
     [els.name, els.kind, els.realm, els.energy, els.minutes, els.nextAction, els.progress].forEach(input => input?.addEventListener("input", renderPreview));
 
     els.search?.addEventListener("input", renderBoard);
@@ -432,6 +448,9 @@
         const afterSync = `${item.nextAction}|${item.progress}|${item.status}|${item.energy}|${item.sessionMinutes}`;
         if (beforeSync !== afterSync) changed = true;
       }
+      if (item.roadmapManaged === false || !item.roadmap.length) {
+        if (String(item.nextAction || "").trim() && !item.nextActionId) { item.nextActionId = makeId("action"); changed = true; }
+      }
       if (!item.createdAt) { item.createdAt = Date.now(); changed = true; }
       if (!item.updatedAt) { item.updatedAt = item.createdAt; changed = true; }
     });
@@ -536,12 +555,12 @@
   }
 
   function currentRoadmapStep(item) {
-    if (!Array.isArray(item?.roadmap)) return null;
+    if (item?.roadmapManaged === false || !Array.isArray(item?.roadmap)) return null;
     return item.roadmap.find(step => step.status === "pending") || null;
   }
 
   function syncRoadmapItem(item) {
-    if (!Array.isArray(item?.roadmap) || !item.roadmap.length) return item;
+    if (item?.roadmapManaged === false || !Array.isArray(item?.roadmap) || !item.roadmap.length) return item;
     const stats = roadmapStats(item);
     item.progressMode = "percent";
     item.progressIncrement = 0;
@@ -579,9 +598,10 @@
     const current = model();
     if (current.logs.length > MAX_LOGS) current.logs = current.logs.slice(-MAX_LOGS);
     writeShadow(current);
-    app.saveState({ source });
+    const saved = app.saveState({ source });
     if (shouldRender) render();
     dispatchChange(source);
+    return saved;
   }
 
   function readShadow() {
@@ -691,16 +711,16 @@
   }
 
   function adventureTimerKey(item, step = null) {
-    return `adventure:${item?.id || ""}:${step?.id || "session"}`;
+    return `adventure:${item?.id || ""}:${step?.id || item?.nextActionId || "session"}`;
   }
 
   function adventureTimerMarkup(item, step = null, { compact = false } = {}) {
-    if (!item || item.status !== "active") return "";
+    if (!item || item.status !== "active" || !String(item.nextAction || "").trim()) return "";
     const active = window.LifeRPGTime?.getActive?.();
     const current = step || currentRoadmapStep(item);
     const minutes = Math.max(1, Number(current?.minutes || item.sessionMinutes || 30));
     const key = adventureTimerKey(item, current);
-    const same = active?.mode === "action" && active?.linkedAdventureId === item.id && (active?.linkedRoadmapStepId || null) === (current?.id || null);
+    const same = active?.mode === "action" && active?.linkedAdventureId === item.id && (active?.linkedRoadmapStepId || null) === (currentActionId(item) || null);
     if (same) {
       return `<div class="daily-action-timer-v306a universal-action-timer-v311 ${compact ? "compact" : ""}" data-universal-timer-live="${escAttr(key)}">
         <div><small data-universal-timer-kicker>MINIMUM REMAINING</small><strong data-universal-timer-clock>${String(minutes).padStart(2, "0")}:00</strong><span data-universal-timer-status>${minutes} minutes completes this Adventure step.</span></div>
@@ -709,7 +729,7 @@
       </div>`;
     }
     if (active) return `<button class="secondary-button" type="button" disabled>◷ Another timer is running</button>`;
-    return `<button class="primary-button universal-timer-start-v311" type="button" data-universal-adventure-timer-start="${escAttr(item.id)}" data-universal-adventure-step="${escAttr(current?.id || "")}" data-universal-timer-minutes="${minutes}" data-universal-timer-label="${escAttr(current?.label || item.nextAction || item.name)}">▶ Start ${minutes}m</button>`;
+    return `<button class="primary-button universal-timer-start-v311" type="button" data-universal-adventure-timer-start="${escAttr(item.id)}" data-universal-adventure-step="${escAttr(currentActionId(item) || "")}" data-universal-timer-minutes="${minutes}" data-universal-timer-label="${escAttr(current?.label || item.nextAction || item.name)}">▶ Start ${minutes}m</button>`;
   }
 
   function adventureCardMarkup(item) {
@@ -780,7 +800,7 @@
       : (item.sourceLabel ? `<span class="adventure-source-link-v308">${esc(item.sourceLabel)}</span>` : "");
     return `
       <details class="adventure-roadmap-v308">
-        <summary><span>☷ ROADMAP</span><strong>${stats.resolved}/${stats.total} steps resolved</strong></summary>
+        <summary><span>☷ ${item.roadmapManaged === false ? "SAVED ROADMAP (INACTIVE)" : "ROADMAP"}</span><strong>${stats.resolved}/${stats.total} steps resolved</strong></summary>
         <div class="adventure-roadmap-body-v308">
           ${source ? `<div class="adventure-roadmap-source-v308">${source}${item.sourceNote ? `<p>${esc(item.sourceNote)}</p>` : ""}</div>` : ""}
           ${milestones.map(group => `
@@ -802,6 +822,52 @@
       </details>`;
   }
 
+  function parseRoadmapInput(raw, minutes = 30, energy = "medium") {
+    const input = String(raw || "").trim();
+    if (!input) return [];
+    if (input.length > 40000) throw new Error("Step list is too long.");
+    let rows;
+    if (/^[{\[]/.test(input)) {
+      const data = JSON.parse(input);
+      if (!Array.isArray(data) && data?.schema !== "life-rpg-adventure-steps-v1") throw new Error("Unknown step-list schema.");
+      rows = Array.isArray(data) ? data : data.steps;
+    } else rows = input.split(/\r?\n/).map(line => line.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "").trim()).filter(Boolean);
+    if (!Array.isArray(rows) || !rows.length || rows.length > 80) throw new Error("Use 1–80 steps per import.");
+    return rows.map(row => {
+      const step = typeof row === "string" ? {label: row} : row;
+      if (!step || typeof step.label !== "string" || !step.label.trim() || step.label.length > 180) throw new Error("Every step needs a label (max 180 characters).");
+      const duration = step.minutes ?? minutes;
+      const effort = step.energy ?? energy;
+      if (!Number.isInteger(duration) || duration < 5 || duration > 240 || !Object.hasOwn(ENERGY, effort) || (step.optional != null && typeof step.optional !== "boolean")) throw new Error("Invalid minutes, energy or optional flag.");
+      if (step.type != null && !["research","materials","decision","make","finish"].includes(step.type)) throw new Error("Invalid step type.");
+      for (const [key,limit] of [["details",1000],["milestone",100]]) if (step[key] != null && (typeof step[key] !== "string" || step[key].length > limit)) throw new Error("Invalid " + key + ".");
+      return {label:step.label.trim(), minutes:duration, energy:effort, optional:step.optional === true, type:step.type || "make", details:step.details || "", milestone:step.milestone || "Roadmap"};
+    });
+  }
+
+  function appendRoadmap(item, rows) {
+    item.roadmap ||= [];
+    const known = new Set(item.roadmap.map(step => normalizeRoadmapLabel(step.label)));
+    for (const row of rows) {
+      const label = normalizeRoadmapLabel(row.label);
+      if (known.has(label)) continue;
+      known.add(label);
+      const id = makeId("step");
+      item.roadmap.push({...row, id, key:id, status:"pending"});
+    }
+  }
+
+  function currentActionId(item) {
+    return currentRoadmapStep(item)?.id || (item?.roadmapManaged !== false && item?.roadmap?.length ? null : item?.nextActionId) || null;
+  }
+
+  function setManualAction(item, label, renew = false) {
+    if (label && (renew || item.nextAction !== label || !item.nextActionId)) item.nextActionId = makeId("action");
+    if (!label) item.nextActionId = null;
+    item.nextAction = label;
+    item.manualNextAction = label;
+  }
+
   function openAdventureDialog(id = null) {
     if (!els.dialog || !els.form) return;
     const item = id ? model().items.find(entry => entry.id === id) : null;
@@ -817,6 +883,8 @@
     if (els.energy) els.energy.value = item?.energy || "medium";
     if (els.minutes) els.minutes.value = String(item?.sessionMinutes || 30);
     if (els.nextAction) els.nextAction.value = item?.nextAction || "";
+    if (byId("adventurePlanningMode")) byId("adventurePlanningMode").value = item?.roadmap?.length && item.roadmapManaged !== false ? "roadmap" : "single";
+    if (byId("adventureRoadmapCount")) byId("adventureRoadmapCount").textContent = item?.roadmap?.length ? item.roadmap.length + " existing steps kept." : "";
     if (els.progressMode) els.progressMode.value = item?.progressMode || "percent";
     if (els.progress) els.progress.value = String(item?.progress || 0);
     if (els.increment) els.increment.value = String(item?.progressIncrement ?? 5);
@@ -833,9 +901,13 @@
   }
 
   function renderFormState() {
+    const managed = byId("adventurePlanningMode")?.value === "roadmap";
+    byId("adventureRoadmapWrap")?.classList.toggle("hidden", !managed);
+    byId("adventureNextActionWrap")?.classList.toggle("hidden", managed);
     const percent = els.progressMode?.value !== "simple";
-    els.progressWrap?.classList.toggle("hidden", !percent);
-    els.incrementWrap?.classList.toggle("hidden", !percent);
+    els.progressMode?.parentElement?.classList.toggle("hidden", managed);
+    els.progressWrap?.classList.toggle("hidden", managed || !percent);
+    els.incrementWrap?.classList.toggle("hidden", managed || !percent);
     renderPreview();
   }
 
@@ -855,6 +927,12 @@
     const current = model();
     const id = els.editId?.value || "";
     const existing = current.items.find(item => item.id === id);
+    const managed = byId("adventurePlanningMode")?.value === "roadmap";
+    let rows = [];
+    try {
+      if (managed) rows = parseRoadmapInput(byId("adventureRoadmapInput")?.value, Number(els.minutes?.value || 30), els.energy?.value || "medium");
+      if (managed && !rows.length && !existing?.roadmap?.length) throw new Error("Add at least one roadmap step, or choose one next action.");
+    } catch (error) { app.showToast?.(error.message); return; }
     const now = Date.now();
     const item = existing || { id: makeId("adv"), createdAt: now, sessions: 0 };
     item.name = String(els.name?.value || "").trim();
@@ -863,14 +941,23 @@
     item.status = ["active", "paused", "finished"].includes(els.statusField?.value) ? els.statusField.value : "active";
     item.energy = ENERGY[els.energy?.value] ? els.energy.value : "medium";
     item.sessionMinutes = clamp(Math.round(Number(els.minutes?.value || 30)), 5, 240);
-    item.nextAction = String(els.nextAction?.value || "").trim();
+    const wasManaged = item.roadmapManaged !== false && item.roadmap?.length;
+    if (managed && !wasManaged) {
+      item.manualNextAction = item.nextAction || "";
+      item.manualProgress = {mode:item.progressMode || "percent", progress:Number(item.progress || 0), increment:Number(item.progressIncrement ?? 5)};
+    }
+    item.roadmapManaged = managed;
+    if (!managed) setManualAction(item, String(els.nextAction?.value || "").trim(), Boolean(wasManaged));
     item.progressMode = els.progressMode?.value === "simple" ? "simple" : "percent";
     item.progress = item.progressMode === "percent" ? clamp(Number(els.progress?.value || 0), 0, 100) : 0;
     item.progressIncrement = item.progressMode === "percent" ? clamp(Number(els.increment?.value || 0), 0, 100) : 0;
     item.reasonTags = [...els.form.querySelectorAll("input[name='adventureReason']:checked")].map(input => input.value).filter(tag => REASONS[tag]);
     item.note = String(els.note?.value || "").trim();
     item.updatedAt = now;
-    if (item.progressMode === "percent" && item.progress >= 100) item.status = "finished";
+    if (managed) {
+      appendRoadmap(item, rows);
+      syncRoadmapItem(item);
+    } else if (item.progressMode === "percent" && item.progress >= 100) item.status = "finished";
     if (!existing) current.items.push(item);
     const stewardshipReward = existing ? null : window.LifeRPGStewardship?.rewardCreation?.({
       type: "adventure",
@@ -879,7 +966,13 @@
       fields: [item.name, item.kind]
     });
     const addAnother = !existing && event.submitter?.dataset.saveAnother === "true";
-    persist(existing ? "side-adventure-edit" : "side-adventure-create");
+    const saved = persist(existing ? "side-adventure-edit" : "side-adventure-create");
+    if (saved === false) {
+      if (els.editId) els.editId.value = item.id;
+      if (byId("adventureRoadmapInput")) byId("adventureRoadmapInput").value = "";
+      app.showToast?.("Saving failed. Your changes remain in the current session; retry saving.");
+      return;
+    }
     if (Number(stewardshipReward?.xp || 0) > 0 || Number(stewardshipReward?.storyEnergy || 0) > 0) app.renderAll?.();
     if (addAnother) {
       resetAdventureDialogForAnother({ kind: item.kind, realm: item.realm, energy: item.energy, sessionMinutes: item.sessionMinutes });
@@ -895,6 +988,7 @@
   function resetAdventureDialogForAnother(defaults = {}) {
     els.form?.reset();
     if (els.editId) els.editId.value = "";
+    if (byId("adventureRoadmapCount")) byId("adventureRoadmapCount").textContent = "";
     if (els.dialogTitle) els.dialogTitle.textContent = "Create a side adventure";
     els.deleteButton?.classList.add("hidden");
     els.saveAnother?.classList.remove("hidden");
@@ -945,9 +1039,11 @@
     app.showToast?.(`Skipped optional step · Next: ${item.nextAction || "roadmap complete"}`);
   }
 
-  function openLogDialog(id) {
+  let logExpectedAction = null;
+  function openLogDialog(id, expectedActionId = null) {
     const item = model().items.find(entry => entry.id === id);
     if (!item || !els.logDialog || !els.logForm) return;
+    if (expectedActionId && currentActionId(item) !== expectedActionId) { app.showToast?.("This step has changed. Open the current project instead."); return; }
     els.logForm.reset();
     populateLogPicker(item.id);
     configureLogForm(item);
@@ -964,6 +1060,7 @@
 
   function configureLogForm(item) {
     if (!item) return;
+    logExpectedAction = currentActionId(item);
     const hasRoadmap = Array.isArray(item.roadmap) && item.roadmap.length > 0 && item.roadmapManaged !== false;
     const step = hasRoadmap ? currentRoadmapStep(item) : null;
     if (els.logId) els.logId.value = item.id;
@@ -973,6 +1070,8 @@
     const percent = item.progressMode === "percent";
     els.logProgressWrap?.classList.toggle("hidden", !percent || hasRoadmap);
     if (els.logProgress) els.logProgress.value = String(hasRoadmap ? roadmapNextProgress(item) : (percent ? clamp(Number(item.progress || 0) + Number(item.progressIncrement || 0), 0, 100) : 0));
+    byId("adventureLogCompleteWrap")?.classList.toggle("hidden", hasRoadmap || !item.nextAction);
+    if (byId("adventureLogCompleteAction")) byId("adventureLogCompleteAction").checked = true;
     if (els.logNextAction) {
       els.logNextAction.value = "";
       els.logNextAction.parentElement?.classList.toggle("hidden", hasRoadmap);
@@ -1042,11 +1141,15 @@
     const id = els.logId?.value;
     const item = model().items.find(entry => entry.id === id);
     if (!item) return;
+    if (item.status === "finished" || currentActionId(item) !== logExpectedAction) { app.showToast?.("The step changed. Please reopen the log."); closeLogDialog(); return; }
     const before = clamp(Number(item.progress || 0), 0, 100);
     const wasFinished = item.status === "finished";
     const now = Date.now();
     const roadmapStep = Array.isArray(item.roadmap) && item.roadmap.length && item.roadmapManaged !== false ? currentRoadmapStep(item) : null;
 
+    const completeAction = byId("adventureLogCompleteAction")?.checked !== false || !item.nextAction;
+    const actionId = roadmapStep || !completeAction ? null : currentActionId(item);
+    const actionLabel = roadmapStep || !completeAction ? null : item.nextAction;
     item.sessions = Number(item.sessions || 0) + 1;
     item.lastTouchedAt = now;
     item.updatedAt = now;
@@ -1061,7 +1164,7 @@
       after = item.progressMode === "percent" ? clamp(Number(els.logProgress?.value || before), 0, 100) : before;
       item.progress = after;
       const nextAction = String(els.logNextAction?.value || "").trim();
-      if (nextAction) item.nextAction = nextAction;
+      if (completeAction) setManualAction(item, nextAction, true);
       if (item.progressMode === "percent" && after >= 100) item.status = "finished";
     }
 
@@ -1098,6 +1201,8 @@
       progressAfter: after,
       roadmapStepId: roadmapStep?.id || null,
       roadmapStepLabel: roadmapStep?.label || null,
+      nextActionId: actionId,
+      nextActionLabel: actionLabel || null,
       xp: Number(reward.xp || 0),
       realmXP: Number(reward.realmXP || 0),
       statXP: Number(reward.statXP || 0),
@@ -1136,11 +1241,13 @@
     const wasFinished = item.status === "finished";
     const now = Date.now();
     const currentStep = Array.isArray(item.roadmap) && item.roadmap.length && item.roadmapManaged !== false ? currentRoadmapStep(item) : null;
-    if (roadmapStepId && currentStep?.id !== roadmapStepId) {
+    if (roadmapStepId && currentActionId(item) !== roadmapStepId) {
       app.showToast?.("The project moved to a different step while the timer was running. Your time was kept, but no step was auto-completed.");
       return false;
     }
     const roadmapStep = currentStep;
+    const actionId = roadmapStep ? null : currentActionId(item);
+    const actionLabel = roadmapStep ? null : item.nextAction;
 
     item.sessions = Number(item.sessions || 0) + 1;
     item.lastTouchedAt = now;
@@ -1160,6 +1267,7 @@
       if (after >= 100) item.status = "finished";
     }
 
+    if (!roadmapStep) setManualAction(item, "");
     const reward = app.awardActivity?.(adventureRewardSpec(item, now, roadmapStep, elapsedMinutes)) || {
       xp: 0, realmXP: 0, statXP: 0, storyEnergy: 0, rawStoryEnergy: 0, coins: 0
     };
@@ -1193,6 +1301,8 @@
       progressAfter: after,
       roadmapStepId: roadmapStep?.id || null,
       roadmapStepLabel: roadmapStep?.label || null,
+      nextActionId: actionId,
+      nextActionLabel: actionLabel || null,
       timeMinutes: Math.max(1, Number(elapsedMinutes || 0)),
       source: "timer",
       xp: Number(reward.xp || 0),
@@ -1252,7 +1362,8 @@
       touchedToday,
       openCreate: () => openAdventureDialog(),
       openEdit: id => openAdventureDialog(id),
-      openLog: id => openLogDialog(id),
+      openLog: (id, expectedActionId) => openLogDialog(id, expectedActionId),
+      currentActionId: id => currentActionId(model().items.find(item => item.id === id)),
       completeTimedSession,
       getCurrentStep: id => currentRoadmapStep(model().items.find(item => item.id === id) || null),
       render

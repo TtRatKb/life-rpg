@@ -2636,6 +2636,16 @@
     }catch{message("Could not read this image. Try another file.");}
   }
 
+  function renderDnfFeedback(book) {
+    const reason = byId("bookDnfReason"), holder = byId("bookDnfTags");
+    if (reason) reason.value = book?.dnfFeedback?.reason || "";
+    if (!holder) return;
+    const record = shelfJournals().get(String(book?.id));
+    const saved = Array.isArray(book?.dnfFeedback?.tags) ? book.dnfFeedback.tags : [];
+    const tags = [...new Set([...(window.LifeRPGBookJournal?.allTags?.(record) || []), ...saved])].filter(tag => typeof tag === "string" && tag.trim());
+    holder.innerHTML = tags.map(tag => `<label class="library-check-v16"><input type="checkbox" name="bookDnfTag" value="${escAttr(tag)}" ${saved.includes(tag) ? "checked" : ""}/><span>${esc(tag)}</span></label>`).join("");
+  }
+
   function openBookDialog(id = "") {
     if (!els.dialog || !els.form) return;
     cancelBookLookup();
@@ -2678,6 +2688,7 @@
     renderLookupSelection();
     renderSeriesSuggestions();
     setRadio("bookStatus", book?.status || "want");
+    renderDnfFeedback(book);
     setRadio("bookRole", book?.role || "fun");
     if (els.advanced) els.advanced.open = Boolean(book && (book.totalPages || book.currentPage || book.series || book.seriesTotal || book.notes || book.preferredGoal !== "auto"));
     updateKindFields();
@@ -2737,6 +2748,14 @@
       finishedAt: status === "finished" ? (existing?.finishedAt || (existing?.historicalStatus&&existing.status===status?null:now)) : status !== "finished" ? null : existing?.finishedAt
     };
 
+    if (status === "dnf" && byId("bookDnfReason")) {
+      const reason = byId("bookDnfReason").value;
+      const tags = [...els.form.querySelectorAll("input[name='bookDnfTag']:checked")].map(input => input.value);
+      if (reason || tags.length) {
+        const previous = existing?.dnfFeedback;
+        next.dnfFeedback = {reason, tags, at: previous?.reason === reason && JSON.stringify(previous?.tags) === JSON.stringify(tags) ? previous.at : now};
+      } else delete next.dnfFeedback;
+    }
     archiveReread(next);
     const possession = byId("bookOwnership")?.value || "unknown";
     next.ownership = possession === "kindle" || status === "owned" && possession === "unknown" ? "owned" : Object.hasOwn(OWNERSHIP, possession) ? possession : "unknown";
@@ -2788,6 +2807,7 @@
     renderLookupSelection();
     renderSeriesSuggestions();
     setRadio("bookStatus", defaults.status || "want");
+    renderDnfFeedback(null);
     setRadio("bookRole", defaults.role || "fun");
     if (els.source) els.source.value = defaults.source || "physical";
     if (byId("bookOwnership")) byId("bookOwnership").value = defaults.possession || "unknown";
@@ -2897,6 +2917,7 @@
   }
 
   function renderQuickPreview() {
+    byId("bookDnfFeedback")?.classList.toggle("hidden", radioValue("bookStatus") !== "dnf");
     const dnfOption = byId("bookDnfSeriesOption");
     if (dnfOption) {
       const visible = radioValue("bookStatus") === "dnf" && Boolean(els.series?.value?.trim() && els.author?.value?.trim());

@@ -142,7 +142,7 @@
   }
 
   function currentPendingStep(item) {
-    return Array.isArray(item?.roadmap) ? item.roadmap.find(step => step.status === "pending") || null : null;
+    return item?.roadmapManaged !== false && Array.isArray(item?.roadmap) ? item.roadmap.find(step => step.status === "pending") || null : null;
   }
 
   function prepareLogDraft() {
@@ -224,7 +224,7 @@
   function captureLogOutput() {
     const item = getAdventure(draftAdventureId || els.logId?.value || els.logPicker?.value);
     const step = item?.roadmap?.find(entry => entry.id === draftStepId) || currentPendingStep(item);
-    if (!item || !step || step.status !== "pending") return;
+    if (!item || !step || step.status !== "pending" || currentPendingStep(item)?.id !== step.id) return;
     draft.notes = String(els.notes?.value || draft.notes || "").trim();
     draft.decision = String(els.decision?.value || draft.decision || "").trim();
     draft.updatedAt = Date.now();
