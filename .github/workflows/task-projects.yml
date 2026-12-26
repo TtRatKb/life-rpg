@@ -37,6 +37,9 @@ on:
       - 'tests/test_story_novel_browser.py'
       - 'living-world-v3.js'
       - 'daily.js'
+      - 'daily-plan-v2.css'
+      - 'tests/test_refocus_daily.cjs'
+      - 'tests/test_refocus_daily_browser.py'
       - 'library.js'
       - 'shop.js'
       - 'sound-garden.js'
@@ -150,6 +153,9 @@ on:
       - 'tests/test_story_novel_browser.py'
       - 'living-world-v3.js'
       - 'daily.js'
+      - 'daily-plan-v2.css'
+      - 'tests/test_refocus_daily.cjs'
+      - 'tests/test_refocus_daily_browser.py'
       - 'library.js'
       - 'shop.js'
       - 'sound-garden.js'
@@ -306,6 +312,7 @@ jobs:
           node tests/test_reading_library.cjs
           node tests/test_book_journal.cjs
           node tests/test_life_chapter.cjs
+          TZ=Europe/Berlin node tests/test_refocus_daily.cjs
           TZ=Europe/Berlin node tests/test_task_google_calendar.cjs
       - uses: actions/setup-python@v5
         with:
@@ -338,6 +345,8 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_refocus_data_integrity_browser.py' -v
       - name: Browser regression for P2c Habits, My Week and Life Chapters
         run: python -m unittest discover -s tests -p 'test_refocus_habits_week_browser.py' -v
+      - name: Browser regression for P3a contextual Daily Plan
+        run: python -m unittest discover -s tests -p 'test_refocus_daily_browser.py' -v
       - name: Browser smoke test for reading formats
         run: python -m unittest discover -s tests -p 'test_reading_library_browser.py' -v
       - name: Browser smoke test for Book Journal, rewards and archive

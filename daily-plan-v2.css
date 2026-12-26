@@ -4,3 +4,12 @@
 /* DZ37: confirmed Kotoba progress is visible even when practiced outside Life RPG. */
 .daily-kotoba-progress-v314dz37{display:inline-flex;align-items:center;gap:5px;margin:10px 0 2px;padding:6px 10px;border:1px solid rgba(123,83,115,.15);border-radius:999px;background:rgba(247,235,246,.85);color:#62445d;font-size:.78rem;font-weight:700}
 .daily-kotoba-pick-v314dz4.done .daily-kotoba-progress-v314dz37{color:#476e50;background:rgba(215,237,217,.65)}
+
+.daily-swap-feedback-p3a{display:grid;gap:6px;margin:12px 0;color:var(--muted,#806f7f);font-size:.86rem}
+.daily-swap-feedback-p3a select{width:100%}
+#dailySwapSurprise{margin-top:12px}
+.daily-pick-bonus-p3a{display:block;color:#6b526d;margin:0 12px 12px;font-weight:600}
+.daily-wish-progress-p3a{display:grid;gap:6px;text-align:left;width:100%;margin-top:8px;padding:12px;border:1px solid rgba(79,46,82,.14);border-radius:14px;background:rgba(255,255,255,.82);cursor:pointer}
+.daily-wish-progress-p3a>span{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.daily-wish-progress-p3a progress{width:100%;accent-color:#b47c9a}
+.daily-wish-progress-p3a small{color:var(--muted,#806f7f)}
