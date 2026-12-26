@@ -72,7 +72,7 @@
       episodeCount:count ? Math.floor(count) : null, episodes:episodes.map(e => ({id:uid('episode'), number:positive(e.number),
         minutes:positive(e.minutes ?? spec.minutes), special:Boolean(e.special), providerId:e.providerId ?? null}))};
   }
-  function addItem(spec) {
+  function addItem(spec, {manualStatus = false} = {}) {
     return transaction(() => {
       if (spec.provider && model().items.some(i=>i.provider?.name===spec.provider.name && i.provider?.id===spec.provider.id)) throw new Error('This catalog title is already on your shelf. Open it for a separate rewatch.');
       if (!String(spec.title || '').trim()) throw new Error('Please enter a title.');
@@ -82,7 +82,8 @@
         recovery:Boolean(spec.recovery), motivation:spec.motivation || 'medium', priority:spec.priority || 'optional', ended:spec.ended === true,
         provider:spec.provider || null, seasons:(spec.seasons || []).map(makeSeason), links:[],
         watchCycles:[cycle], activeCycleId:cycle.id, milestones:{}, review:{rating:null, notes:''}};
-      if (item.status === 'completed') item.status = 'paused'; // status cannot manufacture an unwatched completion
+      if (item.status === 'completed' && !manualStatus) item.status = 'paused'; // programmatic completion still requires episode evidence
+      if (manualStatus) item.statusSource = 'manual'; // shelf status, not a watch log or milestone
       // Adding and caring for the shelf is itself a small, real hobby action.
       // Keep this separate from episode rewards so importing metadata can never
       // pay for imagined viewing time.
@@ -94,15 +95,16 @@
       model().items.push(item); return {ok:true,item};
     });
   }
-  function updateItem(id, changes) {
+  function updateItem(id, changes, {manualStatus = false} = {}) {
     return transaction(() => {
       const item = find(id); if (!item) throw new Error('Series unavailable.');
       ['title','aliases','year','comfort','recovery','motivation','priority','ended'].forEach(key => {if (key in changes) item[key]=changes[key];});
       if (!String(item.title).trim()) throw new Error('A title is required.');
       if ('cover' in changes) item.cover=safeURL(changes.cover);
       if ('status' in changes && statuses[changes.status]) {
-        if (changes.status === 'completed' && !complete(item)) throw new Error('Completion needs a known series end and every regular episode.');
+        if (changes.status === 'completed' && !complete(item) && !manualStatus) throw new Error('Completion needs a known series end and every regular episode.');
         item.status=changes.status;
+        if (manualStatus) item.statusSource='manual'; else delete item.statusSource;
       }
       return {ok:true,item};
     });
@@ -119,7 +121,7 @@
       if ('episodeCount' in spec) season.episodeCount=count?Math.floor(count):null;
       if (count) for(let n=1;n<=Math.min(1000,count);n++) if(!season.episodes.some(e=>e.number===n&&!e.special)) season.episodes.push({id:uid('episode'),number:n,minutes:positive(spec.minutes),special:false,providerId:null});
       if ('minutes' in spec) season.episodes.forEach(e=>{e.minutes=positive(spec.minutes);});
-      if (!complete(item) && item.status==='completed') item.status='watching';
+      if (!complete(item) && item.status==='completed' && item.statusSource!=='manual') item.status='watching';
       return {ok:true,season};
     });
   }
@@ -156,8 +158,8 @@
         log.rewardEventId=reward.eventId;log.reward=reward;log.deduped=reward.deduped;log.rewardRevoked=false;
       }
       if(!existing)model().logs.push(log);
-      item.status='watching';
-      if(complete(item)){item.status='completed';activeCycle(item).completedAt=log.at;}
+      if(!log.historical || item.statusSource!=='manual'){item.status='watching';delete item.statusSource;}
+      if(complete(item)){item.status='completed';delete item.statusSource;activeCycle(item).completedAt=log.at;}
       // Historical sessions may complete a shelf, but never backfill any milestone.
       if(!log.historical) {
         // Imported history never earns past rewards, but newly watched episodes
@@ -224,7 +226,7 @@
       if(!item.cover && safeURL(snapshot.cover))item.cover=safeURL(snapshot.cover);
       if(!item.year && positive(snapshot.year))item.year=positive(snapshot.year);
       if(snapshot.ended===true)item.ended=true;
-      if(item.status==='completed' && !complete(item))item.status='watching';
+      if(item.status==='completed' && !complete(item) && item.statusSource!=='manual')item.status='watching';
       return {ok:true,item};
     });
   }
@@ -244,7 +246,7 @@
       const log=model().logs.find(l=>l.id===id);if(!log||log.undone)return {ok:true};
       if(log.rewardEventId)revokeReceipt(log,log.realm);
       log.undone=true;log.rewardRevoked=Boolean(log.rewardEventId);
-      const item=find(log.seriesId);if(item){const cycle=item.watchCycles.find(c=>c.id===log.watchCycleId);if(cycle)delete cycle.completedAt;if(item.activeCycleId===log.watchCycleId)item.status='watching';
+      const item=find(log.seriesId);if(item){const cycle=item.watchCycles.find(c=>c.id===log.watchCycleId);if(cycle)delete cycle.completedAt;if(item.activeCycleId===log.watchCycleId && item.statusSource!=='manual')item.status='watching';
         if(item.watchCycles.find(c=>c.id===log.watchCycleId)?.kind==='first') {
           for(const [key,receipt] of Object.entries(item.milestones)) {
             const season=item.seasons.find(s=>key===`season:${s.id}`);
@@ -261,12 +263,12 @@
   function startRewatch(id) {
     return transaction(()=>{const item=find(id);if(!item||item.archivedAt)throw new Error('Restore this title before starting a rewatch.');
       // Repeated activation of an empty rewatch keeps its IDs and any undone receipts.
-      if(activeCycle(item).kind==='rewatch' && !logsFor(item).length)return {ok:true,duplicate:true,cycle:activeCycle(item)};
-      const cycle={id:uid('watch'),kind:'rewatch',startedAt:new Date().toISOString()};item.watchCycles.push(cycle);item.activeCycleId=cycle.id;item.status='watching';return {ok:true,cycle};});
+      if(activeCycle(item)?.kind==='rewatch' && !logsFor(item).length)return {ok:true,duplicate:true,cycle:activeCycle(item)};
+      const cycle={id:uid('watch'),kind:'rewatch',startedAt:new Date().toISOString()};item.watchCycles.push(cycle);item.activeCycleId=cycle.id;item.status='watching';delete item.statusSource;return {ok:true,cycle};});
   }
   function activateCycle(id, cycleId) {
     return transaction(()=>{const item=find(id);if(!item||item.archivedAt||!item.watchCycles.some(c=>c.id===cycleId))throw new Error('Restore the title and choose an existing watch cycle.');
-      item.activeCycleId=cycleId;item.status=complete(item)?'completed':'watching';return {ok:true,cycle:activeCycle(item)};});
+      item.activeCycleId=cycleId;item.status=complete(item)?'completed':'watching';delete item.statusSource;return {ok:true,cycle:activeCycle(item)};});
   }
   function archiveItem(id, archived=true) {
     return transaction(()=>{const item=find(id);if(!item)throw new Error('Series unavailable.');
@@ -385,9 +387,10 @@
   function render(){
     const host=document.getElementById('seriesBoard');if(!host)return;
     try {const query=document.getElementById('seriesFilter').value.toLowerCase(),status=document.getElementById('seriesStatusFilter').value;
-      host.innerHTML=model().items.filter(i=>(!i.archivedAt||document.getElementById('seriesShowArchived').checked)&&(!status||i.status===status)&&`${i.title} ${i.aliases}`.toLowerCase().includes(query)).map(item=>{const episode=nextEpisode(item),total=regular(item).length,count=logsFor(item).filter(l=>regular(item).some(e=>e.id===l.episodeId)).length;
-        return `<article class="series-card">${cover(item)}<div><small>${item.archivedAt?'Archived · ':''}${escape(statuses[item.status])}${item.comfort?' · Comfort':''}${activeCycle(item).kind==='rewatch'?' · Rewatch':''}</small><h3>${escape(item.title)}</h3><p>${item.year||'Year unknown'} · ${count}/${item.ended?total:'unknown'} regular episodes</p><progress value="${count}" max="${Math.max(1,total)}" aria-label="Known episode progress"></progress><p>${episode?`Continue with ${escape(label(item,episode))}`:'No next known episode'}</p><button type="button" class="secondary-button" data-series-open="${escape(item.id)}">Open series</button></div></article>`;
-      }).join('')||'<div class="series-empty"><span class="series-empty-mark" aria-hidden="true">📺</span><div class="series-empty-copy"><h3>Your next favorite is waiting.</h3><p>Start with one title. You can look it up automatically or add it by hand — no watchlist homework required.</p></div><button type="button" class="secondary-button" data-series-add>＋ Add a series</button></div>';
+      const matching=model().items.filter(i=>(!i.archivedAt||document.getElementById('seriesShowArchived').checked)&&(!status||i.status===status)&&`${i.title} ${i.aliases}`.toLowerCase().includes(query.trim()));
+      host.innerHTML=matching.map(item=>{const episode=nextEpisode(item),total=regular(item).length,count=logsFor(item).filter(l=>regular(item).some(e=>e.id===l.episodeId)).length;
+        return `<article class="series-card">${cover(item)}<div><small>${item.archivedAt?'Archived · ':''}${escape(statuses[item.status])}${item.comfort?' · Comfort':''}${activeCycle(item)?.kind==='rewatch'?' · Rewatch':''}</small><h3>${escape(item.title)}</h3><p>${item.year||'Year unknown'} · ${count}/${item.ended?total:'unknown'} regular episodes</p><progress value="${count}" max="${Math.max(1,total)}" aria-label="Known episode progress"></progress><p>${episode?`Continue with ${escape(label(item,episode))}`:'No next known episode'}</p><button type="button" class="secondary-button" data-series-open="${escape(item.id)}">Open series</button></div></article>`;
+      }).join('')||(model().items.length?'<div class="series-empty"><div class="series-empty-copy"><h3>No matching series.</h3><p>Change the status or search filter, or show archived titles.</p></div><button type="button" class="secondary-button" data-series-clear-filter>Show all statuses</button></div>':'<div class="series-empty"><span class="series-empty-mark" aria-hidden="true">📺</span><div class="series-empty-copy"><h3>Your next favorite is waiting.</h3><p>Start with one title. You can look it up automatically or add it by hand — no watchlist homework required.</p></div><button type="button" class="secondary-button" data-series-add>＋ Add a series</button></div>');
 
     }catch(error){notify(error.message);}
   }
@@ -395,7 +398,7 @@
     const item=find(selected),host=document.getElementById('seriesDetailBody');if(!item||!host)return;
     const episode=item.seasons.flatMap(s=>s.episodes).find(e=>e.id===document.getElementById('seriesDetail').dataset.episodeId)||nextEpisode(item);
     host.innerHTML=`<div class="series-detail-header">${cover(item)}<div><h2>${escape(item.title)}</h2>${attribution(item)}<p>${item.ended?'Known series end':'Ongoing / ending unknown'} · ${item.watchCycles.length} watch cycle(s)</p></div></div><button type="button" class="secondary-button" data-series-enrich>↻ Find seasons & poster</button> <button type="button" class="primary-button" data-series-log-next ${!nextEpisode(item)||item.archivedAt?'disabled':''}>✓ Log next episode${nextEpisode(item)?` · ${escape(label(item,nextEpisode(item)))}`:''}</button><p>Catalog updates add missing metadata without replacing watched episodes, rewards or manually entered details. Quick log uses the current time only.</p><button class="secondary-button" type="button" ${item.archivedAt?'data-series-restore':'data-series-archive'}>${item.archivedAt?'Restore title':'Archive title · keep all history'}</button><p>Archive hides this title from suggestions. Logs, reviews and rewards stay intact.</p>
-      <form id="seriesEditForm" class="series-form"><label>Title<input name="title" value="${escape(item.title)}" required></label><label>Original / English / romanized titles<input name="aliases" value="${escape(item.aliases)}"></label><label>Year<input name="year" type="number" min="1900" max="2200" value="${item.year||''}"></label><label>Cover URL<input name="cover" type="url" value="${escape(item.cover)}"></label><label>Status<select name="status">${options(statuses,item.status)}</select></label><label>Motivation<select name="motivation">${options({low:'Not feeling it',medium:'Maybe',high:'Looking forward to it'},item.motivation)}</select></label><label>Priority<select name="priority">${options({optional:'Optional',favorite:'Favorite'},item.priority)}</select></label><label><input name="ended" type="checkbox" ${item.ended?'checked':''}> Series ending and all seasons are known</label><label><input name="comfort" type="checkbox" ${item.comfort?'checked':''}> Comfort favorite</label><label><input name="recovery" type="checkbox" ${item.recovery?'checked':''}> Intentional recovery (one reward route)</label><button class="secondary-button">Save details</button></form>
+      <form id="seriesEditForm" class="series-form"><label>Title<input name="title" value="${escape(item.title)}" required></label><label>Original / English / romanized titles<input name="aliases" value="${escape(item.aliases)}"></label><label>Year<input name="year" type="number" min="1900" max="2200" value="${item.year||''}"></label><label>Cover URL<input name="cover" type="url" value="${escape(item.cover)}"></label><label>Shelf status<select name="status">${options(statuses,item.status)}</select></label><p class="muted">Set your own status, including Completed. This does not mark episodes watched, add time, or unlock completion rewards.</p><label>Interest in watching next<select name="motivation">${options({low:'Not feeling it',medium:'Maybe',high:'Looking forward to it'},item.motivation)}</select></label><p class="muted">Used for optional Daily Plan suggestions: “Not feeling it” hides this title from suggestions. It never changes your watch status or progress.</p><label>Priority<select name="priority">${options({optional:'Optional',favorite:'Favorite'},item.priority)}</select></label><label><input name="ended" type="checkbox" ${item.ended?'checked':''}> Series ending and all seasons are known</label><label><input name="comfort" type="checkbox" ${item.comfort?'checked':''}> Comfort favorite</label><label><input name="recovery" type="checkbox" ${item.recovery?'checked':''}> Intentional recovery (one reward route)</label><button class="secondary-button">Save details</button></form>
       <h3>Seasons & episodes</h3>${item.seasons.map(s=>`<section class="series-season"><h4>${s.special?'Specials (optional)':`Season ${s.number}`} · ${s.episodeCount??'unknown'} episodes · ${s.ended?'ended':'ending unknown'}</h4>
         <form data-series-season-edit="${escape(s.id)}" class="series-form"><label>Number<input name="number" type="number" min="0" value="${s.number}"></label><label>Regular episode total (blank = unknown)<input name="episodeCount" type="number" min="1" max="1000" value="${s.episodeCount||''}"></label><label>Typical minutes (blank = unknown)<input name="minutes" type="number" min="1" value="${s.episodes.find(e=>e.minutes)?.minutes||''}"></label><label><input name="ended" type="checkbox" ${s.ended?'checked':''}> Season has ended</label><button class="secondary-button">Save season</button></form>
         <p class="series-history-hint">Seen this season before? Import its episodes as previous history, with no retroactive XP or time entry.</p><button type="button" class="secondary-button" data-series-historical-season="${escape(s.id)}" ${item.archivedAt||s.special||!s.episodes.some(e=>!e.special&&!seen(item,e))?'disabled':''}>✓ Mark this season previously watched · no XP</button><div class="series-episodes">${s.episodes.map(e=>{const log=logsFor(item).find(l=>l.episodeId===e.id);return `<button type="button" class="secondary-button ${log?'is-seen':''}" ${log?`data-series-undo="${escape(log.id)}"`:`data-series-episode="${escape(e.id)}"`} aria-label="${escape(log?'Undo':'Select')} ${escape(label(item,e))}">${log?'✓ ':''}${e.special?'Special':escape(label(item,e))} · ${e.minutes?`${e.minutes} min`:'duration unknown'}</button>`;}).join('')}</div><button class="secondary-button" type="button" data-series-add-episode="${escape(s.id)}">＋ Another episode (unknown total stays unknown)</button></section>`).join('')}
@@ -443,11 +446,13 @@
         <div id="seriesBoard" class="series-board"></div>
       </section>`;
     parent.prepend(shelf);
-    const add=document.createElement('dialog');add.id='seriesAdd';add.className='series-dialog';add.innerHTML=`<button type="button" class="secondary-button series-close" data-series-close>Close</button><h2 id="seriesCatalogTitle">Add a series</h2><form id="seriesSearchForm" class="series-form"><label>Search series by title<input name="query" type="search" minlength="2" required></label><button class="secondary-button" type="submit">Search TVmaze</button><button class="secondary-button" type="submit" data-series-anime-search>Search anime instead</button></form><p id="seriesSearchStatus" role="status" aria-live="polite">TVmaze results appear as soon as they arrive. For anime missing from TVmaze, use Search anime instead. Manual entry works offline.</p><div id="seriesSearchResults" class="series-search-results"></div><section id="seriesCatalogPreview" class="series-catalog-preview" aria-live="polite" hidden></section><form id="seriesUpdateForm" class="series-form" hidden><p>Only missing seasons, episodes and poster details are added. Existing watch logs, IDs, reviews and rewards stay unchanged.</p><button class="primary-button" type="submit" disabled>Import seasons & poster into saved title</button></form><form id="seriesAddForm" class="series-form"><label>Title<input name="title" required></label><label>Alternate / original / romanized names<input name="aliases"></label><label>Year (optional)<input name="year" type="number" min="1900" max="2200"></label><label>Status<select name="status">${options(statuses,'watching')}</select></label><p class="series-import-hint">Choosing a catalog result imports its available seasons and poster. The fields below are optional manual corrections for Season 1.</p><label>Season 1 episode total (optional)<input name="episodeCount" type="number" min="1" max="1000"></label><label>Typical minutes (optional)<input name="minutes" type="number" min="1"></label><label><input name="ended" type="checkbox"> Series and season have ended</label><label><input name="comfort" type="checkbox"> Comfort favorite</label><button class="primary-button">Add to shelf</button></form><p>Catalog snapshots show their provider and retain editable metadata. No account needed.</p>`;
+    const add=document.createElement('dialog');add.id='seriesAdd';add.className='series-dialog';add.innerHTML=`<button type="button" class="secondary-button series-close" data-series-close>Close</button><h2 id="seriesCatalogTitle">Add a series</h2><form id="seriesSearchForm" class="series-form"><label>Search series by title<input name="query" type="search" minlength="2" required></label><button class="secondary-button" type="submit">Search TVmaze</button><button class="secondary-button" type="submit" data-series-anime-search>Search anime instead</button></form><p id="seriesSearchStatus" role="status" aria-live="polite">TVmaze results appear as soon as they arrive. For anime missing from TVmaze, use Search anime instead. Manual entry works offline.</p><div id="seriesSearchResults" class="series-search-results"></div><section id="seriesCatalogPreview" class="series-catalog-preview" aria-live="polite" hidden></section><form id="seriesUpdateForm" class="series-form" hidden><p>Only missing seasons, episodes and poster details are added. Existing watch logs, IDs, reviews and rewards stay unchanged.</p><button class="primary-button" type="submit" disabled>Import seasons & poster into saved title</button></form><form id="seriesAddForm" class="series-form"><label>Title<input name="title" required></label><label>Alternate / original / romanized names<input name="aliases"></label><label>Year (optional)<input name="year" type="number" min="1900" max="2200"></label><label>Shelf status<select name="status">${options(statuses,'watching')}</select></label><p class="muted">Completed is a shelf label, not a history import.</p><p class="series-import-hint">Choosing a catalog result imports its available seasons and poster. The fields below are optional manual corrections for Season 1.</p><label>Season 1 episode total (optional)<input name="episodeCount" type="number" min="1" max="1000"></label><label>Typical minutes (optional)<input name="minutes" type="number" min="1"></label><label><input name="ended" type="checkbox"> Series and season have ended</label><label><input name="comfort" type="checkbox"> Comfort favorite</label><button class="primary-button">Add to shelf</button></form><p>Catalog snapshots show their provider and retain editable metadata. No account needed.</p>`;
     document.body.append(add);
     const dialog=document.createElement('dialog');dialog.id='seriesDetail';dialog.className='series-dialog';dialog.innerHTML='<button type="button" class="secondary-button series-close" data-series-close>Close</button><p id="seriesDetailNotice" role="status" aria-live="polite"></p><div id="seriesDetailBody"></div>';document.body.append(dialog);
     document.addEventListener('error',e=>{if(e.target.matches?.('[data-series-cover]')){const placeholder=document.createElement('span');placeholder.className='series-placeholder';placeholder.textContent='📺';e.target.replaceWith(placeholder);}},true);
-    shelf.addEventListener('input',e=>{if(e.target.id==='seriesFilter'||e.target.id==='seriesStatusFilter'||e.target.id==='seriesShowArchived')render();});
+    const filterChanged=e=>{if(['seriesFilter','seriesStatusFilter','seriesShowArchived'].includes(e.target.id))render();};
+    shelf.addEventListener('input',filterChanged);
+    shelf.addEventListener('change',filterChanged);
     document.addEventListener('click',click);
     document.addEventListener('submit',submit);
     window.addEventListener('life-rpg:render',render);
@@ -494,6 +499,7 @@
   async function click(event){
     const b=event.target.closest('button');if(!b)return;
     try {
+      if(b.hasAttribute('data-series-clear-filter')){document.getElementById('seriesStatusFilter').value='';document.getElementById('seriesFilter').value='';render();}
       if(b.hasAttribute('data-series-add'))openCatalog();
       if(b.hasAttribute('data-series-close'))b.closest('dialog').close();
       if(b.dataset.seriesOpen)open(b.dataset.seriesOpen);
@@ -532,8 +538,8 @@
       else document.getElementById('seriesSearchStatus').textContent=result.reason;
       return;
     }
-    if(form.id==='seriesAddForm'){const snapshot=catalogSelection&&catalogSelection.title===data.title?catalogSelection:null;const seasons=snapshot?JSON.parse(JSON.stringify(snapshot.seasons)):null;if(seasons?.length && positive(data.episodeCount)!==seasons[0].episodeCount){seasons[0]={...seasons[0],episodeCount:positive(data.episodeCount),episodes:undefined};}if(seasons?.length && positive(data.minutes)!==snapshot.minutes){seasons[0].minutes=positive(data.minutes);seasons[0].episodes?.forEach(e=>e.minutes=positive(data.minutes));}result=addItem({...snapshot,...data,provider:snapshot?.provider,seasons:seasons||[{number:1,episodeCount:positive(data.episodeCount),minutes:positive(data.minutes),ended:data.ended}]});if(result.ok){document.getElementById('seriesAdd').close();open(result.item.id);}else document.getElementById('seriesSearchStatus').textContent=result.reason;return;}
-    if(form.id==='seriesEditForm')result=updateItem(selected,{...data,year:positive(data.year)});
+    if(form.id==='seriesAddForm'){const snapshot=catalogSelection&&catalogSelection.title===data.title?catalogSelection:null;const seasons=snapshot?JSON.parse(JSON.stringify(snapshot.seasons)):null;if(seasons?.length && positive(data.episodeCount)!==seasons[0].episodeCount){seasons[0]={...seasons[0],episodeCount:positive(data.episodeCount),episodes:undefined};}if(seasons?.length && positive(data.minutes)!==snapshot.minutes){seasons[0].minutes=positive(data.minutes);seasons[0].episodes?.forEach(e=>e.minutes=positive(data.minutes));}result=addItem({...snapshot,...data,provider:snapshot?.provider,seasons:seasons||[{number:1,episodeCount:positive(data.episodeCount),minutes:positive(data.minutes),ended:data.ended}]},{manualStatus:true});if(result.ok){document.getElementById('seriesAdd').close();open(result.item.id);}else document.getElementById('seriesSearchStatus').textContent=result.reason;return;}
+    if(form.id==='seriesEditForm')result=updateItem(selected,{...data,year:positive(data.year)},{manualStatus:true});
     if(form.id==='seriesSeasonForm')result=addSeason(selected,data);
     if(form.dataset.seriesSeasonEdit)result=updateSeason(selected,form.dataset.seriesSeasonEdit,data);
     if(form.id==='seriesEpisodeEditForm')result=updateEpisode(selected,data.episodeId,data);

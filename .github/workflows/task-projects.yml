@@ -45,6 +45,13 @@ on:
       - 'refocus-navigation.js'
       - 'refocus-navigation.css'
       - 'tests/test_refocus_navigation_browser.py'
+      - 'tests/test_refocus_data_integrity_browser.py'
+      - 'inspirations.js'
+      - 'coloring-storage-v2.js'
+      - 'coloring-studio.js'
+      - 'coloring-studio.html'
+      - 'creative-hub-v314dl.js'
+      - 'series-library.js'
       - 'app.js'
       - 'cloud-save.js'
       - 'tests/test_coin_reset.cjs'
@@ -147,6 +154,13 @@ on:
       - 'refocus-navigation.js'
       - 'refocus-navigation.css'
       - 'tests/test_refocus_navigation_browser.py'
+      - 'tests/test_refocus_data_integrity_browser.py'
+      - 'inspirations.js'
+      - 'coloring-storage-v2.js'
+      - 'coloring-studio.js'
+      - 'coloring-studio.html'
+      - 'creative-hub-v314dl.js'
+      - 'series-library.js'
       - 'app.js'
       - 'cloud-save.js'
       - 'tests/test_coin_reset.cjs'
@@ -255,6 +269,11 @@ jobs:
           node --check library.js
           node --check daily.js
           node --check shop.js
+          node --check inspirations.js
+          node --check coloring-storage-v2.js
+          node --check coloring-studio.js
+          node --check creative-hub-v314dl.js
+          node --check series-library.js
           node --check refocus-navigation.js
           node --check sound-garden.js
           node --check app.js
@@ -306,6 +325,8 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_sound_garden_mini_browser.py' -v
       - name: Browser smoke test for Refocus navigation and Today
         run: python -m unittest discover -s tests -p 'test_refocus_navigation_browser.py' -v
+      - name: Browser smoke test for P2b data integrity
+        run: python -m unittest discover -s tests -p 'test_refocus_data_integrity_browser.py' -v
       - name: Browser smoke test for reading formats
         run: python -m unittest discover -s tests -p 'test_reading_library_browser.py' -v
       - name: Browser smoke test for Book Journal, rewards and archive

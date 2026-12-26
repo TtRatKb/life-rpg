@@ -6,13 +6,14 @@
   'use strict';
   if (window.LifeRPGColoringStorage) return;
 
-  const VERSION = '0.31.4dz2';
+  const VERSION = '0.31.4-refocus-data1';
   const DB_NAME = 'life-rpg-coloring-studio-v2';
   const DB_VERSION = 1;
   const STORE = 'cards';
   const PREFIX = 'lifeRpgColoringStudio:';
   let dbPromise = null;
   let migrationPromise = null;
+  const metaCache = new Map();
 
   function localKey(cardId) { return `${PREFIX}${cardId}`; }
 
@@ -28,10 +29,14 @@
         const db = request.result;
         if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: 'cardId' });
       };
-      request.onsuccess = () => resolve(request.result);
+      request.onsuccess = () => {
+        const db = request.result;
+        db.onversionchange = () => { db.close(); dbPromise = null; };
+        resolve(db);
+      };
       request.onerror = () => reject(request.error || new Error('IndexedDB open failed'));
       request.onblocked = () => console.warn('Coloring storage upgrade is blocked by another Life RPG tab.');
-    });
+    }).catch(error => { dbPromise = null; throw error; });
     return dbPromise;
   }
 
@@ -40,9 +45,11 @@
   }
 
   function readMetaSync(cardId) {
+    const cached = metaCache.get(cardId);
     try {
       const value = JSON.parse(readLocalRaw(cardId) || 'null');
-      if (!value || typeof value !== 'object') return { finished: false, started: false, storage: null, updatedAt: 0 };
+      if (!value || typeof value !== 'object') return cached ? {...cached} : { finished: false, started: false, storage: null, updatedAt: 0 };
+      if (cached && (value.painting || cached.updatedAt > Number(value.updatedAt || 0))) return {...cached};
       return {
         finished: Boolean(value.finished),
         started: Boolean(value.started || value.painting),
@@ -50,34 +57,25 @@
         updatedAt: Math.max(0, Number(value.updatedAt || 0))
       };
     } catch {
-      return { finished: false, started: false, storage: null, updatedAt: 0 };
+      return cached ? {...cached} : { finished: false, started: false, storage: null, updatedAt: 0 };
     }
   }
 
-  function writeSmallMeta(cardId, meta = {}) {
-    const compact = {
-      finished: Boolean(meta.finished),
-      started: Boolean(meta.started),
+  function writeSmallMeta(cardId, meta = {}, expectedLegacyRaw = null) {
+    const compact = { finished: Boolean(meta.finished), started: Boolean(meta.started),
       storage: meta.started ? 'indexeddb-v2' : null,
-      updatedAt: Math.max(0, Number(meta.updatedAt || Date.now()))
-    };
-    const key = localKey(cardId);
-    const payload = JSON.stringify(compact);
-    try {
-      localStorage.setItem(key, payload);
-      return true;
-    } catch (error) {
-      // Replacing a giant legacy value should normally free space. If Safari still
-      // rejects the replacement, the IndexedDB copy is already safe: remove the
-      // oversized value, then retry only the tiny metadata record.
-      try { localStorage.removeItem(key); } catch { /* no-op */ }
-      try {
-        localStorage.setItem(key, payload);
-        return true;
-      } catch (retryError) {
-        console.warn('Coloring metadata could not be cached in localStorage', retryError || error);
-        return false;
-      }
+      updatedAt: Math.max(0, Number(meta.updatedAt || Date.now())) };
+    metaCache.set(cardId, compact);
+    const raw = readLocalRaw(cardId);
+    // Never discard a legacy PNG that might differ from the IndexedDB record.
+    // Only the migration which copied this exact raw value may compact it.
+    if (raw && raw !== expectedLegacyRaw) {
+      try { const current = JSON.parse(raw); if (current?.painting || Number(current?.updatedAt || 0) > compact.updatedAt) return false; } catch { return false; }
+    }
+    try { localStorage.setItem(localKey(cardId), JSON.stringify(compact)); return true; }
+    catch (error) {
+      console.warn('Coloring metadata could not be cached; existing value retained', error);
+      return false;
     }
   }
 
@@ -117,6 +115,21 @@
     });
   }
 
+  async function mutateRecord(cardId, update) {
+    const db = await openDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE, 'readwrite'), store = tx.objectStore(STORE);
+      let result = null;
+      const request = store.get(cardId);
+      request.onsuccess = () => {
+        result = update(request.result || null);
+        if (result) store.put(result);
+      };
+      tx.oncomplete = () => resolve(result);
+      tx.onerror = tx.onabort = () => reject(tx.error || new Error('Coloring transaction failed'));
+    });
+  }
+
   async function migrateOne(cardId) {
     const raw = readLocalRaw(cardId);
     if (!raw) return { migrated: false, freedChars: 0 };
@@ -136,10 +149,24 @@
       migratedFrom: 'localStorage-png-data-url'
     };
 
-    // Critical ordering: durable IndexedDB copy first, compact/delete legacy second.
-    await putRecord(record);
+    // Atomic insert-if-absent: an older local copy must never replace a painting
+    // already in IndexedDB (including a concurrent tab/iframe migration).
+    const db = await openDb();
+    const inserted = await new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE, 'readwrite'), store = tx.objectStore(STORE);
+      let added = false;
+      const request = store.get(cardId);
+      request.onsuccess = () => {
+        if (!request.result) { store.add(record); added = true; }
+      };
+      tx.oncomplete = () => resolve(added);
+      tx.onerror = tx.onabort = () => reject(tx.error || new Error('Legacy painting migration failed'));
+    });
+    if (!inserted) return { migrated: false, conflict: true, freedChars: 0 };
+    // Only compact the identical, successfully copied legacy value.
+
     const before = raw.length;
-    writeSmallMeta(cardId, { finished: record.finished, started: true, updatedAt });
+    if (readLocalRaw(cardId) === raw) writeSmallMeta(cardId, { finished: record.finished, started: true, updatedAt }, raw);
     const after = readLocalRaw(cardId)?.length || 0;
     return { migrated: true, freedChars: Math.max(0, before - after), bytes: blob.size };
   }
@@ -158,10 +185,11 @@
       let migrated = 0;
       let freedChars = 0;
       let bytes = 0;
-      const failed = [];
+      const failed = [], conflicts = [];
       for (const cardId of ids) {
         try {
           const result = await migrateOne(cardId);
+          if (result.conflict) conflicts.push(cardId);
           if (result.migrated) {
             migrated += 1;
             freedChars += result.freedChars || 0;
@@ -173,10 +201,11 @@
         }
       }
 
-      const detail = { migrated, failed, freedChars, bytes, version: VERSION };
+      const detail = { migrated, failed, conflicts, freedChars, bytes, version: VERSION };
       try { window.dispatchEvent(new CustomEvent('life-rpg:coloring-storage-migrated', { detail })); } catch { /* no-op */ }
 
       const app = window.LifeRPGApp;
+      if (conflicts.length) app?.showToast?.("Coloring: older local copies and existing paintings are both retained.");
       if (migrated && app?.saveState) {
         // The giant localStorage PNGs may have been what blocked the canonical save.
         // Retry it after space was reclaimed; no cloud wipe or state reset occurs.
@@ -191,36 +220,42 @@
   async function getPainting(cardId) {
     await migrateLegacy();
     const record = await getRecord(cardId);
-    if (record?.painting) return record.painting;
+    if (record?.painting) {
+      writeSmallMeta(cardId, { finished: record.finished, started: true, updatedAt: record.updatedAt });
+      return record.painting;
+    }
 
     // Defensive compatibility for a single unmigrated legacy key.
     const raw = readLocalRaw(cardId);
     try {
       const legacy = JSON.parse(raw || 'null');
       if (legacy?.painting) return legacy.painting;
-    } catch { /* no-op */ }
+    } catch { throw new Error('Unreadable legacy painting; original data retained'); }
+    if (readMetaSync(cardId).started) throw new Error('Saved painting could not be located; original metadata retained');
     return null;
   }
 
   async function savePainting(cardId, painting, meta = {}) {
     await migrateLegacy();
-    const previous = await getRecord(cardId).catch(() => null);
-    const finished = meta.finished === undefined ? Boolean(previous?.finished || readMetaSync(cardId).finished) : Boolean(meta.finished);
-    const updatedAt = Date.now();
+    const localMeta = readMetaSync(cardId);
     const blob = painting instanceof Blob ? painting : dataUrlToBlob(painting);
-    const record = { cardId, painting: blob, finished, updatedAt };
-    await putRecord(record);
-    writeSmallMeta(cardId, { finished, started: true, updatedAt });
+    if (!blob.size || !blob.type.startsWith('image/')) throw new Error('Invalid painting');
+    const record = await mutateRecord(cardId, previous => ({
+      ...previous, cardId, painting: blob,
+      finished: meta.finished === undefined ? Boolean(previous ? previous.finished : localMeta.finished) : Boolean(meta.finished),
+      updatedAt: Date.now()
+    }));
+    writeSmallMeta(cardId, { finished: record.finished, started: true, updatedAt: record.updatedAt });
     return record;
   }
 
   async function setFinished(cardId, finished) {
     await migrateLegacy();
-    const previous = await getRecord(cardId).catch(() => null);
     const meta = readMetaSync(cardId);
-    const updatedAt = Date.now();
-    if (previous) await putRecord({ ...previous, cardId, finished: Boolean(finished), updatedAt });
-    writeSmallMeta(cardId, { finished: Boolean(finished), started: Boolean(previous?.painting || meta.started), updatedAt });
+    const record = await mutateRecord(cardId, previous => previous ? {...previous, finished: Boolean(finished), updatedAt: Date.now()} : null);
+    if (!record && meta.started) throw new Error('Saved painting is unavailable; existing data retained');
+    if (!writeSmallMeta(cardId, { finished: Boolean(finished), started: Boolean(record?.painting || meta.started), updatedAt: record?.updatedAt || Date.now() }) && !record)
+      throw new Error('Could not save completion status');
     return true;
   }
 

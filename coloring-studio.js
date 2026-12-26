@@ -1,5 +1,5 @@
 (() => {
-  const VERSION = '0.31.4dz34';
+  const VERSION = '0.31.4-refocus-data1';
   const STORAGE_PREFIX = 'lifeRpgColoringStudio';
   const PaintingStore = window.LifeRPGColoringStorage || null;
   const EMBEDDED = window.parent !== window && new URLSearchParams(location.search).get('embedded') === '1';
@@ -82,6 +82,7 @@
     touchGesture: null,
     saveTimer: null,
     pendingSave: false,
+    revision: 0, savedRevision: 0, switching: false,
     isLineArtReady: false,
     lineMaskCanvas: document.createElement('canvas'),
     lineMaskCtx: null,
@@ -146,7 +147,7 @@
     catch(error){console.warn('Could not record coloring recovery time',error);}
   }
   setInterval(tickPaintingActivity,1000);
-  document.addEventListener('visibilitychange',()=>{if(document.hidden){tickPaintingActivity();flushPaintingActivity();}});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)flushPainting();});
 
   const els = {};
   let ctx;
@@ -174,7 +175,10 @@
     updateSavePill('ready', 'Ready');
     if (!EMBEDDED) await loadCard(state.currentCard);
     window.addEventListener('resize', handleResize);
-    window.addEventListener('pagehide', () => { tickPaintingActivity(); flushPaintingActivity(); flushPainting(); });
+    window.addEventListener('pagehide', () => { flushPainting(); });
+    window.addEventListener('beforeunload', event => {
+      if (state.revision !== state.savedRevision || state.pendingSave) { event.preventDefault(); event.returnValue = ''; }
+    });
   }
 
   function bindElements() {
@@ -222,7 +226,7 @@
 
   function setupControls() {
     els.backToLifeRpg.addEventListener('click', async () => {
-      await flushPainting();
+      if (!await flushPainting()) return;
       if (EMBEDDED && window.parent.LifeRPGLifeHub?.showStudioGallery) window.parent.LifeRPGLifeHub.showStudioGallery('coloring');
       else window.location.href = 'index.html';
     });
@@ -324,7 +328,6 @@
       }
       button.addEventListener('click', async () => {
         if (!cardUnlocked(card)) return;
-        await flushPainting();
         await loadCard(card);
       });
       els.cardLibrary.appendChild(button);
@@ -332,34 +335,43 @@
   }
 
   async function loadCard(card) {
-    if (!cardUnlocked(card)) return false;
-    await flushPainting();
+    if (!cardUnlocked(card) || state.switching) return false;
+    state.switching = true;
+    if (!await flushPainting()) { state.switching = false; return false; }
     const token = ++cardLoadToken;
     state.currentCard = card;
     updateSavePill('saving', 'Loading');
     state.isLineArtReady = false;
-
-    const src = await loadFirstAvailableAsset(card.assetCandidates);
-    if(token !== cardLoadToken) return;
-    if (!src) {
-      updateSavePill('error', 'Asset missing');
-      return;
-    }
-
-    await loadImageElement(els.lineArt, src);
-    if(token !== cardLoadToken) return;
-    buildLineMask();
-    clearCanvas();
-    const painting = PaintingStore?.getPainting ? await PaintingStore.getPainting(card.id).catch(() => null) : readCardSave(card.id)?.painting;
-    if (painting) {
-      await loadPainting(painting);
-    }
-    if(token !== cardLoadToken) return;
-    applyTransform(1, 0, 0, false);
-    fitToViewport(false);
-    updateFinishButton();
-    updateSavePill('ready', 'Ready');
-    renderLibrary();
+    state.drawing = state.panning = false;
+    try {
+      const src = await loadFirstAvailableAsset(card.assetCandidates);
+      if (token !== cardLoadToken) return false;
+      if (!src) throw new Error('Line art is unavailable');
+      const painting = PaintingStore?.getPainting ? await PaintingStore.getPainting(card.id) : readCardSave(card.id)?.painting;
+      if (token !== cardLoadToken) return false;
+      await loadImageElement(els.lineArt, src);
+      if (token !== cardLoadToken) return false;
+      buildLineMask();
+      if (painting) {
+        if (!await loadPainting(painting, token)) return false;
+      } else clearCanvas();
+      if (token !== cardLoadToken) return false;
+      state.revision = state.savedRevision = 0;
+      state.isLineArtReady = true;
+      applyTransform(1, 0, 0, false);
+      fitToViewport(false);
+      updateFinishButton();
+      updateSavePill('ready', 'Ready');
+      renderLibrary();
+      return true;
+    } catch (error) {
+      if (token === cardLoadToken) {
+        state.isLineArtReady = false;
+        updateSavePill('error', 'Painting not loaded · retry');
+        console.warn('Coloring load failed; existing painting retained', error);
+      }
+      return false;
+    } finally { state.switching = false; }
   }
 
   function loadFirstAvailableAsset(candidates) {
@@ -391,23 +403,21 @@
   function buildLineMask() {
     state.lineMaskCtx.clearRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
     state.lineMaskCtx.drawImage(els.lineArt, 0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
-    state.isLineArtReady = true;
   }
 
-  function loadPainting(source) {
-    return new Promise((resolve) => {
+  function loadPainting(source, token) {
+    return new Promise((resolve, reject) => {
       const img = new Image();
       const objectUrl = source instanceof Blob ? URL.createObjectURL(source) : null;
-      const done = () => {
-        if (objectUrl) URL.revokeObjectURL(objectUrl);
-        resolve();
-      };
+      const release = () => { if (objectUrl) URL.revokeObjectURL(objectUrl); };
       img.onload = () => {
+        release();
+        if (token !== cardLoadToken) return resolve(false);
         clearCanvas();
         ctx.drawImage(img, 0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
-        done();
+        resolve(true);
       };
-      img.onerror = done;
+      img.onerror = () => { release(); reject(new Error("Saved painting could not be decoded")); };
       img.src = objectUrl || String(source || '');
     });
   }
@@ -534,12 +544,13 @@
     els.canvasViewport.addEventListener('pointermove', onPointerMove);
     els.canvasViewport.addEventListener('pointerup', onPointerUp);
     els.canvasViewport.addEventListener('pointercancel', onPointerUp);
+    els.canvasViewport.addEventListener('lostpointercapture', event => { if (state.currentPointerId === event.pointerId) onPointerUp(event); });
     els.canvasViewport.addEventListener('wheel', onWheel, { passive: false });
     document.addEventListener('keydown', onKeyDown);
   }
 
   function onPointerDown(event) {
-    if (!state.isLineArtReady) return;
+    if (!state.isLineArtReady || state.switching) return;
     if (event.pointerType === 'touch') {
       event.preventDefault();
       state.touchPointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
@@ -572,9 +583,11 @@
     pushUndoState();
     stampAt(point, true);
     notePaintingInput();
+    scheduleSave();
   }
 
   function onPointerMove(event) {
+    if (state.switching) return;
     if (event.pointerType === 'touch') {
       if (!state.touchPointers.has(event.pointerId)) return;
       event.preventDefault();
@@ -598,6 +611,7 @@
     drawSegment(state.lastPoint, point);
     notePaintingInput();
     state.lastPoint = point;
+    scheduleSave();
   }
 
   function onPointerUp(event) {
@@ -606,7 +620,7 @@
       if (state.touchPointers.size < 2) state.touchGesture = null;
       return;
     }
-    if (state.drawing) scheduleSave();
+    if (state.drawing) flushPainting();
     state.drawing = false;
     state.panning = false;
     state.lastPoint = null;
@@ -853,6 +867,7 @@
   }
 
   function undo() {
+    if (!state.isLineArtReady || state.switching) return;
     if (!state.undoStack.length) return;
     state.redoStack.push(ctx.getImageData(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT));
     const snapshot = state.undoStack.pop();
@@ -861,6 +876,7 @@
   }
 
   function redo() {
+    if (!state.isLineArtReady || state.switching) return;
     if (!state.redoStack.length) return;
     state.undoStack.push(ctx.getImageData(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT));
     const snapshot = state.redoStack.pop();
@@ -869,6 +885,7 @@
   }
 
   function clearPainting() {
+    if (!state.isLineArtReady || state.switching) return;
     pushUndoState();
     ctx.clearRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
     scheduleSave();
@@ -882,10 +899,13 @@
   }
 
   async function toggleFinished() {
+    if (!state.isLineArtReady || state.switching) return;
+    if (!await flushPainting()) return;
     const save = readCardSave(state.currentCard.id) || {};
     const finished = !save.finished;
     if (PaintingStore?.setFinished) {
-      await PaintingStore.setFinished(state.currentCard.id, finished);
+      try { await PaintingStore.setFinished(state.currentCard.id, finished); }
+      catch (error) { updateSavePill("error", "Finish status not saved"); return; }
     } else {
       save.finished = finished;
       writeCardSave(state.currentCard.id, save);
@@ -895,6 +915,8 @@
   }
 
   function scheduleSave() {
+    if (!state.isLineArtReady) return;
+    state.revision++;
     updateSavePill('saving', 'Saving');
     clearTimeout(state.saveTimer);
     state.saveTimer = setTimeout(() => { saveCurrentPainting(); }, 250);
@@ -903,14 +925,16 @@
   async function flushPainting() {
     tickPaintingActivity();
     flushPaintingActivity();
-    if (state.saveTimer && state.isLineArtReady) {
-      clearTimeout(state.saveTimer);
-      state.saveTimer = null;
-      await saveCurrentPainting();
+    clearTimeout(state.saveTimer);
+    state.saveTimer = null;
+    // Finish a running write first. If the canvas changed or a previous write
+    // failed, retry the latest revision before allowing a card switch.
+    while (state.pendingSave) await state.pendingSave;
+    while (state.revision !== state.savedRevision) {
+      if (!await saveCurrentPainting()) return false;
+      while (state.pendingSave) await state.pendingSave;
     }
-    if (state.pendingSave && typeof state.pendingSave.then === 'function') {
-      try { await state.pendingSave; } catch { /* status already updated */ }
-    }
+    return true;
   }
 
   function canvasPngBlob() {
@@ -923,16 +947,18 @@
     state.saveTimer = null;
     if (!state.isLineArtReady) return false;
     const cardId = state.currentCard.id;
-    const finished = Boolean(readCardSave(cardId)?.finished);
+    const revision = state.revision;
+    if (revision === state.savedRevision) return true;
     // Capture this canvas state immediately, then serialize IndexedDB writes so an
     // older PNG can never finish after and overwrite a newer stroke.
-    const snapshot = PaintingStore?.savePainting ? canvasPngBlob() : Promise.resolve(null);
+    const snapshot = PaintingStore?.savePainting ? canvasPngBlob().then(blob => ({blob}), error => ({error})) : Promise.resolve(null);
     const previous = state.pendingSave && typeof state.pendingSave.then === 'function' ? state.pendingSave.catch(() => false) : Promise.resolve(true);
     const operation = previous.then(async () => {
       try {
         if (PaintingStore?.savePainting) {
-          const blob = await snapshot;
-          await PaintingStore.savePainting(cardId, blob, { finished });
+          const captured = await snapshot;
+          if (captured.error) throw captured.error;
+          await PaintingStore.savePainting(cardId, captured.blob);
         } else {
           // Compatibility fallback only. Current Life RPG loads coloring-storage-v2.js,
           // which keeps large PNGs out of localStorage.
@@ -940,11 +966,12 @@
           save.painting = els.paintCanvas.toDataURL('image/png');
           writeCardSave(cardId, save);
         }
-        updateSavePill('ready', 'Saved');
+        state.savedRevision = revision;
+        if (state.revision === revision) updateSavePill('ready', 'Saved');
         return true;
       } catch (error) {
         console.error(error);
-        updateSavePill('error', 'Save error');
+        updateSavePill('error', 'Not saved · retry or export PNG');
         return false;
       }
     });
@@ -959,9 +986,7 @@
     openCard: async id => {
       const card = CARD_LIBRARY.find(item => item.id === id);
       if (!card || !cardUnlocked(card)) return false;
-      await flushPainting();
-      await loadCard(card);
-      return true;
+      return loadCard(card);
     },
     flush: flushPainting
   };
