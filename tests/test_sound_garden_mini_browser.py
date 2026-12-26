@@ -28,7 +28,7 @@ window.LifeRPGSpotifyBridge={
 };
 """
 HTML=html.replace("</body>", '<link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/sound-garden.css">'
- '<style>.view:not(.active),.hidden{display:none!important}.life-rpg-hydrating body{visibility:visible!important}</style>'
+ '<style>#mobileCloudGate,.view:not(.active),.hidden{display:none!important}.life-rpg-hydrating body{visibility:visible!important}</style>'
  '<script src="/data/quests.js"></script><script src="/pako.min.js"></script><script src="/app.js"></script>'
  '<script src="/training-focus.js"></script><script src="/data/nonogram-levels.js"></script><script src="/data/nonogram-levels-chapter2.js"></script><script src="/nonogram.js"></script>'
  '<script>'+MOCK+'</script><script src="/sound-garden.js"></script></body>')
