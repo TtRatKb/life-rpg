@@ -1,5 +1,5 @@
-/* Kirishima off-duty visual palette · 2026-10-23
-   Nine approved standalone transparent PNGs. Pure rendering lookup; Story IDs,
+/* Kirishima outfit-aware visual palette · 2026-12-26
+   Nine off-duty and five Pro Hero standalone transparent PNGs. Pure rendering lookup; Story IDs,
    choices, flags and saves remain in the original sealed story pack.
 */
 (function(root, factory) {
@@ -15,6 +15,11 @@
   ]);
   const paths = Object.freeze(Object.fromEntries(
     bases.map(emotion => [emotion, `${prefix}${emotion}-v2.png`])
+  ));
+
+  const heroBases = Object.freeze(['neutral', 'soft', 'happy', 'teasing', 'flustered']);
+  const heroPaths = Object.freeze(Object.fromEntries(
+    heroBases.map(emotion => [emotion, `assets/story/characters/kirishima-hero-${emotion}.png`])
   ));
 
   function emotionForExpression(expression) {
@@ -34,14 +39,24 @@
     return paths[emotionForExpression(expression)];
   }
 
+  function heroEmotionForExpression(expression) {
+    const emotion = emotionForExpression(String(expression || 'neutral').replace(/^hero[_-]?/i, ''));
+    if (heroPaths[emotion]) return emotion;
+    // As-yet unauthored Hero expressions stay in costume; do not reuse casual art.
+    return ['laughing', 'excited'].includes(emotion) ? 'happy' : 'neutral';
+  }
+
   function forItem(character, item) {
     if (!character || item?.id !== 'kirishima') return null;
     const outfit = item.outfit || character.defaultOutfit || 'offduty';
-    // No new Kirishima Pro Hero costume has been approved or produced.
+    if (outfit === 'hero') {
+      const emotion = heroEmotionForExpression(item.expression);
+      return {src: heroPaths[emotion], emotion};
+    }
     if (outfit !== 'offduty') return null;
     const emotion = emotionForExpression(item.expression);
     return {src: paths[emotion], emotion};
   }
 
-  return Object.freeze({bases, paths, emotionForExpression, pathFor, forItem});
+  return Object.freeze({bases, paths, heroBases, heroPaths, emotionForExpression, heroEmotionForExpression, pathFor, forItem});
 });

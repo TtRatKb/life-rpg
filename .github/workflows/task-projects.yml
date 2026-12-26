@@ -27,6 +27,9 @@ on:
       - 'living-companion.js'
       - 'bakugo-visual-map.js'
       - 'kirishima-visual-map.js'
+      - 'story-engine.js'
+      - 'content/SP_004.dat'
+      - 'assets/story/characters/kirishima-hero-*.png'
       - 'story-ui.js'
       - 'living-world-v3.js'
       - 'daily.js'
@@ -50,6 +53,7 @@ on:
       - 'assets/ui/thumbs/characters/bakugo-*.webp'
       - 'tests/test_bakugo_visual_map.cjs'
       - 'tests/test_kirishima_visual_map.cjs'
+      - 'tests/test_kirishima_hero_browser.py'
       - 'living-companion-personality.js'
       - 'life-hub-v314dk.js'
       - 'tests/test_living_companion_personality.cjs'
@@ -111,6 +115,9 @@ on:
       - 'living-companion.js'
       - 'bakugo-visual-map.js'
       - 'kirishima-visual-map.js'
+      - 'story-engine.js'
+      - 'content/SP_004.dat'
+      - 'assets/story/characters/kirishima-hero-*.png'
       - 'story-ui.js'
       - 'living-world-v3.js'
       - 'daily.js'
@@ -134,6 +141,7 @@ on:
       - 'assets/ui/thumbs/characters/bakugo-*.webp'
       - 'tests/test_bakugo_visual_map.cjs'
       - 'tests/test_kirishima_visual_map.cjs'
+      - 'tests/test_kirishima_hero_browser.py'
       - 'living-companion-personality.js'
       - 'life-hub-v314dk.js'
       - 'tests/test_living_companion_personality.cjs'
@@ -205,6 +213,7 @@ jobs:
           node --check living-companion.js
           node --check bakugo-visual-map.js
           node --check kirishima-visual-map.js
+          node --check story-engine.js
           node --check story-ui.js
           node --check living-companion-personality.js
           node --check life-hub-v314dk.js
@@ -244,6 +253,16 @@ jobs:
           python -m playwright install --with-deps chromium
       # Retired task UI must not be brought back by an old smoke test.
       # The source-level task data/rollback tests above are retained for legacy saves.
+      - name: Browser smoke test for Kirishima Hero outfit routing
+        run: python -m unittest discover -s tests -p 'test_kirishima_hero_browser.py' -v
+      - name: Upload Kirishima Hero stage screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kirishima-hero-stage-screenshots
+          path: test-artifacts/kirishima-hero-*.png
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Browser smoke test for reading formats
         run: python -m unittest discover -s tests -p 'test_reading_library_browser.py' -v
       - name: Browser smoke test for Book Journal, rewards and archive

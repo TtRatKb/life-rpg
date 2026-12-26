@@ -102,7 +102,7 @@
       ]
     },
     "kirishima": {
-      "status": "approved-nine-transparent-offduty-emotions",
+      "status": "approved-nine-transparent-offduty-and-five-transparent-hero",
       "displayName": "Eijiro Kirishima",
       "visualVersion": "kirishima-offduty-nine-v2-2026-10-23",
       "canonNotes": [
@@ -114,7 +114,8 @@
         "Build should read powerful and broad-shouldered without becoming disproportionately bulky.",
         "Rendering lock: polished anime/otome character art with clean detailed linework, warm painterly cel-shading and the same overall quality/framing discipline as the approved Bakugo V2 set, while preserving Kirishima’s own visual identity.",
         "2026-10-22: nine user-approved, independently generated 1122x1402 transparent PNGs replace the seven-expression starter pack for off-duty Story runtime without changing any scene, choice, save or relationship IDs.",
-        "The nine originals are used byte-for-byte. Their fixed visual palette is neutral, soft, happy, laughing, excited, teasing, flustered, serious and surprised. The existing off-duty outfit, long red hair, shark teeth, piercings and warm personality remain Kirishima-specific."
+        "The nine originals are used byte-for-byte. Their fixed visual palette is neutral, soft, happy, laughing, excited, teasing, flustered, serious and surprised. The existing off-duty outfit, long red hair, shark teeth, piercings and warm personality remain Kirishima-specific.",
+        "2026-12-26: approved adult red/charcoal Pro Hero costume design with five individual transparent originals for the current Story encounters; no changes to off-duty images."
       ],
       "approved": {
         "neutral": "assets/story/characters/kirishima-offduty-neutral-v2.png",
@@ -140,7 +141,6 @@
       },
       "temporaryFallbacks": {},
       "planned": [
-        "The separate Kirishima Pro Hero costume set is a future production task; the current off-duty images must not be presented as a new Hero costume.",
         "The three existing Kirishima thumbnails remain untouched until a separately approved replacement pass."
       ],
       "legacyRule": "The original seven off-duty PNGs remain in the repository for safe compatibility and rollback; especially kirishima-angry.png and kirishima-tired.png. New Story visuals resolve through kirishima-visual-map.js. Older headshot experiments are not current-generation references.",
@@ -162,7 +162,22 @@
         "Warmth is a core contrast with Bakugo: Kirishima may smile broadly, show his shark teeth and read as approachable without becoming a generic cheerful-only character.",
         "Angry/intense legacy expressions use serious; tired/vulnerable use soft. The prior angry and tired PNGs remain available for rollback but are not members of the new nine-emotion runtime palette.",
         "Future sprites should keep clothing, hair silhouette, face proportions, muscular build, piercings, necklace and rendering consistent unless the user explicitly approves a redesign."
-      ]
+      ],
+      "heroCostumeVersion": "kirishima-pro-hero-five-2026-12-26",
+      "heroApproved": {
+        "neutral": "assets/story/characters/kirishima-hero-neutral.png",
+        "soft": "assets/story/characters/kirishima-hero-soft.png",
+        "happy": "assets/story/characters/kirishima-hero-happy.png",
+        "teasing": "assets/story/characters/kirishima-hero-teasing.png",
+        "flustered": "assets/story/characters/kirishima-hero-flustered.png"
+      },
+      "heroDigests": {
+        "neutral": "7e5f3ee859c64cf45a53b3d0bb76234de0d730cf1bdc5083c2f1f4e468d53526",
+        "soft": "af70b512d954af00e48d21fee7fcfba0a942e95a1da382e713143116fad30f08",
+        "happy": "7dc84ed8464404326fda10f06e9ff36a437cf690f347f858f3227d07f074271d",
+        "teasing": "d1778e7656aa69a820b2b7d20ed66502711137416d3d6d27310277efb716ee7c",
+        "flustered": "575c059243668ffb7a7b552675375a57bbfd4b63a00de645059066b19c1786f5"
+      }
     }
   }
 }
