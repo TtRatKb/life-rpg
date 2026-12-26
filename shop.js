@@ -83,6 +83,7 @@
     priceSubmit: byId("shopPriceSubmit"), priceCancel: byId("shopPriceCancel")
   };
 
+  let coinResetBusy = false;
   let activeFilter = "wishlist";
   let metadataBusy = false;
   let pendingPriceAction = null;
@@ -437,6 +438,7 @@
   function state() { ensureState(); return app.getState().shop; }
 
   function bindEvents() {
+    document.getElementById("shopCoinReset")?.addEventListener("click", confirmCoinReset);
     els.add?.addEventListener("click", () => openEditor());
     els.refreshLinkedPrices?.addEventListener("click", refreshAllLinkedPrices);
     els.filters?.addEventListener("click", event => {
@@ -721,10 +723,53 @@
     renderHistory();
   }
 
+  async function confirmCoinReset() {
+    if (coinResetBusy || app.getState().rewardLedger?.coinBalanceAdjustment != null) return;
+    const button = byId("shopCoinReset"), status = byId("shopCoinResetStatus");
+    coinResetBusy = true;
+    button.disabled = true;
+    try {
+      if (!window.LifeRPGCoinResetSync || !app.coinResetContext || !app.resetCoinsOnce) throw new Error("Wait for the save system to load, then try again.");
+      status.textContent = "Checking save…";
+      const synced = await window.LifeRPGCoinResetSync.prepare();
+      const context = app.coinResetContext();
+      if (synced.uid !== context.uid) throw new Error("Account changed. Try again.");
+      if (!window.confirm("Reset your reward wallet from " + coinLabel(context.coins) + " to 0 Coins, once? A save backup will be created and downloaded. All earned history, wishes, purchases and other progress will remain.")) {
+        status.textContent = "Cancelled. No changes made.";
+        return;
+      }
+      const result = app.resetCoinsOnce(context);
+      if (result.status === "save-failed") throw new Error("Local save failed. Your previous balance remains active.");
+      if (result.status === "applied") {
+        status.textContent = "Saved locally. Cloud sync follows your usual save settings.";
+        app.refreshResources?.();
+        render();
+        window.dispatchEvent(new CustomEvent("life-rpg:shop-changed"));
+        app.showToast?.("Coin wallet reset once. Your progress is preserved.");
+      }
+    } catch (error) {
+      status.textContent = error.message || "Reset could not be completed.";
+    } finally {
+      coinResetBusy = false;
+      button.disabled = app.getState().rewardLedger?.coinBalanceAdjustment != null;
+      renderCoinAdjustment();
+    }
+  }
+
+  function renderCoinAdjustment() {
+    const receipt = app.getState().rewardLedger?.coinBalanceAdjustment;
+    const button = byId("shopCoinReset"), details = byId("shopCoinResetReceipt");
+    if (button) { button.disabled = coinResetBusy || receipt != null; button.classList.toggle("hidden", receipt != null); }
+    if (details) details.textContent = receipt?.id === "refocus-p1d-coin-reset-v1"
+      ? "Wallet adjustment: " + formatInt(receipt.before) + " → 0 Coins · " + shortDate(receipt.at) + ". New earnings are yours to keep."
+      : receipt != null ? "A wallet adjustment is already recorded." : "";
+  }
+
   function renderWallet() {
     const coins = Math.max(0, Number(app.getState().coins || 0));
     if (els.walletCoins) els.walletCoins.textContent = formatInt(coins);
     if (els.walletMoney) els.walletMoney.textContent = app.formatCoinValue?.(coins) || `€${(coins / 100).toFixed(2)}`;
+    renderCoinAdjustment();
   }
 
   function renderCurrentWish() {

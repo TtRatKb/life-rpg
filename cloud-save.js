@@ -12,6 +12,7 @@ import {
   collection,
   doc,
   getDoc,
+  getDocFromServer,
   getFirestore,
   runTransaction,
   serverTimestamp
@@ -74,6 +75,25 @@ window.LifeRPGCloudActions = {
 // strictly paused until the existing cloud-save reconciles or the user resolves
 // a save conflict. It must never write the main save document itself.
 window.LifeRPGCloudStatus = { snapshot: () => ({ uid:currentUser?.uid || null, ready:!!currentUser && cloudReady && !conflictOpen && !app.hasPendingLocalSave?.(), settled: cloudAuthSettled }) };
+
+// Check the actual server revision before a destructive wallet-only operation.
+window.LifeRPGCoinResetSync = {
+  async prepare() {
+    if (!cloudAuthSettled || isLocalOnly() || conflictOpen) throw new Error("Reconnect or resolve save sync first.");
+    if (!currentUser) return { uid: null };
+    if (!cloudReady || !navigator.onLine || app.hasPendingLocalSave?.()) throw new Error("Connect and wait for save sync first.");
+    const uid = currentUser.uid;
+    if (cloudSaveInFlight) await cloudSaveInFlight;
+    if (currentUser?.uid !== uid || !cloudReady || conflictOpen) throw new Error("Account or sync changed. Try again.");
+    const revision = knownRemoteRevision;
+    const snap = await getDocFromServer(currentSaveRef());
+    if (currentUser?.uid !== uid || !cloudReady || conflictOpen || knownRemoteRevision !== revision ||
+        (snap.exists() ? Number(snap.data().revision || 0) : 0) !== revision) {
+      throw new Error("Cloud save changed. Use Sync to reconcile before resetting.");
+    }
+    return { uid };
+  }
+};
 
 const els = {
   statusButton: byId("cloudStatusButton"),
@@ -397,8 +417,10 @@ async function performCloudSave({ force = false, backupRemote = false, reason = 
         throw error;
       }
 
+      const coinResetId = candidate.rewardLedger?.coinBalanceAdjustment?.id || null;
+      const firstCoinReset = coinResetId === "refocus-p1d-coin-reset-v1" && remoteData?.coinResetId !== coinResetId;
       const shouldBackup = remote && (
-        backupRemote ||
+        backupRemote || firstCoinReset ||
         (remoteRevision > 0 && (remoteRevision + 1) % 20 === 0)
       );
 
@@ -445,7 +467,7 @@ async function performCloudSave({ force = false, backupRemote = false, reason = 
           stateFingerprint: remoteData?.stateFingerprint || null,
           progressScore: remoteProgress,
           savedAtClient: remote.savedAtClient || null,
-          backupReason: backupRemote ? reason : "periodic",
+          backupReason: firstCoinReset ? "coin-balance-adjustment" : backupRemote ? reason : "periodic",
           createdAtClient: savedAtClient,
           createdAt: serverTimestamp()
         });
@@ -467,6 +489,7 @@ async function performCloudSave({ force = false, backupRemote = false, reason = 
         stateBytes: candidatePacked.stateBytes,
         encodedBytes: candidatePacked.encodedBytes,
         stateFingerprint: candidateFingerprint,
+        ...(coinResetId ? { coinResetId } : {}),
         progressScore: progressScore(candidate),
         deviceId,
         savedAtClient,

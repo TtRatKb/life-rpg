@@ -6,6 +6,7 @@
   const LOCAL_ROLLBACK_KEY = "lifeRpgLocalRollbackV01";
   const PENDING_SAVE_KEY = "lifeRpgPendingSaveV01";
   let localSavePending = false;
+  let lastPersistedRaw = null;
   let localRecoveryAvailable = false;
   const LEGACY_SHADOW_KEYS = [
     "life-rpg-games-shadow-v1",
@@ -1129,6 +1130,7 @@
     prepareStorageBeforeLoad();
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
+      lastPersistedRaw = raw;
       let pending = null;
       try { pending = sessionStorage.getItem(PENDING_SAVE_KEY); } catch { /* optional recovery storage */ }
       if (pending) {
@@ -1705,6 +1707,7 @@
         reclaimStorage({ aggressive });
         raw ||= serializeLocalState(persistenceStateSnapshot());
         localStorage.setItem(STORAGE_KEY, raw);
+        lastPersistedRaw = raw;
         persisted = true;
         return true;
       } catch (error) {
@@ -1761,6 +1764,64 @@
       }
     }
     return true;
+  }
+
+  // P1d: a wallet adjustment is not an earned reward or a purchase.
+  const COIN_RESET_ID = "refocus-p1d-coin-reset-v1";
+
+  function coinResetContext() {
+    const cloud = window.LifeRPGCloudStatus?.snapshot?.();
+    if (localSavePending || localSaveDecodeFailure) throw new Error("Save your current progress first.");
+    if (!cloud?.settled || window.LifeRPGCloudLocalOnly) throw new Error("Reconnect and wait for save sync before resetting.");
+    if (cloud.uid && !cloud.ready) throw new Error("Resolve the cloud save conflict or wait for sync first.");
+    if (localStorage.getItem(STORAGE_KEY) !== lastPersistedRaw) throw new Error("Another tab changed the save. Reload before resetting.");
+    return { uid: cloud.uid || null, coins: state.coins };
+  }
+
+  function downloadCoinResetBackup(payload) {
+    const url = URL.createObjectURL(new Blob([payload], { type: "application/json" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "life-rpg-before-coin-reset-" + new Date().toISOString().slice(0, 10) + ".json";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function resetCoinsOnce(expected) {
+    if (state.rewardLedger?.coinBalanceAdjustment != null) return { status: "already-applied" };
+    const context = coinResetContext();
+    if (!expected || expected.uid !== context.uid || expected.coins !== context.coins) throw new Error("Account or wallet changed. Review the current balance again.");
+    if (!Number.isSafeInteger(context.coins) || context.coins < 0 || !Array.isArray(state.rewardLedger?.events)) throw new Error("Invalid wallet or reward history; no reset performed.");
+    const before = state.coins;
+    const at = new Date().toISOString();
+    const backupPayload = JSON.stringify({ format: "LifeRPGSave", schemaVersion: 7, exportedAt: at, state: persistenceStateSnapshot() });
+    // The full portable backup is downloaded, and a compressed recovery copy is
+    // verified locally before touching the save. Never overwrite an earlier rollback.
+    const backupKey = "lifeRpgCoinResetBackupV1:" + encodeURIComponent(context.uid || "local");
+    const backupRaw = serializeLocalState(persistenceStateSnapshot());
+    let backedUp = false;
+    for (const storageName of ["localStorage", "sessionStorage"]) {
+      try {
+        const storage = window[storageName];
+        storage.setItem(backupKey, backupRaw);
+        if (storage.getItem(backupKey) === backupRaw) { backedUp = true; break; }
+      } catch (_) { /* Try the other storage area before aborting. */ }
+    }
+    if (!backedUp) throw new Error("Could not verify a backup. No coins were changed. Export your save and free browser storage first.");
+    downloadCoinResetBackup(backupPayload);
+    // Recheck the confirmed balance/account and persisted revision synchronously.
+    const finalContext = coinResetContext();
+    if (finalContext.uid !== context.uid || finalContext.coins !== before) throw new Error("Account or wallet changed. Review again.");
+    state.coins = 0;
+    state.rewardLedger.coinBalanceAdjustment = { id: COIN_RESET_ID, type: "balance-adjustment", before, after: 0, delta: before ? -before : 0, at };
+    if (!saveState({ source: "shop-coin-reset-p1d", recoverOnFailure: false, suppressUiRefresh: true })) {
+      state.coins = before;
+      delete state.rewardLedger.coinBalanceAdjustment;
+      return { status: "save-failed" };
+    }
+    return { status: "applied", before };
   }
 
   function replaceState(nextState, options = {}) {
@@ -3598,6 +3659,8 @@
     saveState,
     refreshResources: () => { renderResources(); if (els.profileXP) els.profileXP.textContent = state.characterXP; },
     hasPendingLocalSave: () => localSavePending || localSaveDecodeFailure,
+    coinResetContext,
+    resetCoinsOnce,
     replaceState,
     renderAll,
     renderWorld,
