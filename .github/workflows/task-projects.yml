@@ -31,6 +31,10 @@ on:
       - 'content/SP_004.dat'
       - 'assets/story/characters/kirishima-hero-*.png'
       - 'story-ui.js'
+      - 'story-novel.js'
+      - 'content/NOVEL_001.dat'
+      - 'tests/test_story_novel.cjs'
+      - 'tests/test_story_novel_browser.py'
       - 'living-world-v3.js'
       - 'daily.js'
       - 'library.js'
@@ -119,6 +123,10 @@ on:
       - 'content/SP_004.dat'
       - 'assets/story/characters/kirishima-hero-*.png'
       - 'story-ui.js'
+      - 'story-novel.js'
+      - 'content/NOVEL_001.dat'
+      - 'tests/test_story_novel.cjs'
+      - 'tests/test_story_novel_browser.py'
       - 'living-world-v3.js'
       - 'daily.js'
       - 'library.js'
@@ -215,6 +223,7 @@ jobs:
           node --check kirishima-visual-map.js
           node --check story-engine.js
           node --check story-ui.js
+          node --check story-novel.js
           node --check living-companion-personality.js
           node --check life-hub-v314dk.js
           node --check habits.js
@@ -241,6 +250,7 @@ jobs:
           node tests/test_living_companion_personality.cjs
           node tests/test_bakugo_visual_map.cjs
           node tests/test_kirishima_visual_map.cjs
+          node tests/test_story_novel.cjs
           node tests/test_reading_library.cjs
           node tests/test_book_journal.cjs
           TZ=Europe/Berlin node tests/test_task_google_calendar.cjs
@@ -263,6 +273,8 @@ jobs:
           path: test-artifacts/kirishima-hero-*.png
           if-no-files-found: ignore
           retention-days: 14
+      - name: Browser smoke test for Novel Edition
+        run: python -m unittest discover -s tests -p 'test_story_novel_browser.py' -v
       - name: Browser smoke test for reading formats
         run: python -m unittest discover -s tests -p 'test_reading_library_browser.py' -v
       - name: Browser smoke test for Book Journal, rewards and archive

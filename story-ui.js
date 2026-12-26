@@ -15,6 +15,8 @@
   let pack = null;
   let runtime = null;
   let loadError = null;
+  const novel = window.LifeRPGNovel;
+  let novelPack = null, novelLoadError = false, importPlan = null;
   const prefetchedStoryAssets = new Set();
   const STORY_PREFETCH_LOOKAHEAD = 1;
   // Real-time story cadence is allowed to create atmosphere, not multi-day lockouts.
@@ -128,6 +130,8 @@
     }
 
     renderStoryHub();
+    if (novel) novel.loadPublished().then(value => { novelPack = value; renderNovelPane(); })
+      .catch(() => { novelLoadError = true; renderNovelPane(); });
   }
 
   function bindEvents() {
@@ -143,6 +147,20 @@
       if (!dynamicNav) return;
       app.showView?.(dynamicNav.dataset.viewTarget);
     });
+    document.getElementById("novelChapterList")?.addEventListener("click", event => {
+      const button = event.target.closest("[data-novel-id]");
+      if (button && !button.disabled) openNovelChapter(button.dataset.novelId, { replay: button.dataset.replay === "true" });
+    });
+    document.getElementById("novelDraftList")?.addEventListener("click", event => {
+      const button = event.target.closest("[data-novel-draft]");
+      if (button) { try { const c = novel.readLocal().draft.chapters[button.dataset.novelDraft]; if(c) openNovelChapter(c.id,{draft:c,replay:true}); }
+        catch(error){ novelImportStatus(error.message); } }
+    });
+    document.getElementById("novelImportPreview")?.addEventListener("click", previewNovelImport);
+    document.getElementById("novelImportCommit")?.addEventListener("click", commitNovelImport);
+    document.getElementById("novelImportText")?.addEventListener("input", invalidateNovelImport);
+    document.getElementById("novelImportMode")?.addEventListener("change", invalidateNovelImport);
+    document.getElementById("novelDraftExport")?.addEventListener("click", exportNovelDrafts);
     els.close?.addEventListener("click", closeReader);
     els.exitSide?.addEventListener("click", closeReader);
     els.previous?.addEventListener("click", previousReader);
@@ -820,6 +838,7 @@
     }).join("");
 
     renderNextScene(next);
+    renderNovelPane();
     renderPeople();
     renderPeoplePage();
     renderMemories();
@@ -3715,6 +3734,104 @@
   }
 
 
+  function novelImportStatus(message) {
+    const status = document.getElementById("novelImportStatus");
+    if (status) status.textContent = message;
+  }
+
+  function invalidateNovelImport() {
+    importPlan = null;
+    const commit = document.getElementById("novelImportCommit");
+    if (commit) commit.disabled = true;
+  }
+
+  function novelCoverage(chapter) {
+    const original = engine.sceneById(pack, chapter.sourceSceneId);
+    return original && isLegacyCoveredScene(original);
+  }
+
+  function novelAllowed(chapter) {
+    return novel.entitled(app.getState().story, chapter, novelCoverage(chapter));
+  }
+
+  function renderNovelPane() {
+    const list = document.getElementById("novelChapterList"), status = document.getElementById("novelStatus");
+    if (!list || !status || !novel) return;
+    if (!novelPack) { status.textContent = novelLoadError ? "Preview unavailable. Your original story is still playable." : "Preparing the Novel Edition…"; return; }
+    try {
+      const state = novel.view(app.getState().story);
+      list.replaceChildren();
+      for (const chapter of novelPack.chapters) {
+        const row = document.createElement("div"); row.className = "row-between"; row.style.flexWrap = "wrap";
+        const label = document.createElement("span");
+        const allowed = novelAllowed(chapter);
+        label.textContent = "Chapter " + String(chapter.order).padStart(2,"0") + (state.completed.includes(chapter.id) ? " · Read" : allowed ? " · Earned" : " · Locked");
+        const button = document.createElement("button");button.type="button";button.className="secondary-button";
+        button.dataset.novelId=chapter.id;button.disabled=!allowed;button.textContent=state.cursors[chapter.id]?"Resume":state.completed.includes(chapter.id)?"Read again":"Read";
+        row.append(label,button);
+        if(allowed&&state.completed.includes(chapter.id)){const replay=document.createElement("button");replay.type="button";replay.className="secondary-button";replay.dataset.novelId=chapter.id;replay.dataset.replay="true";replay.textContent="Try other choices";row.append(replay)}
+        list.append(row);
+      }
+      status.textContent = state.completed.length + " / " + novelPack.chapters.length + " read · no extra Story Energy or rewards";
+    } catch (error) {status.textContent=error.message;list.replaceChildren();}
+    const local = document.getElementById("novelDraftList");
+    if (!local) return;
+    local.replaceChildren();
+    try {const drafts=novel.readLocal().draft.chapters;for(const c of Object.values(drafts)){const b=document.createElement("button");b.type="button";b.className="secondary-button";b.dataset.novelDraft=c.id;b.textContent="Preview "+c.title;local.append(b)}}
+    catch (_) { /* Account not ready or draft invalid: do not touch stored text. */ }
+  }
+
+  function previewNovelImport() {
+    invalidateNovelImport();
+    try {
+      const snapshot=novel.readLocal();
+      const plan=novel.previewImport(document.getElementById("novelImportText").value,document.getElementById("novelImportMode").value,snapshot.draft,novelPack);
+      importPlan={snapshot,plan};
+      const section=plan.sampleNode;
+      const sample=section.content?.[0]?.text||section.prompt||"";
+      novelImportStatus(plan.operation+" · "+plan.title+" · "+plan.sectionCount+" sections · local draft only. "+sample.slice(0,200));
+      document.getElementById("novelImportCommit").disabled=false;
+    } catch(error){novelImportStatus("Not imported: "+error.message)}
+  }
+
+  function commitNovelImport() {
+    if(!importPlan)return;
+    try{novel.commitLocal(importPlan.plan,importPlan.snapshot);invalidateNovelImport();document.getElementById("novelImportText").value="";novelImportStatus("Saved on this device. Original chapters and progress unchanged.");renderNovelPane()}
+    catch(error){invalidateNovelImport();novelImportStatus("Not imported: "+error.message)}
+  }
+
+  function exportNovelDrafts() {
+    try{const data=novel.readLocal().draft;const blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="life-rpg-novel-local-drafts.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+    catch(error){novelImportStatus(error.message)}
+  }
+
+  function openNovelChapter(id,{replay=false,draft=null}={}) {
+    try {
+      if(!pack||!novelPack||runtime)return false;
+      const scene=draft||novelPack.chapters.find(c=>c.id===id);
+      if(!scene||(!draft&&!novelAllowed(scene)))return false;
+      if(!draft&&!replay)novel.grant(app.getState().story,scene,novelCoverage(scene));
+      runtime={kind:"novel",sceneId:scene.id,scene,replay:replay||!!draft,draft:!!draft,replaySelections:{},progressionSnapshot:null,step:0,sequence:[],finished:false};
+      runtime.sequence=buildSequence(runtime);
+      runtime.step=runtime.replay?0:novel.resume(app.getState().story,scene,runtime.sequence);
+      if(!runtime.replay)persistReaderStep();
+      resetVisualRenderState();
+      els.readerPage.classList.remove("hidden");document.body.classList.add("story-mode-open");
+      window.scrollTo({top:0,behavior:"instant"});renderReaderNode();return true;
+    } catch(error){runtime=null;novelImportStatus("Preview could not be opened: "+error.message);return false}
+  }
+
+  function readerSelectionStore(activeRuntime=runtime) {
+    const state=app.getState();
+    if(activeRuntime?.kind==="novel") return activeRuntime.draft?{}:novel.selections(state.story,novelPack?.chapters);
+    return ["talk","hangout","event"].includes(activeRuntime?.kind)?state.story.social.choiceSelections:state.story.choiceSelections;
+  }
+
+  function novelBlockText(block) {
+    const selections=readerSelectionStore();
+    return novel.textFor(block,runtime.replay?{...selections,...runtime.replaySelections}:selections);
+  }
+
   function handleStoryAction() {
     if (!pack) return;
 
@@ -3821,6 +3938,7 @@
     resetVisualRenderState();
     runtime = null;
     renderStoryHub();
+    renderNovelPane();
   }
 
   function buildSequence(activeRuntime) {
@@ -3835,7 +3953,7 @@
       if (node.type !== "choice") continue;
 
       const key = choiceKey(activeRuntime.sceneId, node.id);
-      const selectionStore = ["talk", "hangout", "event"].includes(activeRuntime.kind) ? state.story.social.choiceSelections : state.story.choiceSelections;
+      const selectionStore = readerSelectionStore(activeRuntime);
       const selectionId = activeRuntime.replay
         ? activeRuntime.replaySelections[key]
         : selectionStore[key];
@@ -3997,6 +4115,7 @@
       }
     }
 
+    if(runtime.kind==="novel")els.readerPage?.scrollTo?.({top:0,behavior:"instant"});
     animateNodeContent();
     scheduleRuntimeVisualPrefetch();
   }
@@ -4011,10 +4130,11 @@
     const isTalk = runtime.kind === "talk";
     const isHangout = runtime.kind === "hangout";
     const isEvent = runtime.kind === "event";
-    const isFreeSocial = isTalk || isHangout || isEvent;
+    const isNovel = runtime.kind === "novel";
+    const isFreeSocial = isTalk || isHangout || isEvent || isNovel;
     els.shell.dataset.mood = runtime.scene.mood || "default";
     els.shell.dataset.replay = runtime.replay ? "true" : "false";
-    els.shell.dataset.kind = isTalk ? "talk" : isHangout ? "hangout" : isEvent ? "event" : "main";
+    els.shell.dataset.kind = isNovel ? "novel" : isTalk ? "talk" : isHangout ? "hangout" : isEvent ? "event" : "main";
     const mainChapterLabel = runtime.scene.chapterLabel || `Chapter ${String(runtime.scene.order || 1).padStart(2, "0")}`;
     const readLabel = chapterReadingLabel(runtime.scene);
     els.chapterLabel.textContent = isTalk ? (runtime.scene.chapterLabel || "TALK") : isHangout ? (runtime.scene.chapterLabel || "HANG OUT") : isEvent ? (runtime.scene.chapterLabel || "WORLD MOMENT") : `${mainChapterLabel}${readLabel ? ` · ${readLabel}` : ""}`;
@@ -4026,7 +4146,7 @@
     els.progressReaderLabel.textContent = `${current} / ${total}`;
     els.progressReaderBar.style.width = `${percent}%`;
     if (els.miniProgressBar) els.miniProgressBar.style.width = `${percent}%`;
-    els.saveStatus.textContent = runtime.replay
+    els.saveStatus.textContent = isNovel ? (runtime.draft ? "Local draft preview" : runtime.replay ? "Novel replay · canon unchanged" : "Novel preview · reading position saved separately") : runtime.replay
       ? "Replay mode · choices do not alter canon"
       : isTalk ? "Free social interaction · autosaved" : isHangout ? "Free hangout · autosaved" : isEvent ? "World moment · autosaved" : "Autosaved to local + cloud";
 
@@ -4047,14 +4167,14 @@
         const speaker = document.createElement("strong");
         speaker.textContent = block.speaker || "Dialogue";
         const text = document.createElement("span");
-        text.textContent = window.LifeRPGRelationshipMemory?.resolveText?.(block.text || "") || block.text || "";
+        text.textContent = runtime?.kind==="novel" ? novelBlockText(block) : (window.LifeRPGRelationshipMemory?.resolveText?.(block.text || "") || block.text || "");
         element.append(speaker, text);
       } else if (block.kind === "thought") {
         element.className = "story-prose-thought";
-        element.textContent = window.LifeRPGRelationshipMemory?.resolveText?.(block.text || "") || block.text || "";
+        element.textContent = runtime?.kind==="novel" ? novelBlockText(block) : (window.LifeRPGRelationshipMemory?.resolveText?.(block.text || "") || block.text || "");
       } else {
         element.className = "story-prose-paragraph";
-        element.textContent = window.LifeRPGRelationshipMemory?.resolveText?.(block.text || "") || block.text || "";
+        element.textContent = runtime?.kind==="novel" ? novelBlockText(block) : (window.LifeRPGRelationshipMemory?.resolveText?.(block.text || "") || block.text || "");
       }
 
       els.beatContent.appendChild(element);
@@ -4064,7 +4184,7 @@
   function renderChoiceNode(node) {
     const state = app.getState();
     const key = choiceKey(runtime.sceneId, node.id);
-    const selectionStore = ["talk", "hangout", "event"].includes(runtime.kind) ? state.story.social.choiceSelections : state.story.choiceSelections;
+    const selectionStore = readerSelectionStore();
     const canonSelectedId = selectionStore[key];
     const replaySelectedId = runtime.replaySelections[key];
 
@@ -4139,6 +4259,12 @@
     }
 
     const state = app.getState();
+    if(runtime.kind==="novel"){
+      if(!novel.select(state.story,runtime.scene,node,option.id,novelPack.chapters))return;
+      runtime.sequence=buildSequence(runtime);
+      runtime.step=Math.max(0,runtime.sequence.findIndex(item=>item.id===node.id)+1);
+      persistReaderStep();renderReaderNode();return;
+    }
     const selectionStore = ["talk", "hangout", "event"].includes(runtime.kind) ? state.story.social.choiceSelections : state.story.choiceSelections;
     if (selectionStore[key]) return;
 
@@ -4198,6 +4324,7 @@
   function persistReaderStep() {
     if (!runtime || runtime.replay) return;
     const state = app.getState();
+    if(runtime.kind==="novel"){novel.setCursor(state.story,runtime.scene,runtime.sequence[runtime.step]);app.saveState({source:"story-novel-preview-reading"});return}
     if (runtime.kind === "talk") {
       state.story.social.talkStep = runtime.step;
       state.story.social.activeTalkId = runtime.sceneId;
@@ -4237,6 +4364,7 @@
 
     const state = app.getState();
     const scene = runtime.scene;
+    if(runtime.kind==="novel"){novel.finish(state.story,scene);app.saveState({source:"story-novel-preview-complete"});runtime.finished=true;renderFinishedState(false);return}
 
     if (runtime.kind === "talk") {
       const social = state.story.social;
@@ -4330,7 +4458,7 @@
 
     const copy = document.createElement("p");
     copy.className = "story-prose-paragraph";
-    copy.textContent = replay
+    copy.textContent = runtime?.kind==="novel" ? (runtime.draft?"Draft preview complete. Original story and save unchanged.":replay?"Preview replay complete. No canon changes.":"Novel reading progress saved separately. Original Story Energy, choices and world progression are unchanged.") : replay
       ? "This was a sandboxed replay. Any different answers you tried here were not written into your canon save."
       : isTalk
         ? (runtime?.dailyTalkBondAwarded
@@ -4346,10 +4474,10 @@
     els.choices.classList.add("hidden");
     els.choices.innerHTML = "";
     els.advance.classList.remove("hidden");
-    els.advance.innerHTML = `${replay ? (isTalk ? "Return to People" : "Return to Memories") : "Return to Story Hub"} <span>›</span>`;
+    els.advance.innerHTML = `${runtime.kind==="novel" ? "Return to Story Hub" : replay ? (isTalk ? "Return to People" : "Return to Memories") : "Return to Story Hub"} <span>›</span>`;
     els.beatLabel.textContent = "Complete";
     els.progressReaderBar.style.width = "100%";
-    els.saveStatus.textContent = replay ? "Replay only · canon unchanged" : isTalk ? "Social history saved" : isHangout ? "Hangout saved" : isEvent ? "World moment saved" : "Saved";
+    els.saveStatus.textContent = runtime?.kind==="novel" ? "Novel preview · canon unchanged" : replay ? "Replay only · canon unchanged" : isTalk ? "Social history saved" : isHangout ? "Hangout saved" : isEvent ? "World moment saved" : "Saved";
   }
 
   function applyEffects(effects, { suppressRelationshipProgress = false } = {}) {
@@ -5210,13 +5338,13 @@
             const speaker = document.createElement("strong");
             speaker.textContent = block.speaker || "Dialogue";
             const text = document.createElement("span");
-            text.textContent = block.text;
+            text.textContent = runtime?.kind==="novel" ? novelBlockText(block) : block.text;
             line.append(speaker, text);
             entry.appendChild(line);
           } else {
             const text = document.createElement("p");
             text.className = block.kind === "thought" ? "story-backlog-thought" : "story-backlog-prose";
-            text.textContent = block.text;
+            text.textContent = runtime?.kind==="novel" ? novelBlockText(block) : block.text;
             entry.appendChild(text);
           }
         }
@@ -5242,7 +5370,7 @@
     if (!runtime || !node) return null;
     const state = app.getState();
     const key = choiceKey(runtime.sceneId, node.id);
-    const store = ["talk", "hangout"].includes(runtime.kind) ? state.story.social.choiceSelections : state.story.choiceSelections;
+    const store = readerSelectionStore();
     if (runtime.replay) return runtime.replaySelections[key] || store[key] || null;
     return store[key] || null;
   }

@@ -1030,6 +1030,31 @@
           </section>
         </section>
 
+        <section class="panel" aria-labelledby="novelTitle">
+          <div class="panel-heading"><div><h3 id="novelTitle">Novel Edition</h3><p class="muted">Read the rewritten opening. Your original story stays playable.</p></div></div>
+          <p id="novelStatus" class="muted" aria-live="polite">Preparing the Novel Edition…</p>
+          <div id="novelChapterList" style="display:grid;gap:8px"></div>
+          <details style="margin-top:16px">
+            <summary>Import your own chapter or section</summary>
+            <p class="muted">Private local drafts on this device only. Preview before saving; the published story is never replaced.</p>
+            <label for="novelImportText">Versioned chapter or section JSON</label>
+            <textarea id="novelImportText" rows="6" style="width:100%;resize:vertical" placeholder="Paste your chapter or section JSON"></textarea>
+            <label for="novelImportMode">Import action</label>
+            <select id="novelImportMode"><option value="append">Append a new ID</option><option value="replace">Replace the same ID in a local draft</option></select>
+            <div class="row-between" style="flex-wrap:wrap;gap:8px;margin-top:8px">
+              <button id="novelImportPreview" class="secondary-button" type="button">Preview import</button>
+              <button id="novelImportCommit" class="primary-button" type="button" disabled>Save local draft</button>
+            </div>
+            <p id="novelImportStatus" class="muted" aria-live="polite"></p>
+            <div id="novelDraftList" style="display:flex;flex-wrap:wrap;gap:8px"></div>
+            <button id="novelDraftExport" class="secondary-button" type="button">Export local drafts</button>
+            <details><summary>JSON import examples</summary>
+              <pre style="white-space:pre-wrap;overflow-wrap:anywhere">{"schema":"life-rpg-novel-import-v1","kind":"chapter","chapter":{"id":"CUSTOM_001","title":"My chapter","revision":1,"nodes":[{"id":"b01","type":"beat","content":[{"kind":"prose","text":"Your text here."}]}]}}</pre>
+              <pre style="white-space:pre-wrap;overflow-wrap:anywhere">{"schema":"life-rpg-novel-import-v1","kind":"section","chapterId":"CUSTOM_001","section":{"id":"b02","type":"beat","content":[{"kind":"prose","text":"Your next section."}]}}</pre>
+            </details>
+          </details>
+        </section>
+
         <section class="panel story-world-pulse-panel" aria-labelledby="storyWorldPulseTitle">
           <div class="story-world-pulse-copy">
             <div class="panel-heading compact-heading">
@@ -3698,7 +3723,8 @@ League of Legends — PC" required></textarea></label>
   <script src="relationship-memory.js?v=0.31.4cy"></script>
   <script src="bakugo-visual-map.js?v=0.31.4-bakugo-hero-seven1"></script>
   <script src="kirishima-visual-map.js?v=0.31.4-kirishima-hero1"></script>
-  <script src="story-ui.js?v=0.31.4-kirishima-nine1"></script>
+  <script src="story-novel.js?v=0.31.4-novel1"></script>
+  <script src="story-ui.js?v=0.31.4-novel1"></script>
   <script src="relationship-engine.js?v=0.31.4ba"></script>
   <script src="gifts.js?v=0.31.4ba"></script>
   <script src="seasons.js?v=0.31.4ba"></script>
@@ -3738,7 +3764,7 @@ League of Legends — PC" required></textarea></label>
   <script type="module" src="cloud-save.js?v=0.31.4-book-journal1"></script>
   <script src="health-import-core.js?v=0.31.4-healthbatch1"></script>
   <script type="module" src="health-bridge-dz44.js?v=0.31.4-journalbook4"></script>
-  <script src="pwa.js?v=0.31.4-kirishima-hero1"></script>
+  <script src="pwa.js?v=0.31.4-novel1"></script>
   <script src="life-hub-v314dk.js?v=0.31.4-renewal-chapter1"></script>
   <script src="creative-hub-v314dl.js?v=0.31.4dz50c"></script>
   <script src="knowledge-workshop.js?v=0.31.4do"></script>

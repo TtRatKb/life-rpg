@@ -1,4 +1,4 @@
-const CACHE_NAME = "life-rpg-v0.31.4-kirishima-hero1";
+const CACHE_NAME = "life-rpg-v0.31.4-novel1";
 const ASSET_CACHE_NAME = "life-rpg-assets-v6";
 const MAX_RUNTIME_ASSETS = 96;
 const CORE = [
@@ -195,7 +195,7 @@ const CORE = [
   "./bullet-journal-daily-tracker.css?v=0.31.4-atelier-preview1",
   "./weekly-review.js?v=0.31.4ag",
   "./manifest.webmanifest?v=0.30.3a",
-  "./pwa.js?v=0.31.4-kirishima-hero1",
+  "./pwa.js?v=0.31.4-novel1",
   "./focus-dock.css?v=0.31.4dz16",
   "./focus-dock.js?v=0.31.4dz50c",
   "./visual-performance.js?v=0.31.4bu",
@@ -263,7 +263,9 @@ const CORE = [
   "./assets/story/characters/bakugo-hero-flustered.webp",
   "./assets/story/characters/bakugo-hero-surprised.webp",
   "./assets/story/characters/bakugo-hero-worried.webp",
-  "./story-ui.js?v=0.31.4-kirishima-nine1",
+  "./story-ui.js?v=0.31.4-novel1",
+  "./story-novel.js?v=0.31.4-novel1",
+  "./content/NOVEL_001.dat?v=1",
   "./relationship-memory.js?v=0.31.4cy",
   "./relationship-memory.css?v=0.31.4ba",
   "./talks-v2.css?v=0.31.4cy",
