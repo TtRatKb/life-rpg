@@ -13,11 +13,10 @@
   const MAX_COMPANION_HISTORY = 45;
   const MAX_REROLL_MEMORY = 180;
   const MAX_BATCHES_PER_DAY = 3;
-  const BATCH_BONUSES = [
-    { storyEnergyBase: 1.8, xp: 15, coins: 10 },
-    { storyEnergyBase: 1.2, xp: 10, coins: 10 },
-    { storyEnergyBase: 0.8, xp: 5, coins: 0 }
-  ];
+  // Provisional P3a bonus: <= 9 coins/day (old first batch: 10 coins + XP/energy).
+  // Native activity rewards remain the only source of XP, skills and Story Energy.
+  const PICK_BONUS_COINS = 3;
+  const MAX_PICK_BONUSES = 3;
   const LEGACY_LOADOUT_IDS = new Set(["q-work-focus", "q-home-clean", "q-recovery-gaming"]);
 
   const SLOTS = {
@@ -498,6 +497,7 @@
   let conversationEditing = false;
   let actionTimerTicker = null;
   let swapContext = null;
+  let fullRefreshQueued = false;
 
   init();
 
@@ -540,6 +540,16 @@
         else window.LifeRPGHoliday?.open?.();
         return;
       }
+      if (event.target.closest?.("[data-daily-surprise]")) {
+        const choices = swapContext?.candidates || [];
+        if (choices.length) {
+          const index = Math.floor(Math.abs(seededJitter(`${todayKey()}|${swapContext.current.sourceId}|${swapContext.current.rerolls || 0}`)) * 10000) % choices.length;
+          applySwapCandidate(choices[index], { reason: "surprise" });
+        }
+        return;
+      }
+      if (event.target.closest?.("[data-daily-dismiss]")) { dismissSwapSuggestion(); return; }
+      if (event.target.closest?.("[data-daily-wish]")) { app.showView?.("shop"); return; }
       const newBatch = event.target.closest?.("[data-daily-new-batch]");
       if (newBatch) {
         startNewBatch();
@@ -594,7 +604,12 @@
 
       const timerCancel = event.target.closest?.("[data-daily-timer-cancel]");
       if (timerCancel) {
+        const active=window.LifeRPGTime?.getActive?.();
+        const pick=todayRecord()?.picks?.find(p=>(p.sourceType||"quest")==="quest"&&p.sourceId===timerCancel.dataset.dailyTimerCancel);
         window.LifeRPGTime?.cancelActive?.();
+        // A confirmed cancellation offers optional feedback; canceling the modal
+        // leaves the original suggestion in place and never deducts anything.
+        if(active && !window.LifeRPGTime?.getActive?.() && pick) openSwapDialog(pick.slot);
         return;
       }
 
@@ -701,6 +716,9 @@
     });
 
     window.addEventListener("life-rpg:series-change", render);
+    window.addEventListener("life-rpg:shop-changed", render);
+    // Shop initializes later than Daily in index.html.
+    document.addEventListener("DOMContentLoaded",()=>{if(initialized)render();},{once:true});
     window.addEventListener("life-rpg:game-change", event => {
       if (!initialized) return;
       const source = String(event?.detail?.source || "");
@@ -920,14 +938,12 @@
     return plannerState().days[todayKey()] || null;
   }
 
-  let fullRefreshQueued = false;
-
   function render() {
     const day = todayRecord();
     let bonusAwarded = false;
     if (day?.checkIn) {
       ensureDayBatchState(day);
-      bonusAwarded = maybeAwardBatchClear(day);
+      bonusAwarded = maybeAwardIndividualPicks(day);
     }
     renderBriefing(day);
     renderPicks(day);
@@ -1126,7 +1142,13 @@
     const completed = picks.filter(pick => pickCompletion(pick).done).length;
     const batch = Math.max(1, Number(day.batchIndex || 1));
     els.picksCount.textContent = picks.length === 3 ? `Set ${batch} · ${completed}/${picks.length} complete` : `${picks.length} smart action${picks.length === 1 ? "" : "s"} · ${completed} done`;
-    els.picks.innerHTML = picks.map(pickCardMarkup).join("");
+    els.picks.innerHTML = picks.map(pick=>{
+      const key=`${todayKey()}:${pick.bonusIdentity||bonusIdentity(pick)}`;
+      const receipt=day.individualBonuses?.[key];
+      const eligible=pick.individualBonus&&!legacyBonusPaid(day)&&Object.keys(day.individualBonuses||{}).length<MAX_PICK_BONUSES;
+      const label=receipt?`✓ +${receipt.coins} bonus Coins`:eligible&&!pickCompletion(pick).done?`+${PICK_BONUS_COINS} bonus Coins on completion`:"";
+      return pickCardMarkup(pick).replace(/<\/article>\s*$/,label?`<small class="daily-pick-bonus-p3a">${esc(label)}</small></article>`:"</article>");
+    }).join("");
   }
 
   function pickCardMarkup(pick) {
@@ -1344,7 +1366,7 @@
             <span class="daily-realm-pill-v14">${realmIcon(quest.realm)} ${esc(quest.realm || "Quest")}</span>
             ${nativeAction ? `<span class="native-action-badge-v314s">${esc(nativeAction.badge || "IN-APP")}</span>` : ""}
             <span class="daily-adventure-source-v15">${esc(planningEffortLabel(quest))}</span>
-            <span class="daily-adventure-progress-v15">~${formatNumber(estimatedMinutes(quest))} min</span>
+            <span class="daily-adventure-progress-v15">~${formatNumber(pickEstimatedMinutes(pick,quest))} min</span>
           </div>
           <h3>${esc(quest.name || "Untitled quest")}</h3>
           ${smartContext?.image ? `<div class="daily-inspiration-preview-v310"><img src="${escAttr(smartContext.image)}" alt="" loading="lazy" decoding="async" /><div><small>TODAY'S REFERENCE</small><strong>${esc(smartContext.label || "Saved inspiration")}</strong>${smartContext.url ? `<span>${esc(smartContext.url.replace(/^https?:\/\/(?:www\.)?/, "").split("/")[0])}</span>` : ""}</div></div>` : (smartContext?.label ? `<p class="daily-smart-context-v307"><b>Right now:</b> ${esc(smartContext.label)}</p>` : "")}
@@ -1850,9 +1872,7 @@
     // Once a batch has been cleared, its three finished picks are part of today's
     // reward history. Editing the check-in must not silently swap those picks
     // while leaving the already-paid batch reward attached to them.
-    day.picks = existing.batchReward?.eventId && Array.isArray(existing.picks)
-      ? existing.picks
-      : buildPicks(checkIn, existing.picks || [], day.rerollHistory);
+    day.picks = buildPicks(checkIn, existing.picks || [], day.rerollHistory);
     const firstCheckIn = !existing.checkIn;
     if (firstCheckIn) {
       const streak = checkInStreakOnCompletion(planner, key);
@@ -1909,23 +1929,25 @@
     const adventures = eligibleAdventures();
     const books = eligibleBooks();
     const games = eligibleGames();
-    const series = eligibleSeries();
     const kotoba = eligibleKotobaActivities();
     const japaneseMedia = eligibleJapanesePractice();
-    if (!quests.length && !adventures.length && !books.length && !games.length && !series.length && !kotoba.length && !japaneseMedia.length && !window.LifeRPGHoliday?.eligibleForDaily?.().length && !window.LifeRPGTodoist?.eligibleForDaily?.().length) return [];
 
-    const picked = [];
-    const used = new Set();
-    const usedTypes = [];
-    const usedRealms = [];
-    const usedGroups = [];
+
+    const picked = previousPicks.filter(pick => pickCompletion(pick).done);
+    const used = new Set(picked.map(pick => sourceKey(pick.sourceType || "quest", pick.sourceId)));
+    const usedTypes = picked.map(pick => pick.sourceType || "quest");
+    const usedRealms = picked.map(pickRealm).filter(Boolean);
+    const usedGroups = picked.map(pick => plannerGroup(pick.sourceType || "quest", sourceItemForCandidate(pick.sourceType || "quest",pick.sourceId))).filter(Boolean);
+    let remaining = TIME_BUDGET[checkIn.time] ?? 30;
     const previousBySlot = Object.fromEntries(previousPicks.map(p => [p.slot, p]));
 
-    for (const slot of slotsForCheckIn(checkIn)) {
+    for (const slot of (holidayToday() || effectiveCapacity(checkIn) < 1 ? slotsForCheckIn(checkIn).sort((a,b)=>["joy","gentle","focus"].indexOf(a)-["joy","gentle","focus"].indexOf(b)) : slotsForCheckIn(checkIn))) {
+      if (picked.some(pick => pick.slot === slot)) continue;
       const previous = previousBySlot[slot];
-      const excluded = new Set([...(rerollHistory[slot] || []), ...globalExcluded]);
-      const candidate = chooseSourceCandidate(slot, checkIn, quests, adventures, books, games, kotoba, japaneseMedia, used, excluded, previous, usedTypes, usedRealms, usedGroups);
+      const excluded = new Set([...Object.values(rerollHistory||{}).flat(), ...globalExcluded]);
+      const candidate = chooseSourceCandidate(slot, checkIn, quests, adventures, books, games, kotoba, japaneseMedia, used, excluded, previous, usedTypes, usedRealms, usedGroups, remaining);
       if (!candidate) continue;
+      remaining = Math.max(0, remaining - candidateMinutes(candidate.sourceType,candidate.item,slot,checkIn));
       used.add(sourceKey(candidate.sourceType, candidate.item.id));
       usedTypes.push(candidate.sourceType);
       usedRealms.push(sourceRealm(candidate.sourceType, candidate.item));
@@ -1934,7 +1956,7 @@
       picked.push(makePickFromCandidate(slot, candidate, checkIn, previous));
     }
 
-    return picked;
+    return picked.sort((a,b)=>["focus","joy","gentle"].indexOf(a.slot)-["focus","joy","gentle"].indexOf(b.slot));
   }
 
   function slotsForCheckIn(checkIn) {
@@ -1984,11 +2006,11 @@
   function isQuestRecommendationReady(quest) {
     if (!quest) return false;
     if (quest.recommendationReady === false) return false;
+    const role = String(quest.systemRole || "").toLowerCase();
+    if (["new-hairstyle", "makeup-look"].includes(role)) return Boolean(window.LifeRPGSmartQuests?.contextForQuest?.(quest));
     if (quest.recommendationReady === true) return true;
     if (window.LifeRPGNativeActions?.actionInfoForQuest?.(quest)) return true;
-    const role = String(quest.systemRole || "").toLowerCase();
     if (["bunpro-lesson", "bunpro-reviews", "shadowing", "recovery-yoga", "curiosity-dive", "explain-it-back"].includes(role)) return false;
-    if (["new-hairstyle", "makeup-look"].includes(role)) return Boolean(window.LifeRPGSmartQuests?.contextForQuest?.(quest));
     // Concrete timers, quantities and named actions are still actionable without
     // a special studio. Vague language/content prompts are intentionally excluded.
     if (String(quest.realm || "") === "Japanese" && !window.LifeRPGNativeActions?.actionInfoForQuest?.(quest)) return false;
@@ -2048,7 +2070,7 @@
   function eligibleSeries() { return window.LifeRPGSeries?.eligibleItems?.() || []; }
   function scoreSeries(item, slot, checkIn) {
     if (slot === "focus") return -100;
-    return 2 + (item.motivation === "high" ? 1.5 : 0) + (item.priority === "favorite" ? 0.5 : 0) +
+    return 3.6 + (item.motivation === "high" ? 1.5 : 0) + (item.priority === "favorite" ? 0.5 : 0) +
       (item.comfort && (checkIn.gentle || ["low", "fumes"].includes(checkIn.energy) || checkIn.stress === "high") ? 1 : 0);
   }
 
@@ -2092,6 +2114,8 @@
       .find(pick => pick && !pickCompletion(pick).done && Number(pick.rerolls || 0) === 0 && sourceAllowedForSlot("game", game, pick.slot));
     if (!target) return false;
 
+    const remaining=Math.max(0,(TIME_BUDGET[day.checkIn.time]??30)-day.picks.filter(p=>p!==target&&!pickCompletion(p).done).reduce((n,p)=>n+pickEstimatedMinutes(p,sourceItemForCandidate(p.sourceType||"quest",p.sourceId)),0));
+    if(candidateMinutes("game",game,target.slot,day.checkIn)>remaining)return false;
     const replacement = makePickFromCandidate(target.slot, { sourceType: "game", item: game, score: scoreGame(game, target.slot, day.checkIn) }, day.checkIn, target);
     day.picks = day.picks.map(pick => pick === target ? replacement : pick);
     day.updatedAt = Date.now();
@@ -2102,9 +2126,8 @@
     return true;
   }
 
-  function chooseSourceCandidate(slot, checkIn, quests, adventures, books, games, kotoba, japaneseMedia, used, excluded, previous = null, usedTypes = [], usedRealms = [], usedGroups = []) {
+  function chooseSourceCandidate(slot, checkIn, quests, adventures, books, games, kotoba, japaneseMedia, used, excluded, previous = null, usedTypes = [], usedRealms = [], usedGroups = [], remaining = TIME_BUDGET[checkIn.time] ?? 30) {
     const currentKey = previous ? sourceKey(previous.sourceType || "quest", previous.sourceId) : "";
-    const currentId = previous?.sourceId || "";
     const seed = `${todayKey()}|${slot}|${Object.values(checkIn).join("|")}|${[...excluded].join(",")}`;
     // On low-capacity days joy is allowed to mean a book, game or small hobby, not
     // yet another regulation exercise. If none are available, Recovery remains valid.
@@ -2115,21 +2138,23 @@
       const allowed = (type, item) => {
         const key = sourceKey(type, item.id);
         if (used.has(key) || isSuggestionSnoozed(key)) return false;
-        if (!relaxed && (excluded.has(key) || excluded.has(item.id) || key === currentKey || item.id === currentId)) return false;
-        if (relaxed === 1 && (key === currentKey || item.id === currentId)) return false;
+        if (excluded.has(key) || excluded.has(item.id)) return false;
+        if (!relaxed && key === currentKey) return false;
         return true;
       };
       const push = (sourceType, item, baseScore) => {
         if (!allowed(sourceType, item) || !sourceAllowedForSlot(sourceType, item, slot, checkIn)) return;
         const group = plannerGroup(sourceType, item);
         if (group && usedGroups.includes(group)) return; // never duplicate a recovery/activity family within a pick set
+        const minutes = candidateMinutes(sourceType,item,slot,checkIn);
+        if (minutes > remaining || (remaining <= 0)) return;
         const key = sourceKey(sourceType, item.id);
-        const memory = plannerMemoryAdjustment(key, sourceType, sourceRealm(sourceType, item), slot, item);
+        const memory = plannerMemoryAdjustment(key, sourceType, sourceRealm(sourceType, item), slot, item, checkIn);
         const diversity = diversityAdjustment(sourceType, sourceRealm(sourceType, item), usedTypes, usedRealms, slot);
         candidates.push({
           sourceType,
           item,
-          score: baseScore + memory + diversity + momentAdjustment(sourceType, item, slot) + seededJitter(`${seed}|${sourceType}|${item.id}`)
+          score: baseScore + memory + diversity + contextAdjustment(sourceType,item,slot,checkIn,minutes) + momentAdjustment(sourceType, item, slot) + seededJitter(`${seed}|${sourceType}|${item.id}`)
         });
       };
 
@@ -2155,7 +2180,7 @@
 
     let pool = buildPool(0);
     if (!pool.length) pool = buildPool(1);
-    if (!pool.length) pool = buildPool(2);
+
     const best = pool.sort((a, b) => b.score - a.score)[0] || null;
     if (!best) return null;
 
@@ -2165,8 +2190,43 @@
     return best.score >= floor ? best : null;
   }
 
+  function holidayToday() {
+    return Boolean(window.LifeRPGWeekV2?.isHoliday?.(todayKey()));
+  }
+
+  function candidateMinutes(type,item,slot,checkIn) {
+    if (type === "book") {
+      const goal=bookGoal(item,slot,checkIn);
+      return goal.type==="minutes"?goal.amount:goal.type==="pages"?goal.amount*2:25;
+    }
+    if (type === "game") return gameGoal(item,slot,checkIn).minutesEstimate || 0;
+    if (type === "adventure") return adventureGoal(item,slot,checkIn).minutes;
+    if (type === "quest" && isTimedQuest(item)) return suggestedUnits(item,slot,checkIn);
+    return sourceEstimatedMinutes(type,item);
+  }
+
+  function contextAdjustment(type,item,slot,checkIn,minutes) {
+    const realm=sourceRealm(type,item);
+    let score=0;
+    if (holidayToday()) {
+      if (realm==="Work") score-=4.5;
+      if (["Hobbies","Recovery"].includes(realm)) score+=1.2;
+    }
+    if (["low","fumes"].includes(checkIn.energy) || checkIn.gentle) {
+      if (sourceEffortLabel(type,item).toLowerCase().startsWith("high")) score-=4;
+      if (["Hobbies","Recovery"].includes(realm) && minutes<=20) score+=1.5;
+    }
+    if (["rough","meh"].includes(checkIn.mood) && (item.comfort || realm==="Recovery")) score+=1.5;
+    if (type==="book" && item.status==="reading" && ["fun","growth"].includes(item.role||"fun")) score+=1;
+    if (type==="series" && item.status==="watching") score+=1.4;
+    return score;
+  }
+
   function sourceAllowedForSlot(type, item, slot, checkIn = todayRecord()?.checkIn || {}) {
     const role = SLOTS[slot]?.role || slot;
+    const realm = sourceRealm(type,item);
+    if ((checkIn.gentle || checkIn.energy==="fumes") && sourceEffortLabel(type,item).toLowerCase().startsWith("high")) return false;
+    if (realm==="Work" && (normalizedHealth(checkIn).dayCleared || ((holidayToday() || checkIn.gentle) && ["low","fumes"].includes(checkIn.energy)))) return false;
     if (type === "holiday") return window.LifeRPGHoliday?.scoreForDaily?.(item, slot, checkIn) > -100;
     if (type === "todoist") return window.LifeRPGTodoist?.scoreForDaily?.(item, slot, checkIn) > -100;
     if (type === "series") return slot !== "focus" && (slot !== "gentle" || item.status === "want" || item.comfort || item.recovery);
@@ -2243,7 +2303,7 @@
     return -penalty;
   }
 
-  function plannerMemoryAdjustment(key, sourceType, realm, slot, item = null) {
+  function plannerMemoryAdjustment(key, sourceType, realm, slot, item = null, checkIn = {}) {
     const stats = recentPickStats(key, sourceType, realm);
     let recencyPenalty = 0;
     if (stats.daysSinceItem === 1) recencyPenalty = 2.8;
@@ -2266,6 +2326,14 @@
       realmPenalty *= profile.realmFactor;
     }
 
+    // Books in progress and active favorite shows deserve continuity, just like games.
+    if ((sourceType==="book" && item?.status==="reading") || (sourceType==="series" && item?.status==="watching")) {
+      const favorite=item?.priority==="favorite" || ["high","very_high"].includes(item?.motivation) || item?.continueSeries;
+      recencyPenalty *= favorite?0.12:0.45;
+      itemFrequencyPenalty *= favorite?0.2:0.6;
+      typePenalty *= 0.6;
+      realmPenalty *= 0.6;
+    }
     let score = -(recencyPenalty + itemFrequencyPenalty + typePenalty + realmPenalty);
 
     // Explicit Not Today / Swap feedback remains meaningful even for a favorite.
@@ -2276,6 +2344,8 @@
       const recency = days <= 1 ? 1 : days <= 3 ? 0.8 : days <= 7 ? 0.55 : days <= 14 ? 0.3 : 0.12;
       score -= Math.min(3.5, Number(memory.count || 0) * 0.8) * recency;
       if (Number(memory.slots?.[slot] || 0) > 1 && days <= 7) score -= 0.45;
+      if (memory.reason==="effort" && days<=7 && (checkIn.gentle || ["low","fumes"].includes(checkIn.energy))) score-=2.2;
+      if (memory.reason==="mood" && days<=7 && checkIn.mood && checkIn.mood===memory.mood) score-=2;
     }
     return score;
   }
@@ -2346,7 +2416,20 @@
     return sourceRealm(type, findQuest(pick.sourceId));
   }
 
-  function makePickFromCandidate(slot, candidate, checkIn, previous = null) {
+  function makePickFromCandidate(slot,candidate,checkIn,previous=null) {
+    if (previous && sourceKey(previous.sourceType||"quest",previous.sourceId)===sourceKey(candidate.sourceType,candidate.item.id)) return previous;
+    const pick=makeRawPick(slot,candidate,checkIn,previous);
+    if(holidayToday() && sourceRealm(candidate.sourceType,candidate.item)==="Work") pick.reason="School is on holiday. This is optional work, not scheduled duty. "+pick.reason;
+    pick.individualBonus=true;
+    pick.bonusIdentity=bonusIdentity(pick,candidate.item);
+    if (candidate.sourceType==="adventure" && candidate.item.roadmapManaged!==false) {
+      const step=(candidate.item.roadmap||[]).find(step=>step.status==="pending");
+      if (step) pick.roadmapStepId=step.id;
+    }
+    return pick;
+  }
+
+  function makeRawPick(slot, candidate, checkIn, previous = null) {
     if (candidate.sourceType === "series") {
       const item = candidate.item, episode = window.LifeRPGSeries.nextEpisode(item);
       return {slot,sourceType:"series",sourceId:item.id,seriesEpisodeId:episode.id,seriesCycleId:item.activeCycleId,
@@ -2553,7 +2636,7 @@
   function scoreAdventure(item, slot, checkIn) {
     const capacity = effectiveCapacity(checkIn);
     const demand = adventureDemand(item);
-    const duration = Number(item.sessionMinutes || 30);
+    const duration = adventureGoal(item,slot,checkIn).minutes;
     const timeBudget = TIME_BUDGET[checkIn.time] || 30;
     const days = daysSinceTimestamp(item.lastTouchedAt || item.createdAt);
     const progress = item.progressMode === "percent" ? Number(item.progress || 0) : 0;
@@ -2809,7 +2892,7 @@
     let estimate = gameEstimatedMinutes(game, amount);
 
     if (meta.mode === "minutes") {
-      if (gentle) amount = Math.min(amount, 30);
+      if (gentle) amount = Math.min(amount, 30, budget);
       else if (budget <= 15) amount = Math.min(amount, 15);
       else if (budget <= 30) amount = Math.min(amount, 30);
       else if (budget <= 45) amount = Math.min(amount, 45);
@@ -2897,8 +2980,8 @@
     const budget = TIME_BUDGET[checkIn.time] || 30;
     const capacity = effectiveCapacity(checkIn);
     const gentle = slot === "gentle" || checkIn.gentle || capacity < 1;
-    let minutes = Math.max(10, Number(item.sessionMinutes || 30));
-    if (gentle) minutes = Math.min(minutes, 20);
+    let minutes = Math.max(5, Number(item.sessionMinutes || 30));
+    if (gentle) minutes = Math.min(minutes, 20, budget);
     else if (budget <= 15) minutes = Math.min(minutes, 15);
     else if (budget <= 30) minutes = Math.min(minutes, 30);
     else if (budget <= 60) minutes = Math.min(minutes, 45);
@@ -3085,10 +3168,6 @@
   function rebalanceForHeavierDay() {
     const day = todayRecord();
     if (!day?.checkIn) return;
-    if (day.batchReward?.eventId) {
-      app.showToast?.("This set is already cleared. Edit the check-in if the rest of the day changed.");
-      return;
-    }
 
     const timeOrder = ["plenty", "decent", "little", "none"];
     const loadOrder = ["open", "normal", "busy", "help"];
@@ -3112,8 +3191,7 @@
 
     day.checkIn = { ...day.checkIn, time: nextTime, obligations: nextLoad };
     if (nextLoad === "help" || nextTime === "none") day.checkIn.gentle = true;
-    day.picks = buildPicks(day.checkIn, [], { focus: [], joy: [], gentle: [] });
-    day.rerollHistory = { focus: [], joy: [], gentle: [] };
+    day.picks = buildPicks(day.checkIn, day.picks || [], day.rerollHistory);
     day.updatedAt = Date.now();
     day.rebalancedAt = Date.now();
     persist("daily-plan-heavier-rebalance");
@@ -3156,6 +3234,7 @@
     const day = todayRecord();
     const current = (day?.picks || []).find(p => p.slot === slotId);
     if (!day?.checkIn || !current || !els.swapDialog) return;
+    if(pickCompletion(current).done){app.showToast?.("This action is already complete. Use More ideas for another suggestion.");return;}
     const otherPicks = (day.picks || []).filter(p => p.slot !== slotId);
     const used = new Set(otherPicks.map(p => sourceKey(p.sourceType || "quest", p.sourceId)));
     // The current suggestion must never reappear as a relaxed fallback in its own Swap dialog.
@@ -3163,16 +3242,19 @@
     const usedTypes = otherPicks.map(p => p.sourceType || "quest");
     const usedRealms = otherPicks.map(pickRealm).filter(Boolean);
     const usedGroups = otherPicks.map(p => plannerGroup(p.sourceType || "quest", sourceItemForCandidate(p.sourceType || "quest", p.sourceId))).filter(Boolean);
-    const excluded = new Set([...(day.rerollHistory?.[slotId] || []), sourceKey(current.sourceType || "quest", current.sourceId)]);
+    const excluded = new Set([...Object.values(day.rerollHistory||{}).flat(), ...(day.batchHistory||[]).flatMap(batch=>(batch.picks||[]).map(p=>sourceKey(p.sourceType||"quest",p.sourceId))), sourceKey(current.sourceType || "quest", current.sourceId)]);
     const sources = [eligibleQuests(), eligibleAdventures(), eligibleBooks(), eligibleGames(), eligibleKotobaActivities(), eligibleJapanesePractice()];
     const candidates = [];
+    const remaining = Math.max(0,(TIME_BUDGET[day.checkIn.time] ?? 30)-otherPicks.filter(p=>!pickCompletion(p).done).reduce((n,p)=>n+pickEstimatedMinutes(p,sourceItemForCandidate(p.sourceType||"quest",p.sourceId)),0));
     for (let i = 0; i < 5; i += 1) {
-      const candidate = chooseSourceCandidate(slotId, day.checkIn, ...sources, used, excluded, current, usedTypes, usedRealms, usedGroups);
+      const candidate = chooseSourceCandidate(slotId, day.checkIn, ...sources, used, excluded, current, usedTypes, usedRealms, usedGroups, remaining);
       if (!candidate) break;
       candidates.push(candidate);
       excluded.add(sourceKey(candidate.sourceType, candidate.item.id));
     }
     swapContext = { slotId, current, candidates };
+    if (byId("dailySwapReason")) byId("dailySwapReason").value="";
+    if (byId("dailySwapSurprise")) byId("dailySwapSurprise").disabled=!candidates.length;
     if (els.swapTitle) els.swapTitle.textContent = `Pick a better ${SLOTS[slotId].kicker.toLowerCase()} fit`;
     if (els.swapCurrent) {
       const item = sourceItemForCandidate(current.sourceType || "quest", current.sourceId);
@@ -3191,7 +3273,7 @@
     swapContext = null;
   }
 
-  function applySwapCandidate(candidate, { snoozeCurrent = false } = {}) {
+  function applySwapCandidate(candidate, { snoozeCurrent = false, reason = byId("dailySwapReason")?.value || "" } = {}) {
     if (!swapContext || !candidate) return;
     const { slotId, current } = swapContext;
     const day = todayRecord();
@@ -3201,10 +3283,8 @@
     day.rerollHistory[slotId] ||= [];
     if (!day.rerollHistory[slotId].includes(currentKey)) day.rerollHistory[slotId].push(currentKey);
     day.rerollHistory[slotId] = day.rerollHistory[slotId].slice(-16);
-    rememberReroll(currentKey, slotId);
-    if (snoozeCurrent) {
-      plannerState().rerollMemory[currentKey].snoozeUntil = Date.now() + 14 * 86400000;
-    }
+    rememberReroll(currentKey, slotId, snoozeCurrent?"less-often":reason,day.checkIn);
+    recordSwapFeedback(day,currentKey,slotId,snoozeCurrent?"less-often":reason);
     const next = makePickFromCandidate(slotId, candidate, day.checkIn, current);
     next.rerolls = Number(current.rerolls || 0) + 1;
     day.picks = (day.picks || []).map(p => p.slot === slotId ? next : p);
@@ -3218,6 +3298,27 @@
     if (candidate) applySwapCandidate(candidate);
   }
 
+  function recordSwapFeedback(day,key,slot,reason) {
+    if(!reason)return;
+    const history=day.swapFeedback ||= [];
+    history.push({sourceKey:key,slot,reason,at:Date.now()});
+    day.swapFeedback=history.slice(-32);
+  }
+
+  function dismissSwapSuggestion(reason=byId("dailySwapReason")?.value||"") {
+    if(!swapContext)return;
+    const {slotId,current}=swapContext, day=todayRecord();
+    if(!day || pickCompletion(current).done)return;
+    const key=sourceKey(current.sourceType||"quest",current.sourceId);
+    day.rerollHistory ||= {};
+    day.rerollHistory[slotId]=[...new Set([...(day.rerollHistory[slotId]||[]),key])].slice(-16);
+    rememberReroll(key,slotId,reason,day.checkIn);
+    recordSwapFeedback(day,key,slotId,reason);
+    day.picks=(day.picks||[]).filter(p=>p.slot!==slotId);
+    day.updatedAt=Date.now();
+    closeSwapDialog();persist("daily-pick-dismiss");
+  }
+
   function snoozeSwapSuggestion() {
     if (!swapContext) return;
     const candidate = swapContext.candidates?.[0];
@@ -3226,34 +3327,28 @@
       app.showToast?.("Paused for 2 weeks · Life RPG will stop surfacing that suggestion for a while.");
       return;
     }
-    const { slotId, current } = swapContext;
-    const key = sourceKey(current.sourceType || "quest", current.sourceId);
-    rememberReroll(key, slotId);
-    plannerState().rerollMemory[key].snoozeUntil = Date.now() + 14 * 86400000;
-    const day = todayRecord();
-    if (day) {
-      // No suitable replacement exists: leave the slot intentionally empty instead of
-      // forcing another low-fit recommendation into today's plan.
-      day.picks = (day.picks || []).filter(p => p.slot !== slotId);
-      day.updatedAt = Date.now();
-    }
-    closeSwapDialog();
-    persist("daily-pick-snooze");
+    dismissSwapSuggestion("less-often");
     app.showToast?.("Paused for 2 weeks · this slot stays open instead of forcing a bad fit.");
   }
 
   function rerollSlot(slotId) { openSwapDialog(slotId); }
 
-  function rememberReroll(key, slotId) {
-    if (!key) return;
+  function rememberReroll(key, slotId, reason="", checkIn={}) {
+    if (!key || reason==="surprise") return;
     const planner = plannerState();
     planner.rerollMemory ||= {};
     const current = planner.rerollMemory[key] || { count: 0, lastDate: todayKey(), lastAt: 0, slots: {} };
-    current.count = Math.min(12, Number(current.count || 0) + 1);
+    current.count = Math.min(12, Number(current.count || 0) + (["surprise","effort","mood","not-today"].includes(reason)?0:1));
     current.lastDate = todayKey();
     current.lastAt = Date.now();
     current.slots ||= {};
-    current.slots[slotId] = Math.min(12, Number(current.slots[slotId] || 0) + 1);
+    current.slots[slotId] = Math.min(12, Number(current.slots[slotId] || 0) + (["surprise","effort","mood","not-today"].includes(reason)?0:1));
+    if (reason && reason!=="surprise") {
+      current.reason=reason;
+      current.mood=checkIn?.mood||"";
+      if(reason==="not-today") {const next=new Date();next.setHours(24,0,0,0);current.snoozeUntil=Math.max(Number(current.snoozeUntil||0),+next);}
+      if(reason==="less-often") current.snoozeUntil=Math.max(Number(current.snoozeUntil||0),Date.now()+14*86400000);
+    }
     planner.rerollMemory[key] = current;
   }
 
@@ -3528,7 +3623,7 @@
     }
 
     if (type === "adventure") {
-      const logs = adventureLogs(pick.sourceId).filter(log => timeFromValue(log.at) >= start);
+      const logs = adventureLogs(pick.sourceId).filter(log => timeFromValue(log.at) >= start && (!pick.roadmapStepId||log.roadmapStepId===pick.roadmapStepId));
       return { done: logs.length > 0, progress: logs.length, progressText: logs.length ? "Next action logged ✓" : "Next action still open" };
     }
 
@@ -3539,117 +3634,87 @@
     return { done: progress >= goal - 1e-9, progress, progressText: `${formatNumber(progress)} / ${formatNumber(goal)}` };
   }
 
-  function currentBatchComplete(day) {
-    const picks = Array.isArray(day?.picks) ? day.picks : [];
-    return picks.length === 3 && picks.every(pick => pickCompletion(pick).done);
+  function bonusIdentity(pick,item=sourceItemForCandidate(pick.sourceType||"quest",pick.sourceId)) {
+    if (pick.sourceType==="holiday" && item?.linkedBookId) return sourceKey("book",item.linkedBookId);
+    if (pick.sourceType==="holiday" && item?.linkedTodoistId) return sourceKey("todoist",item.linkedTodoistId);
+    return sourceKey(pick.sourceType||"quest",pick.sourceId);
   }
 
-  function maybeAwardBatchClear(day) {
-    if (!day?.checkIn) return false;
-    ensureDayBatchState(day);
-    if (!currentBatchComplete(day) || day.batchReward?.eventId) return false;
-    const batchIndex = Math.max(1, Number(day.batchIndex || 1));
-    const bonus = BATCH_BONUSES[Math.min(batchIndex - 1, BATCH_BONUSES.length - 1)];
-    const sourceId = `${day.date || todayKey()}:batch-${batchIndex}`;
-    const existing = (app.getState().rewardLedger?.events || []).find(event => event.source === "daily-batch-clear" && event.sourceId === sourceId);
-    const reward = existing ? {
-      eventId: existing.id,
-      storyEnergy: Number(existing.storyEnergy || 0),
-      rawStoryEnergy: Number(existing.rawStoryEnergy || 0),
-      xp: Number(existing.xp || 0),
-      coins: Number(existing.coins || 0)
-    } : app.awardActivity?.({
-      source: "daily-batch-clear",
-      sourceId,
-      label: `Today's Picks batch ${batchIndex} cleared`,
-      xp: bonus.xp,
-      realmXP: 0,
-      statXP: 0,
-      coins: bonus.coins,
-      storyEnergyBase: bonus.storyEnergyBase,
-      progressionRelevant: false,
-      metadata: { batchIndex, pickKeys: day.picks.map(pick => sourceKey(pick.sourceType || "quest", pick.sourceId)) }
-    });
-    if (!reward) return false;
-    day.batchReward = {
-      eventId: reward.eventId || existing?.id || null,
-      storyEnergy: Number(reward.storyEnergy || 0),
-      rawStoryEnergy: Number(reward.rawStoryEnergy || bonus.storyEnergyBase),
-      xp: Number(reward.xp || 0),
-      coins: Number(reward.coins || 0)
-    };
-    day.batchClearedAt = Date.now();
-    day.updatedAt = Date.now();
-    writeShadow(plannerState());
-    app.saveState({ source: "daily-batch-clear" });
-    return !existing;
+  function completionSupportsBonus(pick) {
+    if (!pick.pickedAt || !pickCompletion(pick).done) return false;
+    const start=pickStartMs(pick);
+    if (pick.sourceType==="kotoba" && pick.kotobaKind==="reviews") return kotobaCompletedReviewCountSince(start)>=Math.max(1,Math.min(10,Number(pick.amount||5)));
+    if (pick.sourceType==="holiday") {
+      const item=window.LifeRPGHoliday?.goalById?.(pick.sourceId);
+      if(timeFromValue(item?.doneAt)<start) return false;
+      if(!item?.linkedTodoistId) return true;
+    }
+    if (pick.sourceType==="todoist" || pick.sourceType==="holiday") {
+      const id=pick.sourceType==="todoist"?pick.sourceId:window.LifeRPGHoliday?.goalById?.(pick.sourceId)?.linkedTodoistId;
+      const receipts=app.getState().todoistBridgeV1?.receipts||{};
+      return [receipts[`todoist:${id}:${todayKey()}`],receipts[`todoist:${id}`]].some(r=>r && !r.blocked && timeFromValue(r.at)>=start);
+    }
+    if (pick.sourceType==="adventure" && pick.roadmapStepId) return adventureLogs(pick.sourceId).some(log=>timeFromValue(log.at)>=start && log.roadmapStepId===pick.roadmapStepId);
+    return true;
+  }
+
+  function legacyBonusPaid(day) {
+    return Boolean(day.batchReward?.eventId || (day.batchHistory||[]).some(batch=>batch?.reward?.eventId) ||
+      (app.getState().rewardLedger?.events||[]).some(e=>e.source==="daily-batch-clear"&&String(e.sourceId||"").startsWith(`${todayKey()}:`)));
+  }
+
+  function maybeAwardIndividualPicks(day) {
+    if (!day?.checkIn || legacyBonusPaid(day)) return false;
+    const prefix=`${todayKey()}:`;
+    const records=day.individualBonuses ||= {};
+    const events=app.getState().rewardLedger?.events||[];
+    let changed=false, awarded=false;
+    for(const event of events) if(event.source==="daily-pick-bonus" && String(event.sourceId).startsWith(prefix) && !records[event.sourceId]) {
+      records[event.sourceId]={eventId:event.id,coins:Number(event.coins||0)};changed=true;
+    }
+    for (const pick of day.picks||[]) {
+      if (!pick.individualBonus || !completionSupportsBonus(pick)) continue;
+      const sourceId=prefix+(pick.bonusIdentity||bonusIdentity(pick));
+      if (records[sourceId] || Object.keys(records).length>=MAX_PICK_BONUSES) continue;
+      const reward=app.awardActivity?.({source:"daily-pick-bonus",sourceId,label:"Daily Plan · individual action",coins:PICK_BONUS_COINS,xp:0,realmXP:0,statXP:0,storyEnergyBase:0,progressionRelevant:false,skipAddOnRewards:true,metadata:{pickKey:sourceId,completedForDate:todayKey()}});
+      if(!reward?.eventId) continue;
+      records[sourceId]={eventId:reward.eventId,coins:Number(reward.coins||0)};changed=true;awarded=true;
+    }
+    if(changed)app.saveState({source:"daily-pick-bonus",suppressUiRefresh:true});
+    return awarded;
+  }
+
+  function wishMarkup() {
+    const wish=window.LifeRPGShop?.getCurrentWish?.();
+    if(!wish) return '<button class="text-button" type="button" data-daily-wish>Choose a wish in the Shop →</button>';
+    const cost=Math.max(0,Number(wish.coinCost)||0),coins=Math.max(0,Number(app.getState().coins)||0);
+    return `<button class="daily-wish-progress-p3a" type="button" data-daily-wish><span><strong>${esc(wish.name)}</strong><small>${cost?Math.min(coins,cost)+" / "+cost+" Coins":"View wish"}</small></span>${cost?`<progress max="${cost}" value="${Math.min(coins,cost)}"></progress>`:""}<small>${coins>=cost&&cost?"Within reach ✦":cost?Math.max(0,cost-coins)+" Coins to go":""}</small></button>`;
   }
 
   function renderBatchStatus(day) {
     if (!els.batchStatus) return;
-    if (!day?.checkIn || !Array.isArray(day.picks) || !day.picks.length) {
-      els.batchStatus.classList.add("hidden");
-      els.batchStatus.innerHTML = "";
-      return;
-    }
-    ensureDayBatchState(day);
-    const completed = day.picks.filter(pick => pickCompletion(pick).done).length;
-    const batchIndex = Math.max(1, Number(day.batchIndex || 1));
-    const fullBatch = day.picks.length === 3;
+    if (!day?.checkIn) {els.batchStatus.classList.add("hidden");els.batchStatus.innerHTML="";return;}
+    const picks=day.picks||[],completed=picks.filter(p=>pickCompletion(p).done).length;
+    const records=Object.values(day.individualBonuses||{}),coins=records.reduce((n,r)=>n+Number(r.coins||0),0);
+    const legacy=legacyBonusPaid(day);
     els.batchStatus.classList.remove("hidden");
-
-    if (fullBatch && completed === 3 && day.batchReward?.eventId) {
-      const reward = day.batchReward;
-      const canContinue = batchIndex < MAX_BATCHES_PER_DAY;
-      els.batchStatus.innerHTML = `
-        <div class="daily-batch-clear-v23">
-          <span class="daily-batch-clear-icon-v23">✦</span>
-          <div><small>BATCH ${batchIndex} CLEARED</small><strong>All three finish lines complete.</strong><p>Closure bonus: +${esc(app.formatEnergy?.(reward.storyEnergy) ?? reward.storyEnergy)} 🔥 · +${Number(reward.xp || 0)} XP${Number(reward.coins || 0) ? ` · +${Number(reward.coins)} 🪙` : ""}. Anything else today is extra.</p></div>
-          ${canContinue ? '<button class="secondary-button" type="button" data-daily-new-batch>Start another batch</button>' : '<span class="daily-batch-limit-v23">Three batches is plenty ✓</span>'}
-        </div>`;
-      return;
-    }
-
-    if (!fullBatch) {
-      els.batchStatus.innerHTML = `<div class="daily-batch-progress-v23"><span>✿</span><div><small>LIGHT PLAN</small><strong>${completed}/${day.picks.length} complete</strong><p>A batch-clear bonus appears only when the planner can build three useful picks. No need to fill the gap yourself.</p></div></div>`;
-      return;
-    }
-
-    const nextBonus = BATCH_BONUSES[Math.min(batchIndex - 1, BATCH_BONUSES.length - 1)];
-    els.batchStatus.innerHTML = `<div class="daily-batch-progress-v23"><span>${completed ? "✦" : "✿"}</span><div><small>BATCH ${batchIndex} · ${completed}/3</small><strong>${completed === 2 ? "One finish line left." : completed === 1 ? "One down. Two to go." : "Three things. Then stop if you want."}</strong><p>Clear all three for a completion bonus worth up to ${esc(app.formatEnergy?.(nextBonus.storyEnergyBase) ?? nextBonus.storyEnergyBase)} 🔥 before daily diminishing returns.</p></div></div>`;
+    els.batchStatus.innerHTML=`<div class="daily-batch-progress-v23"><span>✿</span><div><strong>${completed}/${picks.length} actions complete · ${coins} bonus Coins</strong><p>${legacy?"Previously earned batch bonus is preserved.":records.length>=MAX_PICK_BONUSES?"Today's small bonus is collected. Everything else is voluntary.":`Each new recommended action can earn +${PICK_BONUS_COINS} Coins after its real activity is logged. No full set required.`}</p></div>${Number(day.batchIndex||1)<MAX_BATCHES_PER_DAY?`<button class="secondary-button" type="button" data-daily-new-batch>More ideas</button>`:""}</div>${wishMarkup()}`;
   }
 
   function startNewBatch() {
-    const day = todayRecord();
-    if (!day?.checkIn) return;
-    ensureDayBatchState(day);
-    if (!currentBatchComplete(day) || !day.batchReward?.eventId) return;
-    if (Number(day.batchIndex || 1) >= MAX_BATCHES_PER_DAY) return;
-
-    const excluded = new Set();
-    (day.batchHistory || []).forEach(batch => (batch?.picks || []).forEach(pick => excluded.add(sourceKey(pick.sourceType || "quest", pick.sourceId))));
-    (day.picks || []).forEach(pick => excluded.add(sourceKey(pick.sourceType || "quest", pick.sourceId)));
-    const freshRerolls = { focus: [], joy: [], gentle: [] };
-    const nextPicks = buildPicks(day.checkIn, [], freshRerolls, excluded);
-    if (nextPicks.length < 3) {
-      app.showToast?.("No fresh full batch left today — anything else is bonus play.");
-      return;
-    }
-
-    day.batchHistory.push({
-      batchIndex: Number(day.batchIndex || 1),
-      picks: structuredCloneSafe(day.picks || []),
-      reward: { ...(day.batchReward || {}) },
-      clearedAt: day.batchClearedAt || Date.now()
-    });
-    day.batchHistory = day.batchHistory.slice(-8);
-    day.batchIndex = Number(day.batchIndex || 1) + 1;
-    day.picks = nextPicks;
-    day.rerollHistory = freshRerolls;
-    day.batchReward = null;
-    day.batchClearedAt = null;
-    day.updatedAt = Date.now();
-    persist("daily-new-batch");
+    const day=todayRecord();
+    if(!day?.checkIn || Number(day.batchIndex||1)>=MAX_BATCHES_PER_DAY)return;
+    const excluded=new Set();
+    (day.batchHistory||[]).forEach(batch=>(batch.picks||[]).forEach(p=>excluded.add(sourceKey(p.sourceType||"quest",p.sourceId))));
+    (day.picks||[]).forEach(p=>excluded.add(sourceKey(p.sourceType||"quest",p.sourceId)));
+    Object.values(day.rerollHistory||{}).flat().forEach(key=>excluded.add(key));
+    maybeAwardIndividualPicks(day);
+    const next=buildPicks(day.checkIn,[],{focus:[],joy:[],gentle:[]},excluded);
+    if(!next.length){app.showToast?.("No fresh idea fits right now. There's nothing extra you need to do.");return;}
+    day.batchHistory ||= [];
+    day.batchHistory.push({batchIndex:Number(day.batchIndex||1),picks:structuredCloneSafe(day.picks||[]),reward:day.batchReward?{...day.batchReward}:null,clearedAt:day.batchClearedAt||null,archivedAt:Date.now()});
+    day.batchIndex=Number(day.batchIndex||1)+1;day.picks=next;day.batchReward=null;day.batchClearedAt=null;day.updatedAt=Date.now();
+    persist("daily-new-ideas");
   }
 
   function checkInXPForStreak(streak) {
@@ -3894,9 +3959,10 @@
       const goal = (pick.gameGoal?.amount ? pick.gameGoal : gameGoal(item || {}, pick.slot, todayRecord()?.checkIn || {}));
       return Math.max(5, Number(goal.minutesEstimate || gameEstimatedMinutes(item || {}, goal.amount || gameSessionAmount(item || {}))));
     }
-    if (type === "adventure") return Math.max(10, Number((pick.adventureGoal || {}).minutes || item?.sessionMinutes || 30));
+    if (type === "adventure") return Math.max(5, Number((pick.adventureGoal || {}).minutes || item?.sessionMinutes || 30));
     if (type === "kotoba") return Math.max(5, Number(pick.minutes || item?.minutes || 15));
     if (type === "japanese-media") return Math.max(5, Number(pick.japaneseMinutes || 15));
+    if(type==="quest" && item && isTimedQuest(item)) return Number(pick.suggestedUnits||questTargetValue(item));
     return Math.max(1, Math.round(estimatedMinutes(item || {})));
   }
 
@@ -4254,7 +4320,9 @@
     openBriefing: () => openBriefing(false),
     editBriefing: () => openBriefing(true),
     getToday: () => structuredCloneSafe(todayRecord()),
-    reroll: rerollSlot
+    reroll: rerollSlot,
+    previewPicks: checkIn=>structuredCloneSafe(buildPicks(checkIn)),
+    getPickCompletion: pick=>pickCompletion(pick)
   };
 
   function structuredCloneSafe(value) {
