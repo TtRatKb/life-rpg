@@ -59,4 +59,19 @@ assert.throws(()=>test.parseTaskCompanionBackup('{bad json'),/gültiger Task-Com
 assert.throws(()=>test.parseTaskCompanionBackup(JSON.stringify({...backup,schemaVersion:7})),/Schema 8/);
 assert.throws(()=>test.projectSnapshot(parsed,'missing'),/gültiges Task-Companion-Projekt/);
 
+const original=state.breakPlannerV1.breaks[0];
+original.goals.push({id:'historic-goal',doneAt:'2026-11-12'});
+original.lifeChapter=snapshot;
+assert.equal(window.LifeRPGHoliday.createBreak({title:'Invalid',start:'2026-02-31',end:'2026-03-04'}),false);
+assert.equal(window.LifeRPGHoliday.createBreak({title:'Winter break',start:'2026-12-23',end:'2027-01-03'},{select:false}),true);
+assert.equal(state.breakPlannerV1.activeId,'winter');
+assert.equal(state.breakPlannerV1.breaks[0].goals[0].id,'historic-goal');
+assert.equal(window.LifeRPGHoliday.createBreak({title:'Winter break',start:'2026-12-23',end:'2027-01-03'},{select:false}),false);
+const replacement=test.projectSnapshot(parsed,'private-other');
+test.archiveReplacedProject(original,replacement);
+test.archiveReplacedProject(original,replacement);
+assert.equal(original.lifeChapterHistory.length,1);
+assert.equal(original.lifeChapterHistory[0].tasks[2].id,'tc:before-break:done-1');
+assert.equal(original.lifeChapterHistory[0].tasks[2].doneAt,'2026-11-27T10:00:00Z');
+
 console.log('Life Chapter: Task Companion project selection is minimal, stable, read-only and future-aware.');

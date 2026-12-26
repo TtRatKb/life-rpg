@@ -127,7 +127,7 @@
     todayHeader=document.createElement("header"); todayHeader.className="p2a-today-hero";
     todayHeader.innerHTML='<div><p class="p2a-date"></p><h1>Welcome home.</h1><p>What feels right for today?</p></div><div class="p2a-quick"></div>';
     const quick=todayHeader.querySelector(".p2a-quick");
-    quick.append(button("✿ Quick Log",()=>go("quick")),button("◷ Focus",()=>go("rhythm")));
+    quick.append(button("✿ Quick Log",()=>go("quick")),button("◷ Focus",()=>go("rhythm")),button("▦ My Week",()=>go("week")));
     card.append(todayHeader);
     const storyCard=button("♡  Continue your story  ›",()=>go("story"),"p2a-story");
     card.append(storyCard);

@@ -27,7 +27,8 @@
   };
 
   let showArchived = false;
-  let habitViewOffset = 0; // 0 = today, -1 = yesterday
+  let habitViewOffset = 0; // shortcuts remain relative to today
+  let selectedHistoryDate = null;
   let initialized = false;
   let pendingQuestId = null; // Only tiny link metadata is stored, no copied quest/history payload.
 
@@ -53,6 +54,7 @@
     planDescription: byId("habitPlanDescription"),
     dateLabel: byId("habitPlanDateLabel"),
     dateToggle: byId("habitDateToggle"),
+    logDate: byId("habitLogDate"),
     toggleArchived: byId("toggleArchivedHabits"),
     dialog: byId("habitDialog"),
     form: byId("habitForm"),
@@ -160,14 +162,20 @@
       render();
     });
     els.dateToggle?.addEventListener("click", () => {
-      habitViewOffset = habitViewOffset === 0 ? -1 : 0;
+      habitViewOffset = habitViewDateKey() === todayKey() ? -1 : 0;
+      selectedHistoryDate = null;
       render();
     });
 
+    els.logDate?.addEventListener("change", () => {
+      if (validLogDate(els.logDate.value)) selectedHistoryDate = els.logDate.value;
+      render();
+    });
     document.addEventListener("click", event => {
       const dateMode = event.target.closest?.("[data-habit-date-mode]");
       if (dateMode) {
         habitViewOffset = dateMode.dataset.habitDateMode === "yesterday" ? -1 : 0;
+        selectedHistoryDate = null;
         render();
       }
 
@@ -346,8 +354,9 @@
   function persist(source, { render: shouldRender = true } = {}) {
     const state = app.getState();
     writeShadow(state.habits);
-    app.saveState({ source });
+    const saved = app.saveState({ source });
     if (shouldRender) render();
+    return saved;
   }
 
   function render() {
@@ -365,7 +374,7 @@
 
     if (els.activeSummary) els.activeSummary.textContent = String(active.length);
     if (els.dueSummary) els.dueSummary.textContent = String(boardSnapshots.filter(s => s.canComplete && !s.periodComplete).length);
-    if (els.dueSummaryLabel) els.dueSummaryLabel.textContent = habitViewOffset === -1 ? "READY YESTERDAY" : "READY TODAY";
+    if (els.dueSummaryLabel) els.dueSummaryLabel.textContent = viewDate !== today ? "READY ON SELECTED DATE" : "READY TODAY";
     if (els.streakSummary) {
       const best = todaySnapshots.reduce((max, s) => Math.max(max, s.streak), 0);
       els.streakSummary.textContent = best ? `${best} ${best === 1 ? "period" : "periods"}` : "0";
@@ -382,16 +391,17 @@
   }
 
   function renderDateControls(dateKey) {
-    const yesterday = habitViewOffset === -1;
-    if (els.boardShell) els.boardShell.classList.toggle("is-yesterday-v249", yesterday);
-    if (els.planTitle) els.planTitle.textContent = yesterday ? "Yesterday's Habit Plan" : "Habit Day Plan";
+    const historical = dateKey !== todayKey();
+    if (els.boardShell) els.boardShell.classList.toggle("is-yesterday-v249", historical);
+    if (els.planTitle) els.planTitle.textContent = historical ? "Past Habit Plan" : "Habit Day Plan";
     if (els.planDescription) {
-      els.planDescription.textContent = yesterday
-        ? "Backfill anything you really completed yesterday. It counts toward the correct schedule period and can repair a streak you would otherwise lose."
-        : "Habits are grouped by when they fit your day: morning, daytime, evening, then anytime. The time of day is for ordering only — you can still log something whenever real life requires it.";
+      els.planDescription.textContent = historical
+        ? "Log what you actually completed on this date. Existing rewards are not recalculated; each habit can be logged once per day."
+        : "Habits are grouped by when they fit your day: morning, daytime, evening, then anytime. You can log them whenever real life requires it.";
     }
-    if (els.dateLabel) els.dateLabel.textContent = `${yesterday ? "Yesterday" : "Today"} · ${friendlyDateLabel(dateKey)}`;
-    if (els.dateToggle) els.dateToggle.textContent = yesterday ? "Back to Today →" : "← Log Yesterday";
+    if (els.dateLabel) els.dateLabel.textContent = `${dateWordFor(dateKey)} · ${friendlyDateLabel(dateKey)}`;
+    if (els.dateToggle) els.dateToggle.textContent = historical ? "Back to Today →" : "← Log Yesterday";
+    if (els.logDate) { els.logDate.max = todayKey(); els.logDate.value = dateKey; }
   }
 
   function renderBoard(activeSnapshots, archived, dateKey = todayKey(), totalActive = activeSnapshots.length) {
@@ -403,7 +413,7 @@
         els.board.innerHTML = `
           <div class="habit-history-empty-v249">
             <span>🕰️</span>
-            <div><strong>No habits were being tracked yesterday.</strong><small>Only habits that already existed on that date can be backfilled.</small></div>
+            <div><strong>No habits were being tracked on this date.</strong><small>Only habits that already existed on that date can be backfilled.</small></div>
           </div>`;
       } else {
         els.board.innerHTML = "";
@@ -493,30 +503,31 @@
   function renderDashboard(activeSnapshots, dateKey = todayKey()) {
     if (!els.dashboard) return;
     const historical = dateKey !== todayKey();
-    if (els.dashboardTitle) els.dashboardTitle.textContent = historical ? "Yesterday's Habits" : "Today's Essentials";
+    if (els.dashboardTitle) els.dashboardTitle.textContent = historical ? `Habits · ${friendlyDateLabel(dateKey)}` : "Today's Essentials";
     els.dashboardToday?.classList.toggle("active", !historical);
-    els.dashboardYesterday?.classList.toggle("active", historical);
+    els.dashboardYesterday?.classList.toggle("active", dateKey === dateKeyWithOffset(-1));
     els.dashboardToday?.setAttribute("aria-pressed", String(!historical));
-    els.dashboardYesterday?.setAttribute("aria-pressed", String(historical));
+    els.dashboardYesterday?.setAttribute("aria-pressed", String(dateKey === dateKeyWithOffset(-1)));
     if (!activeSnapshots.length) {
-      els.dashboard.innerHTML = `<div class="dashboard-habit-empty-v1 dashboard-habit-empty-v314au"><span>🌱</span><div><strong>${historical?"Nothing to backfill yesterday.":"Nothing to remember today."}</strong><small>Your existing habits appear here on their scheduled days.</small></div></div>`;
+      els.dashboard.innerHTML = `<div class="dashboard-habit-empty-v1 dashboard-habit-empty-v314au"><span>🌱</span><div><strong>${historical?"Nothing to backfill on this date.":"Nothing to remember today."}</strong><small>Your existing habits appear here on their scheduled days.</small></div></div>`;
       return;
     }
     const reminders = habitState().reminders || {};
     const sorted = [...activeSnapshots].sort((a,b) => Number(b.canComplete)-Number(a.canComplete) ||
       Number(Boolean(reminders[reminderKey(a.habit.id,dateKey)]?.until))-Number(Boolean(reminders[reminderKey(b.habit.id,dateKey)]?.until)) || compareHabitSnapshots(a,b));
     const readyCount = sorted.filter(s=>s.canComplete && !s.periodComplete).length;
-    const doneCount = sorted.filter(s=>s.completedToday || s.periodComplete).length;
+    const doneCount = sorted.filter(s=>s.completedOnDate || s.periodComplete).length;
     els.dashboard.innerHTML = `
-      <div class="dashboard-habit-summary-v314au"><strong>${readyCount ? `${readyCount} open · ${historical?"yesterday":"keep in sight"}` : "All clear for this date ♡"}</strong><span>${doneCount}/${sorted.length} complete</span></div>
+      <div class="dashboard-habit-summary-v314au"><strong>${readyCount ? `${readyCount} open · ${historical?friendlyDateLabel(dateKey):"keep in sight"}` : "All clear for this date ♡"}</strong><span>${doneCount}/${sorted.length} complete</span></div>
       <div class="dashboard-habit-compact-grid-v314au">${sorted.map(snapshot=>renderDashboardHabit(snapshot,dateKey)).join("")}</div>`;
   }
 
   function renderDashboardHabit(snapshot, dateKey = todayKey()) {
-    const { habit, canComplete, reward, timingText, completedToday, periodComplete } = snapshot;
+    const { habit, reward, timingText, completedOnDate, periodComplete } = snapshot;
+    const canComplete = snapshot.canComplete && !(habit.linkedQuestId && dateKey !== todayKey());
     const historical = dateKey !== todayKey();
     const daypart = DAYPARTS[normalizedDaypart(habit)];
-    const done = completedToday || (periodComplete && !canComplete);
+    const done = completedOnDate || (periodComplete && !canComplete);
     const reminder = !historical && canComplete ? habitState().reminders?.[reminderKey(habit.id,dateKey)] : null;
     const snoozed = Number(reminder?.until || 0) > Date.now();
     const due = Number(reminder?.until || 0) > 0 && !snoozed;
@@ -554,12 +565,17 @@
     return "evening";
   }
 
+  function historicalLog(habit,dateKey) {
+    return habitState().completions.find(c => c.habitId === habit.id && c.date === dateKey);
+  }
+
   function renderHabitCard(snapshot, { archived = false, dateKey = todayKey() } = {}) {
     const { habit, streak, canComplete, completedOnDate, progressText, timingText, reward, baseReward, multiplier } = snapshot;
+    const log = historicalLog(habit, dateKey);
     const note = habit.note ? `<p class="habit-card-note-v1">${escapeHtml(habit.note)}</p>` : "";
     const statusClass = archived ? "archived" : canComplete ? "ready" : completedOnDate ? "done-today" : "waiting";
     const historical = dateKey !== todayKey();
-    const dateWord = historical ? "yesterday" : "today";
+    const dateWord = dateWordFor(dateKey);
 
     let actionHtml;
     if (archived) {
@@ -569,7 +585,7 @@
       const canLaunch = !historical && Boolean(quest);
       actionHtml = `<button class="primary-button habit-linked-launch-v32" type="button" data-habit-run-quest="${escapeHtml(habit.id)}" ${canLaunch ? "" : "disabled"}>${completedOnDate ? "✓ Heute erfasst" : isMinuteQuest(quest) ? "▶ Quest-Timer starten" : "↗ Quest öffnen"}</button>`;
     } else if (canComplete) {
-      actionHtml = `<button class="primary-button habit-complete-button-v1" type="button" data-habit-complete="${escapeHtml(habit.id)}" data-habit-date="${escapeHtml(dateKey)}">✓ ${historical ? "Log yesterday" : "Log done"} · +${formatEnergy(reward)} 🔥</button>`;
+      actionHtml = `<button class="primary-button habit-complete-button-v1" type="button" data-habit-complete="${escapeHtml(habit.id)}" data-habit-date="${escapeHtml(dateKey)}">✓ ${historical ? "Log for this date" : "Log done"} · +${formatEnergy(reward)} 🔥</button>`;
     } else {
       actionHtml = `<button class="secondary-button" type="button" disabled>${completedOnDate ? `Logged ${dateWord} ✓` : escapeHtml(timingText)}</button>`;
     }
@@ -615,8 +631,9 @@
           <div class="habit-reward-current-v1"><small>${historical ? "BACKFILL CLEAR" : "NEXT CLEAR"}</small><strong>${formatEnergy(reward)} 🔥 · ${Number(snapshot.coinReward || 0)} 🪙</strong></div>
         </div>`}
 
+        ${log?.backfilled && log.loggedAt ? `<small>Backfilled on ${escapeHtml(new Date(log.loggedAt).toLocaleString())}</small>` : ""}
         <footer class="habit-card-footer-v1">
-          <span class="habit-no-penalty-v1">${habit.linkedQuestId ? "Dein Quest-/Zeitlog erfüllt das Habit automatisch." : historical ? "Backfills are limited to yesterday and never duplicate an existing log." : streak ? "Keep going for a larger bonus." : "Fresh start. Nothing was lost."}</span>
+          <span class="habit-no-penalty-v1">${habit.linkedQuestId ? "Dein Quest-/Zeitlog erfüllt das Habit automatisch." : historical ? "Backfills keep the original completion date and the actual logging timestamp." : streak ? "Keep going for a larger bonus." : "Fresh start. Nothing was lost."}</span>
           <div class="habit-card-actions-v1">
             <button class="text-button" type="button" data-habit-archive="${escapeHtml(habit.id)}">${archived ? "Restore" : "Archive"}</button>
             ${actionHtml}
@@ -626,7 +643,7 @@
   }
 
   function snapshotForHabit(habit, dateKey = todayKey()) {
-    const completions = completionsForHabit(habit);
+    const completions = completionsForHabit(habit).filter(c => c.date <= dateKey);
     const period = currentPeriod(habit, dateKey);
     const target = targetForHabit(habit);
     const inPeriod = period ? completions.filter(c => c.periodKey === period.key) : [];
@@ -634,7 +651,7 @@
     const periodComplete = inPeriod.length >= target;
     const scheduleAllowsDate = isScheduledOnDate(habit, dateKey);
     const trackable = isTrackableOnDate(habit, dateKey);
-    const canComplete = habit.active !== false && trackable && scheduleAllowsDate && !completedOnDate; // Weekly/monthly extras allowed after goal.
+    const canComplete = habit.active !== false && trackable && scheduleAllowsDate && !completedOnDate && !habitState().completions.some(c => c.habitId === habit.id && c.date === dateKey); // Weekly/monthly extras allowed after goal.
     const streak = calculateStreak(habit, completions, dateKey);
     const candidate = canComplete && !habit.linkedQuestId ? candidateCompletion(habit, period, dateKey) : null;
     const candidateCompletions = candidate ? [...completions, candidate] : completions;
@@ -698,8 +715,8 @@
     if (!habit || habit.active === false || habit.linkedQuestId) return; // Never award a linked Quest twice.
 
     const today = todayKey();
-    const yesterday = dateKeyWithOffset(-1);
-    const dateKey = requestedDateKey === yesterday ? yesterday : today;
+    if (!validLogDate(requestedDateKey)) return false;
+    const dateKey = requestedDateKey;
     const snapshot = snapshotForHabit(habit, dateKey);
     if (!snapshot.canComplete) return;
 
@@ -725,7 +742,7 @@
     };
 
     const before = completionsForHabit(habit);
-    if (before.some(item => item.date === dateKey)) return;
+    if (state.habits.completions.some(item => item.habitId === habitId && item.date === dateKey)) return false;
 
     const after = [...before, provisional];
     const rewardStreakAfter = calculateStreak(habit, after, dateKey);
@@ -738,7 +755,10 @@
     const effort = EFFORTS[habit.effort] || EFFORTS.low;
     const xp = Math.max(1, Number(effort.xp || 5));
     const capability = app.inferCapability?.({ realm: habit.realm, label: habit.name, kind: "habit" }) || "wellbeing";
-    const reward = app.awardActivity?.({
+    // A recovered save can contain a reward event without its completion.
+    // Reuse it instead of invoking reward hooks twice.
+    const priorReward = state.rewardLedger?.events?.find(e => e.source === "habit" && e.sourceId === `${habit.id}:${dateKey}`);
+    const reward = priorReward ? { ...priorReward, eventId: priorReward.id, deduped: true } : app.awardActivity?.({
       source: "habit",
       sourceId: `${habit.id}:${dateKey}`,
       label: habit.name,
@@ -778,17 +798,17 @@
     state.habits.completions.push(provisional);
     const daypartBonus = maybeAwardDaypartClear(normalizedDaypart(habit), dateKey);
 
-    persist(dateKey === today ? "habit-complete" : "habit-backfill-yesterday");
+    if (!persist(dateKey === today ? "habit-complete" : "habit-backfill")) return false;
     app.renderAll?.();
-    showHabitToast(habit, reward, currentStreakAfter, daypartBonus, dateKey);
+    showHabitToast(habit, priorReward ? {storyEnergy:0,xp:0,coins:0} : reward, currentStreakAfter, daypartBonus, dateKey);
 
     try {
       window.dispatchEvent(new CustomEvent("life-rpg:habit-complete", {
         detail: {
           habitId: habit.id,
-          reward: reward.storyEnergy,
-          xp: reward.xp,
-          coins: reward.coins,
+          reward: priorReward ? 0 : reward.storyEnergy,
+          xp: priorReward ? 0 : reward.xp,
+          coins: priorReward ? 0 : reward.coins,
           streakAfter: currentStreakAfter,
           date: provisional.date,
           backfilled: provisional.backfilled
@@ -797,13 +817,14 @@
     } catch {
       // Older browsers may not support CustomEvent construction; completion is already saved.
     }
+    return true;
   }
 
 
   function showHabitToast(habit, reward, streakAfter, daypartBonus = null, dateKey = todayKey()) {
     if (!els.toast) return;
     const historical = dateKey !== todayKey();
-    if (els.toastTitle) els.toastTitle.textContent = historical ? `${habit.name} · yesterday` : habit.name;
+    if (els.toastTitle) els.toastTitle.textContent = historical ? `${habit.name} · ${friendlyDateLabel(dateKey)}` : habit.name;
     if (els.toastReward) {
       const streakText = streakAfter > 1 ? ` · ${streakAfter}-${streakUnitLabel(habit, 1)} streak` : "";
       const clearText = daypartBonus?.awarded ? ` · ${DAYPARTS[daypartBonus.daypart].label} cleared +${formatEnergy(daypartBonus.storyEnergy)} 🔥` : "";
@@ -1285,7 +1306,7 @@
     if (!periods.length) return 0;
     const target = targetForHabit(habit);
     const counts = new Map();
-    completions.forEach(c => counts.set(c.periodKey, (counts.get(c.periodKey) || 0) + 1));
+    completions.filter(c => c.date <= throughDateKey).forEach(c => counts.set(c.periodKey, (counts.get(c.periodKey) || 0) + 1));
     const isComplete = period => (counts.get(period.key) || 0) >= target;
 
     let index = periods.length - 1;
@@ -1380,16 +1401,16 @@
     const historical = dateKey !== todayKey();
 
     if (schedule.type === "daily") {
-      if (completedOnDate || periodComplete) return historical ? "Logged yesterday" : "Back tomorrow";
+      if (completedOnDate || periodComplete) return historical ? "Logged on this date" : "Back tomorrow";
       return historical ? "Ready to backfill" : "Ready today";
     }
 
     if (schedule.type === "interval") {
       if (currentPeriod(habit, dateKey)) {
-        if (completedOnDate || periodComplete) return historical ? "Logged yesterday" : `Back in ${schedule.every} days`;
-        return historical ? "Due yesterday" : "Due today";
+        if (completedOnDate || periodComplete) return historical ? "Logged on this date" : `Back in ${schedule.every} days`;
+        return historical ? "Due on this date" : "Due today";
       }
-      if (historical) return "Not due yesterday";
+      if (historical) return "Not due on this date";
       const next = nextIntervalDue(habit);
       const days = next ? daysBetween(parseDateKey(todayKey()), next) : schedule.every;
       return days === 1 ? "Due tomorrow" : `Due in ${days} days`;
@@ -1398,16 +1419,16 @@
     if (schedule.type === "weekly") {
       if (periodComplete && !completedOnDate) return "Weekly goal met · extras welcome";
       if (periodComplete) return "Weekly goal met";
-      if (completedOnDate) return historical ? "Logged yesterday" : "Logged today";
-      if (historical) return "Available yesterday";
+      if (completedOnDate) return historical ? "Logged on this date" : "Logged today";
+      if (historical) return "Available on this date";
       const days = daysUntilEndOfWeek();
       return days === 0 ? "Last day this week" : `${days + 1} days left this week`;
     }
 
     if (periodComplete && !completedOnDate) return "Monthly goal met · extras welcome";
     if (periodComplete) return "Monthly goal met";
-    if (completedOnDate) return historical ? "Logged yesterday" : "Logged today";
-    if (historical) return "Available yesterday";
+    if (completedOnDate) return historical ? "Logged on this date" : "Logged today";
+    if (historical) return "Available on this date";
     const days = daysUntilEndOfMonth();
     return days === 0 ? "Last day this month" : `${days + 1} days left this month`;
   }
@@ -1483,7 +1504,15 @@
   }
 
   function habitViewDateKey() {
-    return dateKeyWithOffset(habitViewOffset);
+    return selectedHistoryDate || dateKeyWithOffset(habitViewOffset);
+  }
+
+  function validLogDate(key) {
+    return typeof key === "string" && /^\d{4}-\d{2}-\d{2}$/.test(key) && formatDateKey(parseDateKey(key)) === key && key <= todayKey();
+  }
+
+  function dateWordFor(key) {
+    return key === todayKey() ? "Today" : key === dateKeyWithOffset(-1) ? "Yesterday" : key;
   }
 
   function dateKeyWithOffset(offsetDays = 0) {
@@ -1628,11 +1657,11 @@
   }
 
   // Journal shortcuts delegate to the SAME canonical Habit/Quest workflow.
-  // Only today or yesterday can be logged; arbitrary historical book pages stay read-only.
+  // Historical manual logs use their actual local date; linked quests keep their own log.
   function openFromJournal(habitId, dateKey = todayKey()) {
     const habit = habitState().items.find(item => item.id === habitId);
-    if (!habit) return false;
-    habitViewOffset = dateKey === dateKeyWithOffset(-1) ? -1 : 0;
+    if (!habit || !validLogDate(dateKey)) return false;
+    selectedHistoryDate = dateKey;
     app.showView?.("habits");
     render();
     window.requestAnimationFrame?.(() => {
@@ -1645,17 +1674,14 @@
   function completeFromJournal(habitId, dateKey = todayKey()) {
     const habit = habitState().items.find(item => item.id === habitId);
     if (!habit || habit.active === false) return false;
-    if (dateKey !== todayKey() && dateKey !== dateKeyWithOffset(-1)) {
-      return openFromJournal(habitId,dateKey);
-    }
+    if (!validLogDate(dateKey)) return false;
     if (!snapshotForHabit(habit,dateKey).canComplete) return false;
     if (habit.linkedQuestId) {
       if (dateKey !== todayKey()) return openFromJournal(habitId,dateKey);
       runLinkedQuest(habitId); // Never grant a second direct Habit reward.
       return true;
     }
-    completeHabit(habitId,dateKey);
-    return completionsForHabit(habit).some(item=>item.date===dateKey);
+    return completeHabit(habitId,dateKey) === true;
   }
 
   window.LifeRPGHabits = {
