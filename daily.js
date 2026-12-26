@@ -716,6 +716,9 @@
     });
 
     window.addEventListener("life-rpg:series-change", render);
+    window.addEventListener("life-rpg:shop-changed", render);
+    // Shop initializes later than Daily in index.html.
+    document.addEventListener("DOMContentLoaded",()=>{if(initialized)render();},{once:true});
     window.addEventListener("life-rpg:game-change", event => {
       if (!initialized) return;
       const source = String(event?.detail?.source || "");
