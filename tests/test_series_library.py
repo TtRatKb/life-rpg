@@ -479,6 +479,8 @@ class SeriesLibraryTests(unittest.TestCase):
             history:[],tracks:{},days:{},recentArtists:[],savedToPlaylist:{},rewardedSongs:{}}
         }""")
         self.page.add_script_tag(url='/sound-garden.js')
+        # Verify the actual dock layout, not unstyled document-flow geometry.
+        self.page.add_style_tag(url="/sound-garden.css")
         dock=self.page.locator('#sgMiniPlayer')
         self.assertFalse(dock.evaluate('(el)=>el.hidden'))
         self.page.locator('#sgMiniToggle').click()
