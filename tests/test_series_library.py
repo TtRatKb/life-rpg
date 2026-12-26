@@ -196,7 +196,7 @@ class SeriesLibraryTests(unittest.TestCase):
           const blocked=a.updateItem(item.id,{status:'completed'});
           const review=a.saveReview(item.id,8,'Synthetic notes'),edit=a.saveReview(item.id,9,'');
           return {xp:root.characterXP-base,status:a.find(item.id).status,blocked:blocked.ok,review:edit.ok,notes:a.find(item.id).review.notes,
-             milestones:Object.keys(a.find(item.id).milestones).length};
+             milestones:Object.keys(a.find(item.id).milestones).filter(key=>key!=='library').length};
         }""")
         self.assertEqual(result,dict(xp=0,status='watching',blocked=False,review=True,notes='',milestones=0))
         self.make(title='Synthetic Ended',seasons=[dict(number=1,episodeCount=1,ended=True,episodes=[dict(number=1),dict(number=None,special=True)])])

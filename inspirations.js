@@ -137,7 +137,7 @@
     if (els.fetchStatus) els.fetchStatus.textContent = "Paste a link and Life RPG will try to pull the useful bits for you.";
     renderEditorPreview();
     els.dialog.showModal();
-    window.setTimeout(() => (els.url || els.title)?.focus(), 30);
+    (els.url || els.title)?.focus();
   }
 
   function closeEditor() { editorGeneration++; imagePending = false; if (els.dialog?.open) els.dialog.close(); }
@@ -149,7 +149,7 @@
     const type = TYPES[els.type?.value] ? els.type.value : "hairstyle";
     const title = clean(els.title?.value) || titleFromUrl(els.url?.value) || `${TYPES[type].label} inspiration`;
     const current = state();
-    const existing = current.items.find(item => item.id === els.id?.value);
+    const existing = current.items.find(item => validItem(item) && item.id === els.id?.value);
     const item = existing || { id: makeId("insp"), status: "want", createdAt: Date.now() };
     item.type = type;
     item.url = normalizeUrl(els.url?.value);
