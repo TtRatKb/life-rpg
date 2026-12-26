@@ -71,7 +71,7 @@ class RefocusNavigationTest(unittest.TestCase):
             p.get_by_role("button",name="Focus",exact=False).first.click()
             self.assertTrue(p.locator("#view-rhythm").is_visible())
             p.evaluate("LifeRPGApp.showView('meals')")
-            self.assertTrue(p.locator("#view-meals").is_visible())
+            self.assertTrue(p.locator("#view-meals.active #mealPlannerPageV314dz7").count() == 1)
             nav.filter(has_text="Today").click()
             p.set_viewport_size({"width":390,"height":844})
             p.wait_for_function("document.querySelectorAll('.p2a-nav-button').length===5")
