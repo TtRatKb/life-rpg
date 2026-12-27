@@ -14,7 +14,7 @@ html=re.sub(r"<link\b[^>]*>","",html)
 HTML=html.replace("</body>","""
 <link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/daily-plan-v2.css">
 <style>#mobileCloudGate,.view:not(.active),.hidden{display:none!important}.life-rpg-hydrating body{visibility:visible!important}</style>
-<script src="/data/quests.js"></script><script src="/pako.min.js"></script><script src="/app.js"></script><script src="/daily.js"></script></body>""")
+<script src="/data/quests.js"></script><script src="/pako.min.js"></script><script src="/economy.js"></script><script src="/app.js"></script><script src="/daily.js"></script></body>""")
 
 class Handler(http.server.SimpleHTTPRequestHandler):
     def log_message(self,*_): pass
@@ -126,10 +126,15 @@ class RefocusDailyBrowser(unittest.TestCase):
         self.assertEqual("2026-12-27",p.evaluate("LifeRPGBulletJournalBook.getDate()"))
         self.assertEqual("rough",p.evaluate("LifeRPGJournal.getEntry('2026-12-27').mood"))
         self.assertEqual("Existing private note",p.locator("#bjBookText").input_value())
-        p.locator("#bjBookPrompt-smallWin").fill("Synthetic reflection")
-        p.evaluate("LifeRPGBulletJournalBook.save()")
-        p.wait_for_function("LifeRPGJournal.getEntry('2026-12-27').smallWin==='Synthetic reflection'")
+        # Allow the book's scheduled focus-on-open to complete before typing.
+        p.wait_for_function("document.activeElement?.id==='bjBookPrompt-gratitude'")
+        prompt=p.locator("#bjBookPrompt-smallWin")
+        prompt.click()
+        prompt.press_sequentially("Synthetic reflection")
+        self.assertEqual("Synthetic reflection",prompt.input_value(),str(errors))
+        self.assertIn("Writing",p.locator("[data-bj-prompt-status=smallWin]").inner_text(),str(errors))
         p.locator("[data-bj-action=finish-edit]").click()
+        self.assertEqual("Synthetic reflection",p.evaluate("LifeRPGJournal.getEntry('2026-12-27').smallWin"),str(errors))
         before=p.evaluate("LifeRPGApp.getState().rewardLedger.events.filter(e=>e.source==='daily-checkin').length")
         self.assertEqual(1,before)
         p.reload(wait_until="domcontentloaded")

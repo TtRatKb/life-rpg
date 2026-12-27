@@ -970,7 +970,8 @@
     // story pack contains a temporary authored spike.
     const ordered = pack ? engine.orderedScenes(pack) : [];
     const priorAndCurrent = ordered.filter(candidate => Number(candidate?.order || 0) <= order);
-    return Math.min(20, Math.max(costFor(scene), ...priorAndCurrent.map(costFor)));
+    const legacyCost=Math.min(20, Math.max(costFor(scene), ...priorAndCurrent.map(costFor)));
+    return window.LifeRPGEconomy?.chapterCost(legacyCost) ?? legacyCost;
   }
 
   function momentumGateDefinition(scene) {

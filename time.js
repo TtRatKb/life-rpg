@@ -7,7 +7,6 @@
   const SCHEMA = 1;
   const MAX_ENTRIES = 4000;
   const MAX_ACTIVE_HOURS = 18;
-  const REWARD_CAP_EFFECTIVE_MINUTES = 720;
 
   const CATEGORIES = {
     school: { label: "School", icon: "🏫", group: "work", realm: "Work", capability: "confidence", rewardMultiplier: 1, subcategories: ["Teaching", "Substitution", "Conference / meeting", "School admin", "Other school"] },
@@ -197,7 +196,7 @@
     if (!tracker.settings || typeof tracker.settings !== "object") tracker.settings = defaultState().settings;
     tracker.settings = { ...defaultState().settings, ...tracker.settings };
     if (tracker.active && typeof tracker.active !== "object") tracker.active = null;
-    if (tracker.entries.length > MAX_ENTRIES) tracker.entries = tracker.entries.slice(-MAX_ENTRIES);
+    if (tracker.entries.length > MAX_ENTRIES) { app.archiveSkillRows?.("time",tracker.entries.slice(0,-MAX_ENTRIES)); tracker.entries = tracker.entries.slice(-MAX_ENTRIES); }
     return tracker;
   }
 
@@ -401,7 +400,7 @@
     if (reward) awardEntry(entry);
     tracker.entries.push(entry);
     tracker.entries.sort((a, b) => new Date(a.startAt || 0) - new Date(b.startAt || 0));
-    if (tracker.entries.length > MAX_ENTRIES) tracker.entries = tracker.entries.slice(-MAX_ENTRIES);
+    if (tracker.entries.length > MAX_ENTRIES) { app.archiveSkillRows?.("time",tracker.entries.slice(0,-MAX_ENTRIES)); tracker.entries = tracker.entries.slice(-MAX_ENTRIES); }
     return entry;
   }
 
@@ -409,18 +408,23 @@
     const category = CATEGORIES[entry.categoryId] || CATEGORIES.other;
     const multiplier = Number(category.rewardMultiplier || 0);
     entry.rewardProcessed = true;
-    if (multiplier <= 0 || entry.mode === "break") return null;
+    const fallback=multiplier<=0 && ["hobby","recovery"].includes(entry.categoryId) &&
+      !entry.linkedQuestId&&!entry.linkedAdventureId&&["manual","clock"].includes(entry.mode) &&
+      !/recovery studio|coloring|drawing studio|comfort episode|watch.*episode/i.test(entry.label||"");
+    if ((!fallback && multiplier<=0) || entry.mode==="break") return null;
     const date = dateKey(new Date(entry.endAt || entry.startAt || Date.now()));
-    const before = rewardableEffectiveMinutes(date, entry.id);
-    const effective = Math.min(REWARD_CAP_EFFECTIVE_MINUTES, Math.max(0, Number(entry.minutes || 0) * multiplier));
+    const before = rewardableEffectiveMinutes(date, entry.id, category.realm);
+    const effective = Math.max(0, Number(entry.minutes || 0) * multiplier);
     const rewardSpec = marginalWorkReward(before, effective);
     const focusBonus = entry.mode === "focus" && Number(entry.targetMinutes || 0) > 0 && Number(entry.minutes || 0) >= Math.max(1, Number(entry.targetMinutes || 0) - 1) ? 10 : 0;
     const coins = Math.max(0, Number(rewardSpec.coins || 0) + focusBonus);
-    if (rewardSpec.xp <= 0 && rewardSpec.storyEnergyBase <= 0 && coins <= 0) return null;
+    if (!fallback && rewardSpec.xp <= 0 && rewardSpec.storyEnergyBase <= 0 && coins <= 0) return null;
     const reward = app.awardActivity({
       source: "time",
+      economyLegacy:entry.economyLegacy===true,
       dedupeFamily: app.dedupeFamilyForQuest?.(app.getQuestById?.(entry.linkedQuestId)) === "watching" || /watch.*episode|comfort episode/i.test(entry.label || "") ? "watching" : null,
       sourceId: entry.id,
+      at: entry.endAt || entry.startAt,
       label: `${category.label}${entry.subcategory ? ` · ${entry.subcategory}` : ""}`,
       realm: category.realm,
       capability: category.capability,
@@ -429,7 +433,7 @@
       statXP: Math.max(0, Math.round(rewardSpec.xp * 0.65)),
       coins,
       storyEnergyBase: rewardSpec.storyEnergyBase,
-      metadata: { minutes: entry.minutes, categoryId: entry.categoryId, mode: entry.mode, focusCompletionBonus: focusBonus }
+      metadata: { minutes: entry.minutes, categoryId: entry.categoryId, mode: entry.mode, focusCompletionBonus: focusBonus, economyFallback:fallback }
     });
     entry.rewardEventId = reward.eventId || null;
     entry.reward = { watchingDeduped: Boolean(reward.deduped && (/watch.*episode|comfort episode/i.test(entry.label || "") || app.dedupeFamilyForQuest?.(app.getQuestById?.(entry.linkedQuestId)) === "watching")), xp: reward.xp, storyEnergy: reward.storyEnergy, rawStoryEnergy: reward.rawStoryEnergy, statXP: reward.statXP, coins: reward.coins };
@@ -437,16 +441,16 @@
   }
 
   function marginalWorkReward(beforeEffective, addedEffective) {
-    const before = clamp(Number(beforeEffective || 0), 0, REWARD_CAP_EFFECTIVE_MINUTES);
-    const after = clamp(before + Number(addedEffective || 0), 0, REWARD_CAP_EFFECTIVE_MINUTES);
-    const story = Math.max(0, cumulativeStory(after) - cumulativeStory(before));
-    const xp = Math.max(0, Math.round(cumulativeXp(after) - cumulativeXp(before)));
-    const coins = Math.max(0, Math.round(cumulativeCoins(after) - cumulativeCoins(before)));
+    const before = Math.max(0,Number(beforeEffective||0));
+    const after = before + Math.max(0,Number(addedEffective||0));
+    const story = Math.max(0,(Math.round(cumulativeStory(after)*100)-Math.round(cumulativeStory(before)*100))/100);
+    const xp = Math.max(0, Math.round(cumulativeXp(after))-Math.round(cumulativeXp(before)));
+    const coins = Math.max(0, Math.round(cumulativeCoins(after))-Math.round(cumulativeCoins(before)));
     return { xp, coins, storyEnergyBase: Math.round(story * 100) / 100 };
   }
 
   function cumulativeCoins(minutes) {
-    const m = clamp(minutes, 0, REWARD_CAP_EFFECTIVE_MINUTES);
+    const m = Math.max(0,Number(minutes)||0);
     const first = Math.min(m, 360) * (10 / 60);
     const middle = Math.max(0, Math.min(m, 600) - 360) * (7 / 60);
     const late = Math.max(0, m - 600) * (4 / 60);
@@ -454,7 +458,7 @@
   }
 
   function cumulativeStory(minutes) {
-    const m = clamp(minutes, 0, REWARD_CAP_EFFECTIVE_MINUTES);
+    const m = Math.max(0,Number(minutes)||0);
     const first = Math.min(m, 360) * (0.2 / 60);
     const middle = Math.max(0, Math.min(m, 600) - 360) * (0.12 / 60);
     const late = Math.max(0, m - 600) * (0.06 / 60);
@@ -462,18 +466,18 @@
   }
 
   function cumulativeXp(minutes) {
-    const m = clamp(minutes, 0, REWARD_CAP_EFFECTIVE_MINUTES);
+    const m = Math.max(0,Number(minutes)||0);
     const first = Math.min(m, 600) * (6 / 60);
     const late = Math.max(0, m - 600) * (3 / 60);
     return first + late;
   }
 
-  function rewardableEffectiveMinutes(date, excludeId = null) {
+  function rewardableEffectiveMinutes(date, excludeId = null, realm = null) {
     return state().entries.reduce((sum, entry) => {
       if (!entry || entry.id === excludeId || !entry.rewardProcessed) return sum;
       if (dateKey(new Date(entry.endAt || entry.startAt || 0)) !== date) return sum;
       const category = CATEGORIES[entry.categoryId] || CATEGORIES.other;
-      return sum + Math.max(0, Number(entry.minutes || 0) * Number(category.rewardMultiplier || 0));
+      return sum + (realm && category.realm!==realm ? 0 : Math.max(0, Number(entry.minutes || 0) * Number(category.rewardMultiplier || 0)));
     }, 0);
   }
 
@@ -564,9 +568,12 @@
       return;
     }
 
-    let oldDate = null, priorWeekRef = null, priorTaskLinks = null;
+    let oldDate = null, priorWeekRef = null, priorTaskLinks = null, legacyRate=false;
     if (existingId) {
       const old = state().entries.find(item => item.id === existingId);
+      const prior=app.getState().rewardLedger?.events?.find(e=>e.id===old?.rewardEventId);
+      if(old?.rewardEventId&&!prior){app.showToast?.("This older reward receipt is archived. Edit is paused to avoid paying it twice.");return;}
+      legacyRate=Boolean(prior&&!prior.metadata?.economyVersion);
       oldDate = old ? dateKey(new Date(old.endAt || old.startAt || 0)) : null;
       priorWeekRef = old?.weekPlannerRef || null;
       priorTaskLinks = Array.isArray(old?.taskLinks)?old.taskLinks.map(x=>({...x})):null;
@@ -585,6 +592,7 @@
     });
     // Preserve the planned occurrence association after a user corrects its time.
     // The correction becomes an explicit/manual entry and is not retracted as an automatic log.
+    if(legacyRate) entry.economyLegacy=true;
     if (priorWeekRef) { entry.weekPlannerRef = priorWeekRef; entry.weekPlannerAuto = false; }
     if (priorTaskLinks) entry.taskLinks = priorTaskLinks;
     state().entries.push(entry);
@@ -630,7 +638,7 @@
     if (sourceRef) entry.weekPlannerRef = sourceRef;
     state().entries.push(entry);
     state().entries.sort((a, b) => new Date(a.startAt || 0) - new Date(b.startAt || 0));
-    if (state().entries.length > MAX_ENTRIES) state().entries = state().entries.slice(-MAX_ENTRIES);
+    if (state().entries.length > MAX_ENTRIES) { app.archiveSkillRows?.("time",state().entries.slice(0,-MAX_ENTRIES)); state().entries = state().entries.slice(-MAX_ENTRIES); }
     // Award the new confirmed interval against the already-paid day total.
     // Do not revoke/reissue existing events or repeat their talent/gift hooks.
     awardEntry(entry);
@@ -707,7 +715,7 @@
     }
     if (added.length) {
       tracker.entries.sort((a, b) => new Date(a.startAt || 0) - new Date(b.startAt || 0));
-      if (tracker.entries.length > MAX_ENTRIES) tracker.entries = tracker.entries.slice(-MAX_ENTRIES);
+      if (tracker.entries.length > MAX_ENTRIES) { app.archiveSkillRows?.("time",tracker.entries.slice(0,-MAX_ENTRIES)); tracker.entries = tracker.entries.slice(-MAX_ENTRIES); }
       // Each automatic row is awarded only once; repricing older rows could
       // replay non-refundable talent/gift post-hooks and alter saved event IDs.
       added.sort((a, b) => new Date(a.startAt || 0) - new Date(b.startAt || 0)).forEach(awardEntry);
@@ -775,7 +783,7 @@
     app.renderAll?.();
     render();
     dispatchChange();
-    if (!silent) app.showToast?.("Time log removed and direct time rewards for that day were recalculated.");
+    if (!silent) app.showToast?.("Time log removed. Its direct reward was returned; other earned rewards stay unchanged.");
     return true;
   }
 
@@ -783,13 +791,7 @@
     const entries = state().entries
       .filter(entry => dateKey(new Date(entry.endAt || entry.startAt || 0)) === date)
       .sort((a, b) => new Date(a.startAt || 0) - new Date(b.startAt || 0));
-    entries.forEach(entry => {
-      if (entry.rewardEventId) app.revokeActivityReward?.(entry.rewardEventId);
-      entry.rewardEventId = null;
-      entry.reward = null;
-      entry.rewardProcessed = false;
-    });
-    entries.forEach(entry => awardEntry(entry));
+    entries.filter(entry=>!entry.rewardProcessed).forEach(entry=>awardEntry(entry));
   }
 
   function findOverlap(start, end, excludeId = null) {

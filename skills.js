@@ -255,7 +255,7 @@
     bind();
     // Rebuild the canonical event ledger before we snapshot historical point
     // entitlements; never award or discard points based on incomplete events.
-    const rebuilt = reconcile({ persist: false, reason: "skills-init" });
+    const rebuilt = reconcile({ persist: false, reason: "skills-init", force:!state().migrations.economyPracticeV1 });
     const breadthMigrated = ensureRealmBreadthMigration();
     if (breadthMigrated || rebuilt || japaneseSplitCreated || homeRecoverySplitCreated || coverageMigrationNeeded) {
       // One save on startup for a migration, never one save per step.
@@ -487,7 +487,15 @@
     syncing = true;
     try {
       const model = state();
-      const nextEvents = deriveEvents().slice(-MAX_EVENTS);
+      const nextEvents = deriveEvents();
+      // Keep old practice awards exactly as previously stored on first migration
+      // if their source already fell out of a bounded log. Never mint new rewards.
+      if(!model.migrations.economyPracticeV1){
+        const present=new Set(nextEvents.map(e=>e.id)), archive=model.archivedPracticeV1 || {};
+        for(const e of model.events) if(e.id && validSkillId(e.skillId) && e.xp>0 && !present.has(e.id) && !Object.hasOwn(archive,e.id)) archive[e.id]=[e.skillId,e.xp,e.at];
+        if(Object.keys(archive).length)model.archivedPracticeV1=archive;
+        model.migrations.economyPracticeV1=Date.now();
+      }
       const signature = eventSignature(nextEvents);
       const changed = force || signature !== lastDerivedSignature || !eventsEquivalent(model.events, nextEvents);
       if (!changed) return false;
@@ -550,6 +558,9 @@
       if (reward.source === "adventure" && timeEntries.some(entry =>
         entry?.linkedAdventureId && String(entry.linkedAdventureId) === String(reward.sourceId) &&
         Math.abs(timestamp(entry.endAt || entry.startAt) - timestamp(reward.at)) < 20 * 60 * 1000)) return;
+      if(reward.source==="recovery-studio" && reward.metadata?.economyVersion && (reward.metadata.skillViaTime || timeEntries.some(entry=>
+        /recovery studio/i.test(entry.label||"") &&
+        Math.abs(timestamp(entry.endAt||entry.startAt)-timestamp(reward.at))<2*60*1000))) return;
       const native = skillForRewardEvent(reward);
       if (!native) return;
       if (reward.id) claimedRewardIds.add(reward.id);
@@ -572,7 +583,8 @@
     const habitById = Object.fromEntries(habits.map(item => [item.id, item]));
     (root.habits?.completions || []).forEach(log => {
       const habit = habitById[log?.habitId];
-      const skillId = validSkillId(habit?.skillId) || suggestHabitSkill(habit) || defaultSkillForRealm(habit?.realm);
+      const recent = timestamp(log.timestamp || dateAtNoon(log.date)) >= Number(state().migrations.economyPracticeV1 || Infinity);
+      const skillId = validSkillId(habit?.skillId) || suggestHabitSkill(habit,recent) || (!recent ? defaultSkillForRealm(habit?.realm) : null);
       if (!habit || !skillId) return;
       addDerived(events, {
         id: `habit:${log.id || `${habit.id}:${log.date || log.timestamp}`}`,
@@ -670,7 +682,7 @@
       const override = Number(log.skillXpOverride);
       const xp = log.steamImported && Number.isFinite(override)
         ? Math.max(0, override)
-        : minutes > 0 ? timeXp(minutes) : 8;
+        : log.economySkillXP!=null ? Math.max(0,Number(log.economySkillXP)||0) : minutes > 0 ? timeXp(minutes) : 8;
       if (xp <= 0) return;
       addDerived(events, {
         id: `${log.steamImported ? "steam-playtime" : "game"}:${log.id || `${game.id}:${log.at || log.createdAt}`}`,
@@ -714,7 +726,8 @@
       if (log.rewardEventId && claimedRewardIds.has(log.rewardEventId)) return;
       const quest = app.getQuestById?.(log.questId);
       if (!quest) return;
-      if (app.dedupeFamilyForQuest?.(quest) === "watching" && log.deduped) return;
+      const family=app.dedupeFamilyForQuest?.(quest);
+      if (log.deduped && (family==="watching" || (["reading","gaming"].includes(family)&&timestamp(log.at)>=Number(state().migrations.economyPracticeV1||Infinity)))) return;
       if (nativeQuestRole(quest)) return;
       if (hasMatchingLinkedTime(log, linkedTimesByQuest[log.questId] || [])) return;
       const mapped = skillForQuest(quest, log.at);
@@ -862,7 +875,7 @@
         ? nativeSkill(id, Math.max(0,Math.min(6,Number(reward.metadata?.skillXP)||0)),source) : null;
     }
     if (source === "sound-garden-artist") return nativeSkill("recreation-play", 3, source);
-    if (source === "sound-garden-reflection") return nativeSkill("recreation-play", 5, source);
+    if (source === "sound-garden-reflection") return nativeSkill("recreation-play", Number(reward.metadata?.skillXP ?? 5), source);
     if (source === "recovery-studio") {
       const session = String(reward.metadata?.sessionId || reward.label || "").toLowerCase();
       const id = /stretch|yoga|mobility|walk/.test(session) ? "movement-body-care"
@@ -879,14 +892,14 @@
     if (source === "external") {
       const chosen = validSkillId(reward.metadata?.skillId);
       const id = chosen && SKILL_BY_ID[chosen]?.realm === reward.realm && !SKILL_BY_ID[chosen]?.legacy
-        ? chosen : (skillForActivityText(label, reward.realm) || defaultSkillForRealm(reward.realm));
+        ? chosen : (skillForActivityText(label, reward.realm) || (!reward.metadata?.economyVersion ? defaultSkillForRealm(reward.realm) : null));
       const effort = String(reward.metadata?.effort || "Normal").toLowerCase();
       return id ? nativeSkill(id, /boss/.test(effort) ? 12 : /low/.test(effort) ? 5 : 8, source) : null;
     }
     if (source === "todoist-completion") {
       const text = `${label} ${reward.metadata?.type || ""}`.toLowerCase();
       const realm = reward.realm || "Home";
-      const id = skillForActivityText(text, realm) || defaultSkillForRealm(realm);
+      const id = skillForActivityText(text, realm) || (!reward.metadata?.economyVersion?defaultSkillForRealm(realm):null);
       return nativeSkill(id, 3, source);
     }
     if (source === "knowledge-workshop-time") {
@@ -1151,7 +1164,9 @@
     if (/intentional gaming|comfort episode|music reset/.test(name)) return mappedQuest("recreation-play");
     // Dynamic/user-added Quests are still real effort. Use their own Realm and
     // wording, not the first unrelated linked passive bonus.
-    const fallback = skillForActivityText(name, quest.realm) || defaultSkillForRealm(quest.realm);
+    const custom = (app.getState().customQuests||[]).some(q=>q.id===quest.id);
+    const recent = timestamp(at) >= Number(state().migrations.economyPracticeV1 || Infinity);
+    const fallback = validSkillId(quest.skillId) || skillForActivityText(name, quest.realm) || (!(custom&&recent)?defaultSkillForRealm(quest.realm):null);
     return fallback ? mappedQuest(fallback) : null;
   }
 
@@ -1197,6 +1212,7 @@
   }
 
   function bookLogXp(log) {
+    if(log?.economySkillXP!=null)return Math.max(0,Number(log.economySkillXP)||0);
     const minutes = Math.max(0, Number(log?.minutes || 0));
     if (minutes > 0) return timeXp(minutes);
     const pages = pagesInBookLog(log);
@@ -1515,16 +1531,22 @@
     return Math.max(0, l - 1) + Math.floor(l / 5);
   }
 
+  var cachedArchive, cachedArchiveVersion;
   function totalsBySkill() {
     const events = state().events;
     // Canonical reconcile replaces the events array. Reuse its totals until
     // that happens instead of scanning up to 6000 logs for every rank card.
-    if (events === cachedTotalsEvents && events.length === cachedTotalsLength && cachedTotals) return cachedTotals;
+    const archive=state().archivedPracticeV1;
+    const archiveVersion=Number(state().archivedPracticeV1Version||0);
+    if (archive===cachedArchive && archiveVersion===cachedArchiveVersion && events === cachedTotalsEvents && events.length === cachedTotalsLength && cachedTotals) return cachedTotals;
     const totals = Object.fromEntries(SKILLS.map(item => [item.id, 0]));
     events.forEach(event => {
       if (!validSkillId(event.skillId)) return;
       totals[event.skillId] = round2(Number(totals[event.skillId] || 0) + Number(event.xp || 0));
     });
+    const liveIds=new Set(events.map(e=>e.id));
+    for(const [id,row] of Object.entries(archive||{})) if(!liveIds.has(id) && validSkillId(row?.[0])) totals[row[0]]=round2(totals[row[0]]+Math.max(0,Number(row[1])||0));
+    cachedArchive=archive;cachedArchiveVersion=archiveVersion;
     cachedTotalsEvents = events;
     cachedTotalsLength = events.length;
     cachedTotals = totals;
@@ -1942,7 +1964,7 @@
     }, 0);
   }
 
-  function suggestHabitSkill(habit) {
+  function suggestHabitSkill(habit,strict=false) {
     const name = String(habit?.name || "").toLowerCase();
     const realm = String(habit?.realm || "");
     if (/skin.?care|hair oil|hair mask|face mask|teeth|dental|floss|pflege/.test(name)) return "personal-care";
@@ -1964,7 +1986,7 @@
     if (/ruhe|rest|pause|powernap|ausruhen/.test(name)) return "recovery-rest";
     if (/unwind|abschalt|feierabend|entspannungszeit/.test(name)) return "recovery-unwinding";
     if (realm === "Japanese") return "japanese-vocabulary-kanji";
-    return skillForActivityText(name, realm) || defaultSkillForRealm(realm);
+    return skillForActivityText(name, realm) || (!strict?defaultSkillForRealm(realm):null);
   }
 
   function saveHabitMapping(habitId) {
@@ -2363,6 +2385,7 @@
     getBreadthPoints: realm => ({ ...breadthPointInfo(realm) }),
     getRealmRankPoints: realm => ({ ...realmRankPointInfo(realm) }),
     timeXp,
+    deriveForArchive: deriveEvents,
     reflectionXp,
     registerTalentTree,
     refreshTalentHub: renderTalentHub,

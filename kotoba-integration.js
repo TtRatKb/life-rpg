@@ -11,7 +11,6 @@
   const PAGE_SIZE = 200;
   const MAX_EVENTS_PER_SYNC = 1200;
   const MAX_PROCESSED_IDS = 1600;
-  const DAILY_COIN_CAP = 75;
   const AUTO_SYNC_MIN_MS = 2 * 60 * 1000;
   // DZ35: micro-reviews should train slowly, not level up an entire skill in one burst.
   // Per-reward values are frozen in metadata: no retroactive XP changes after an update.
@@ -414,7 +413,6 @@
             sessionId: String(event.sessionId || ""),
             rewardMultiplier: rewardSpec.multiplier,
             kotobaDailyIndex: rewardSpec.dailyIndex,
-            kotobaDailyCoinCap: DAILY_COIN_CAP,
             skillXP,
             skillXPBalanceVersion: String(event.type || "").startsWith("kanji-") ? 2 : 1,
             // Only compact activity statistics; never transcripts or learner vocabulary.
@@ -485,7 +483,7 @@
     for (const reward of rewardEvents()) {
       if (!reward || reward.duplicate || reward.source !== SOURCE || dateKey(reward.at) !== day) continue;
       // Old rewards stay at their historical 1.5 skill XP rather than being rewritten.
-      const xp = reward.metadata?.skillXPBalanceVersion === 1
+      const xp = [1,2].includes(reward.metadata?.skillXPBalanceVersion)
         ? Math.max(0, number(reward.metadata.skillXP)) : 1.5;
       const previousTrack = japaneseSkillTrack({type:reward.metadata?.kotobaType, skill:reward.metadata?.skill});
       if (previousTrack === "kanji" && track !== "kanji") continue;
@@ -493,8 +491,9 @@
       daily += xp;
       if (previousTrack === track) byTrack += xp;
     }
-    if (track === "kanji") return round2(Math.max(0, Math.min(base, KANJI_SKILL_DAILY_CAP - daily)));
-    return round2(Math.max(0, Math.min(base, JAPANESE_SKILL_DAILY_CAP - daily, JAPANESE_SKILL_PER_TRACK_CAP - byTrack)));
+    const threshold=track==="kanji"?KANJI_SKILL_DAILY_CAP:JAPANESE_SKILL_DAILY_CAP;
+    const steps=Math.max(Math.floor(daily/threshold),track==="kanji"?0:Math.floor(byTrack/JAPANESE_SKILL_PER_TRACK_CAP));
+    return round2(base*Math.max(.2,.8**steps));
   }
 
   function rewardForEvent(event, at) {
@@ -535,14 +534,12 @@
     }
     const dailyIndex = existingKotobaRewardCount(at);
     const multiplier = dailyMultiplier(dailyIndex);
-    const coinsAlready = existingKotobaCoins(at);
-    const coinRoom = Math.max(0, DAILY_COIN_CAP - coinsAlready);
     const scaledCoins = Math.max(0, Math.round(tuned.coins * multiplier));
     return {
       xp: scaled(tuned.xp, multiplier),
       realmXP: scaled(tuned.realmXP, multiplier),
       statXP: scaled(tuned.statXP, multiplier),
-      coins: Math.min(coinRoom, scaledCoins),
+      coins: scaledCoins,
       story: round2(tuned.story * multiplier),
       multiplier,
       dailyIndex: dailyIndex + 1,
@@ -724,7 +721,6 @@
         sessionId: String(sessionId || ""),
         rewardMultiplier: rewardSpec.multiplier,
         kotobaDailyIndex: rewardSpec.dailyIndex,
-        kotobaDailyCoinCap: DAILY_COIN_CAP,
         skillXP,
         skillXPBalanceVersion: 1
       }

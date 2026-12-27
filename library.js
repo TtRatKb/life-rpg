@@ -1053,7 +1053,7 @@
       if (book.seriesTotal !== normalizedSeriesTotal) { book.seriesTotal = normalizedSeriesTotal; changed = true; }
     });
 
-    if (library.logs.length > MAX_LOGS) library.logs = library.logs.slice(-MAX_LOGS);
+    if (library.logs.length > MAX_LOGS) { app.archiveSkillRows?.("book",library.logs.slice(0,-MAX_LOGS)); library.logs = library.logs.slice(-MAX_LOGS); }
     writeShadow(library);
     return changed;
   }
@@ -1069,7 +1069,7 @@
 
   function persist(source, { render: shouldRender = true } = {}) {
     const current = model();
-    if (current.logs.length > MAX_LOGS) current.logs = current.logs.slice(-MAX_LOGS);
+    if (current.logs.length > MAX_LOGS) { app.archiveSkillRows?.("book",current.logs.slice(0,-MAX_LOGS)); current.logs = current.logs.slice(-MAX_LOGS); }
     if(current.shelfCustomization){
       const s=shelfState(current.shelfCustomization);
       for(const a of s.arrangements)if(a.mode==="manual")a.orderedBookIds=shelfOrder(current.items,a).map(b=>String(b.id));
@@ -4096,7 +4096,7 @@
       chapter,
       chapters,
       volumes,
-      at: now
+      at: readAt
     })) || { xp: 0, realmXP: 0, statXP: 0, storyEnergy: 0, rawStoryEnergy: 0, coins: 0 };
 
     let finishReward = null;
@@ -4127,7 +4127,8 @@
       xp: Number(reward.xp || 0), realmXP: Number(reward.realmXP || 0), statXP: Number(reward.statXP || 0),
       storyEnergy: Number(reward.storyEnergy || 0), rawStoryEnergy: Number(reward.rawStoryEnergy || 0), coins: Number(reward.coins || 0),
       finishCoins: Number(finishReward?.coins || 0), finishRewardEventId: finishReward?.eventId || null,
-      rewardEventId: reward.eventId || null, deduped: Boolean(reward.deduped)
+      rewardEventId: reward.eventId || null, deduped: Boolean(reward.deduped),
+      ...(reward.skillXP != null ? {economySkillXP:reward.skillXP} : {})
     });
     persist("book-library-log");
     app.renderAll?.();

@@ -83,3 +83,11 @@ assert.notEqual(line,ci.companionDoneLine(speaker,{...phase1,checkIn:{gentle:fal
 assert.notEqual(line,ci.companionDoneLine(speaker,{...phase1,companion:{...phase1.companion,phase:3}}));
 assert.equal(awards,3,"dialogue is read-only");
 console.log("P3c privacy: phase/schedule gates, stable rotating variants, sensitive answers only in self voice, no health/relationship access or rewards.");
+// P4a: a completely new day receives individual and whole-plan bonuses once.
+state.dailyPlanner.days[DAY]={date:DAY,checkIn:open,economyPlanVersion:1,
+  picks:[{sourceType:'quest',sourceId:'econ-q',slot:'joy',pickedAt:NOW,individualBonus:true,suggestedUnits:1}],batchHistory:[],batchIndex:1};
+state.completionLog.push({questId:'econ-q',units:1,at:NOW});
+const prevCoins=state.coins,prevAwards=awards;
+api.render();assert.equal(state.coins,prevCoins+39);assert.equal(awards,prevAwards+2);
+api.render();assert.equal(awards,prevAwards+2);assert.equal(state.dailyPlanner.days[DAY].planClearBonus.coins,30);
+console.log("P4a Daily plan: +9 individual and +30 voluntary clear, idempotent.");

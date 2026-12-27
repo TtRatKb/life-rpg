@@ -3,6 +3,8 @@ name: Life RPG focused browser regressions
 on:
   pull_request:
     paths:
+      - 'economy.js'
+      - 'tests/test_refocus_economy.cjs'
       - 'series-library.js'
       - 'daily.js'
       - 'skills.js'
@@ -15,6 +17,8 @@ on:
   push:
     branches: [main]
     paths:
+      - 'economy.js'
+      - 'tests/test_refocus_economy.cjs'
       - 'series-library.js'
       - 'daily.js'
       - 'skills.js'
@@ -55,6 +59,7 @@ jobs:
           python -m unittest discover -s tests -p 'test_series_library.py' -k test_bullet_journal_weekly_ -v
       - name: Run bookshelf and reading journal regressions
         run: |
+          node tests/test_refocus_economy.cjs
           node tests/test_reading_library.cjs
           node tests/test_book_journal.cjs
           python -m unittest discover -s tests -p 'test_reading_library_browser.py' -k test_bookshelf_theme_and_arrangement_roundtrip -v
