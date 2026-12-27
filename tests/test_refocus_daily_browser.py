@@ -108,7 +108,8 @@ class RefocusDailyBrowser(unittest.TestCase):
           LifeRPGDaily.openBriefing();
         }""")
         def choose(name,value,advance=True):
-            p.locator(f'input[name="{name}"][value="{value}"]').check()
+            p.locator(f'label:has(input[name="{name}"][value="{value}"])').click()
+            self.assertTrue(p.locator(f'input[name="{name}"][value="{value}"]').is_checked())
             if advance:p.locator("#dailyConversationNext").click()
         self.assertIn("Luca",p.locator("#dailyDialogCompanion").inner_text())
         self.assertFalse(p.locator("#dailyConversationReflect").is_visible())
