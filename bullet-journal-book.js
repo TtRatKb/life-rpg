@@ -4,7 +4,7 @@
   const app = window.LifeRPGApp;
   const journal = window.LifeRPGJournal;
   if (!app?.getState || !app?.saveState || !journal?.getEntry || window.LifeRPGBulletJournalBook) return;
-  const VERSION = "0.31.4-journalbook6";
+  const VERSION = "0.31.4-refocus-journal1";
   const htmlEscape = value => String(value ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
   const get = id => document.getElementById(id);
   const dateKey = d => [d.getFullYear(), String(d.getMonth()+1).padStart(2,"0"), String(d.getDate()).padStart(2,"0")].join("-");
@@ -19,7 +19,7 @@
   const entryFor = key => app.getState().journal?.entries?.[key] || {};
   const noteFor = key => typeof entryFor(key).bookNote==="string" ? entryFor(key).bookNote : "";
   let bookView=null,activeDay="",activeWeek="",activeMonth="",chapter="daily",savedNote="",dirty=false,saveTimer=null;
-  let illustrated=false, editing=false, editRoot=null, readPages=[], readSpread=0, readFrame=0, saveFailed=false;
+  let illustrated=false, editing=false, editRoot=null, readPages=[], readPage=0, readFrame=0, saveFailed=false;
   const pendingPrompts=new Map();
   const pendingExtras=new Map();
   const EXTRA_FIELDS=["focusText","intentionText","happyMomentsText"];
@@ -48,27 +48,35 @@
       (id==="symptoms"&&(!window.LifeRPGCloudStatus||window.LifeRPGCloudLocalOnly===true)&&app.getState().journal?.dailyOverviewModulesV1?.symptoms===true);
     return app.getState().journal?.dailyOverviewModulesV1?.[id]!==false;
   }
-  function projectDay(key){
+  function projectDay(key,visual=false){
     const root=app.getState(),entry=entryFor(key),check=root.dailyPlanner?.days?.[key]?.checkIn||{};
-    const groups=new Map();
-    const add=(id,text)=>{if(!present(text)||!moduleEnabled(id))return;if(!groups.has(id))groups.set(id,[]);groups.get(id).push(String(text));};
+    const groups=new Map(), visuals=new Map();
+    const add=(id,text,cardItem)=>{
+      if(!present(text)||!moduleEnabled(id))return;
+      if(!groups.has(id))groups.set(id,[]);
+      groups.get(id).push(String(text));
+      if(visual){
+        if(!visuals.has(id))visuals.set(id,[]);
+        visuals.get(id).push(cardItem||{title:String(text)});
+      }
+    };
     for(const [field,label] of Object.entries({mood:"Mood",energy:"Energy",stress:"Stress",sleep:"Sleep",sleepHours:"Sleep hours"})){
       const value=present(entry[field])?entry[field]:check[field];
-      if(present(value))add("checkin",label+": "+value+" · "+(present(entry[field])?"Journal / check-in":"Daily Check-in"));
+      if(present(value))add("checkin",label+": "+value+" · "+(present(entry[field])?"Journal / check-in":"Daily Check-in"),{label,title:String(value)});
     }
     const body=entry.health||check.health;
     if(moduleEnabled("symptoms")&&body){
       const labels={headache:"Headache / migraine",backPain:"Back pain",stomachPain:"Stomach / abdominal pain",periodCramps:"Period cramps",muscleSoreness:"Muscle soreness",exhaustion:"Exhaustion",fatigue:"Fatigue",coldFlu:"Cold / flu symptoms",nausea:"Nausea",other:"Other"};
       const bits=[...(Array.isArray(body.symptoms)?body.symptoms.map(s=>labels[s]).filter(Boolean):[]),body.other,["mild","moderate","strong"].includes(body.impact)?body.impact+" physical impact":null,body.illness==="yes"?"Felt ill":null,body.sickLeave==="yes"?"Called in sick":null].filter(present);
-      if(bits.length)add("symptoms",bits.join(" · ")+" · Daily Check-in");
+      if(bits.length)add("symptoms",bits.join(" · ")+" · Daily Check-in",{title:bits.join(" · ")});
     }
     const health=window.LifeRPGHealthJournalDays?.get(key)||{};
     for(const [field,label,unit] of [["sleepMinutes","Sleep","min"],["steps","Steps",""],["exerciseMin","Exercise","min"],["standHours","Standing","h"],["workoutMin","Workout","min"]]){
-      if(Number.isFinite(health[field]))add("health",label+": "+health[field]+(unit?" "+unit:"")+" · Health Journal");
+      if(Number.isFinite(health[field]))add("health",label+": "+health[field]+(unit?" "+unit:"")+" · Health Journal",{label,title:String(health[field])+(unit?" "+unit:"")});
     }
-    if(present(health.periodCramps))add("symptoms","Period cramps: "+health.periodCramps+" · Health Journal");
-    if(typeof health.periodActive==="boolean")add("symptoms","Menstruation: "+(health.periodActive?"logged":"not active")+" · Health Journal");
-    if(present(health.mood)&&!present(entry.mood)&&!present(check.mood))add("symptoms","Mood: "+health.mood+" · Health Journal");
+    if(present(health.periodCramps))add("symptoms","Period cramps: "+health.periodCramps+" · Health Journal",{label:"Period cramps",title:String(health.periodCramps)});
+    if(typeof health.periodActive==="boolean")add("symptoms","Menstruation: "+(health.periodActive?"logged":"not active")+" · Health Journal",{label:"Menstruation",title:health.periodActive?"logged":"not active"});
+    if(present(health.mood)&&!present(entry.mood)&&!present(check.mood))add("symptoms","Mood: "+health.mood+" · Health Journal",{label:"Mood",title:String(health.mood)});
     const events=(root.rewardLedger?.events||[]).filter(e=>e&&onDay(e.at,key));
     const eventById=new Map(events.map(e=>[e.id,e]));
     const fallback=events.map(e=>({id:e.id,rewardEventId:e.id,source:e.source,title:e.label,duplicate:e.duplicate}));
@@ -78,7 +86,7 @@
     for(const item of root.soundGarden?.history||[]){
       if(!onDay(item.at,key)||!["liked","maybe","disliked"].includes(item.status))continue;
       if(item.rewardEventId)soundIds.add(item.rewardEventId);
-      add("sound",[item.title,item.artist,item.status].filter(present).join(" · ")+" · Sound Garden");
+      add("sound",[item.title,item.artist,item.status].filter(present).join(" · ")+" · Sound Garden",{title:item.title||item.artist||item.status,detail:[item.title?item.artist:null,item.status].filter(present).join(" · ")});
     }
     const times=(root.timeTracking?.entries||[]).filter(t=>onDay(t.endAt||t.startAt,key));
     const linkedHome=new Map((root.homeQuickActionsV1?.entries||[]).map(x=>["home-quick-"+x.id,x.linkedRewardEventId]));
@@ -112,12 +120,12 @@
       seen.add(id);if(row.rewardEventId)seen.add("reward:"+row.rewardEventId);
       // Do not surface reward accounting details or repeat task names inside time.
       const nativeDetail=(!row.source||id!==row.rewardEventId)?String(row.detail||"").split(" · Aufgaben:")[0].replace(/ · \+[^·]*Skill XP/g,"").replace(/ · \d+ day reward streak/g,""):"";
-      add(group,[row.title,nativeDetail,row.sourceLabel||source].filter(present).join(" · "));
+      add(group,[row.title,nativeDetail,row.sourceLabel||source].filter(present).join(" · "),{title:String(row.title),detail:nativeDetail,source:row.sourceLabel||source});
     }
     for(const time of times)for(const link of time.taskLinks||[]){
       if(link?.taskId)add("task",(link.status==="done"?"✓ ":"↳ ")+(link.title||link.taskId)+" · linked time log");
     }
-    return Object.keys(MODULES).filter(id=>groups.has(id)).map(id=>({id,label:MODULES[id],items:groups.get(id)}));
+    return Object.keys(MODULES).filter(id=>groups.has(id)).map(id=>({id,label:MODULES[id],items:groups.get(id),...(visual?{visualItems:visuals.get(id)}:{})}));
   }
   // Weekly/monthly recaps use exactly the same dated, filtered projections as daily pages.
   function projectPeriod(kind,key,asOf=today()){
@@ -232,9 +240,20 @@
     d.addEventListener("close",()=>d.remove(),{once:true});
     document.body.append(d);d.showModal();
   }
+  // Presentation only: keep the original dated projection for recaps and callers.
+  function moduleCard(group,items=group.visualItems,continued=false){
+    return '<section class="bj-day-module bj-module-'+group.id+'"><h3>'+htmlEscape(group.label)+(continued?' · continued':'')+'</h3><div class="bj-module-items">'+items.map(item=>
+      '<div class="bj-module-item"'+(item.source?' title="'+htmlEscape(item.source)+'"':'')+'>'+
+      (item.label?'<span class="bj-module-label">'+htmlEscape(item.label)+'</span>':'')+
+      '<span class="bj-module-value">'+htmlEscape(item.title)+'</span>'+
+      (item.detail?'<span class="bj-module-detail">'+htmlEscape(item.detail)+'</span>':'')+'</div>').join("")+'</div></section>';
+  }
   function dayContents(key){
-    const groups=projectDay(key);
-    return groups.map(g=>'<section class="bj-book-events"><h4>'+htmlEscape(g.label)+'</h4><ul>'+g.items.map(text=>'<li>'+htmlEscape(text)+'</li>').join("")+'</ul></section>').join("")||'<p class="bj-book-quiet">No recorded data for the selected modules.</p>';
+    if(illustrated){
+      return projectDay(key).map(g=>'<section class="bj-book-events"><h4>'+htmlEscape(g.label)+'</h4><ul>'+g.items.map(text=>'<li>'+htmlEscape(text)+'</li>').join("")+'</ul></section>').join("")||'<p class="bj-book-quiet">No recorded data for the selected modules.</p>';
+    }
+    const groups=projectDay(key,true);
+    return groups.map(g=>moduleCard(g)).join("")||'<p class="bj-book-quiet">No recorded data for the selected modules.</p>';
   }
   function updateOverview(){
     if(!bookView?.classList.contains("active")||chapter!=="daily"||!activeDay)return;
@@ -283,12 +302,12 @@
         '<div class="bj-book-spread" id="bjBookDailySpread">'+
           '<section class="bj-book-page bj-book-writing bj-daily-left">'+
             '<div class="bj-book-page-inner">'+
-              '<div class="bj-book-date-heading"><small>MY LITTLE NOTEBOOK · DAILY PAGE</small>'+
+              '<div class="bj-book-date-heading"><small>My journal</small>'+
                 '<nav class="bj-book-chapter-tabs" aria-label="Notebook chapters">'+
-                  '<button type="button" data-bj-chapter="daily" aria-current="page">✦ Days</button>'+
-                  '<button type="button" data-bj-chapter="weekly">▦ Weeks</button>'+
-                  '<button type="button" data-bj-chapter="monthly">☾ Months</button>'+
-                  '<button type="button" data-bj-chapter="collections">✧ Collections</button></nav>'+
+                  '<button type="button" data-bj-chapter="daily" aria-current="page">Daily</button>'+
+                  '<button type="button" data-bj-chapter="weekly">Weekly</button>'+
+                  '<button type="button" data-bj-chapter="monthly">Monthly</button>'+
+                  '<button type="button" data-bj-chapter="collections">Collections</button></nav>'+
                 '<h1 id="bjBookDayTitle">daily journal</h1>'+
                 '<nav class="bj-book-nav" aria-label="Turn journal pages">'+
                   '<button type="button" data-bj-action="prev" aria-label="Previous day">‹</button>'+
@@ -306,7 +325,7 @@
                 '<p id="bjBookMoodText">However today feels, it belongs here.</p>'+
                 '<button type="button" data-bj-action="mood">Update check-in ↗</button></section>'+
                 '<img class="bj-daily-illustration bj-illustration-window" alt="" aria-hidden="true" src="assets/journal/illustrations/moon-window-v2.webp" width="154" height="200" decoding="async"></div>'+
-              '<section class="bj-daily-note"><h2>Notes &amp; thoughts</h2>'+
+              '<section class="bj-daily-note"><h2>My reflection</h2>'+
                 '<label for="bjBookText" class="bj-book-reflection-intro">A little space for whatever is on your mind.</label>'+
                 '<textarea id="bjBookText" spellcheck="true" placeholder="Write your day in your own words…"></textarea>'+
                 '<div class="bj-book-actions"><span id="bjBookStatus" role="status" aria-live="polite"></span>'+
@@ -320,7 +339,7 @@
               '<div class="bj-daily-teacup"><img class="bj-daily-illustration bj-illustration-teacup" alt="" aria-hidden="true" src="assets/journal/illustrations/flower-teacup-v2.webp" width="128" height="160" decoding="async"></div>'+
               '<div id="bjAtelierMount" class="bj-atelier-mount" aria-label="Journal decoration atelier"></div>'+
               '<div id="bjBookDailyMini" class="bj-book-daily-mini" aria-label="Daily Mini Habit Tracker"></div>'+
-              '<details class="bj-book-recorded-details"><summary>✦ Recorded moments</summary>'+
+              '<details class="bj-book-recorded-details" open><summary>My day</summary>'+
                 '<div id="bjBookRecorded" class="bj-book-records"></div></details>'+
               '<button type="button" class="bj-book-edit" data-bj-action="reflect">Edit check-in &amp; reflections ↗</button>'+
             '</div></section>'+
@@ -410,17 +429,24 @@
     const toolbar=document.createElement("div");
     toolbar.className="bj-personal-toolbar";
     toolbar.append(left.querySelector(".bj-book-date-heading"));
-    toolbar.insertAdjacentHTML("beforeend",'<div class="bj-personal-controls"><label>Archive <select id="bjPersonalArchive"><option value="">Choose a day</option></select></label><button data-bj-action="edit" type="button">Edit page</button><button data-bj-action="finish-edit" type="button">Save &amp; read</button><button data-bj-action="cancel-edit" type="button">Cancel</button><span id="bjPersonalStatus" role="status"></span></div>');
+    toolbar.insertAdjacentHTML("beforeend",'<div class="bj-personal-controls"><label>Archive <select id="bjPersonalArchive"><option value="">Choose a day</option></select></label><button data-bj-action="edit" type="button">Edit entry</button><button data-bj-action="finish-edit" type="button">Save &amp; read</button><button data-bj-action="cancel-edit" type="button">Cancel</button><span id="bjPersonalStatus" role="status"></span></div>');
     if(window.LifeRPGPersonalWriting)toolbar.querySelector(".bj-personal-controls").insertAdjacentHTML("beforeend",'<button data-bj-action="guided" type="button">Guided reflection</button><button data-bj-action="import" type="button">ChatGPT import</button>');
-    toolbar.insertAdjacentHTML("beforeend",'<details class="bj-overview-options"><summary>Day overview modules</summary><div>'+Object.entries(MODULES).map(([id,label])=>'<label><input type="checkbox" data-bj-overview-module="'+id+'"> '+htmlEscape(label)+'</label>').join(" ")+'</div><small>Health and symptoms are optional; imported Health requires a signed-in account.</small><span id="bjOverviewStatus" role="status"></span></details>');
+    toolbar.insertAdjacentHTML("beforeend",'<details class="bj-overview-options"><summary>Modules</summary><div>'+Object.entries(MODULES).map(([id,label])=>'<label><input type="checkbox" data-bj-overview-module="'+id+'"> '+htmlEscape(label)+'</label>').join(" ")+'</div><small>Health and symptoms are optional; imported Health requires a signed-in account.</small><span id="bjOverviewStatus" role="status"></span></details>');
     toolbar.addEventListener("change",e=>{const box=e.target.closest?.("[data-bj-overview-module]");if(!box)return;try{setModule(box.dataset.bjOverviewModule,box.checked);get("bjOverviewStatus").textContent="Saved";}catch(error){box.checked=moduleEnabled(box.dataset.bjOverviewModule);get("bjOverviewStatus").textContent=error.message;}});
     daily.prepend(toolbar);
     // Daily summary left, personal writing right in the original editor too.
     left.append(daily.querySelector(".bj-daily-topline"),daily.querySelector(".bj-book-recorded-details"),daily.querySelector("#bjBookDailyMini"));
     right.prepend(daily.querySelector(".bj-daily-note"));
     const reader=document.createElement("div");reader.id="bjPersonalReader";reader.className="bj-personal-reader";
-    reader.innerHTML='<div class="bj-reading-book bj-personal-paper"></div><div class="bj-reading-turn"><button type="button" data-bj-action="read-prev">‹ Previous pages</button><span id="bjPersonalPageNumber"></span><button type="button" data-bj-action="read-next">Next pages ›</button></div>';
+    reader.innerHTML='<div class="bj-reading-book bj-personal-paper"></div><div class="bj-reading-turn"><button type="button" data-bj-action="read-prev">‹ Previous</button><span id="bjPersonalPageNumber" role="status" aria-live="polite"></span><button type="button" data-bj-action="read-next">Next ›</button></div>';
     daily.append(reader);
+    if(window.ResizeObserver){
+      let width=0;
+      new ResizeObserver(entries=>{
+        const current=entries[0].contentRect.width;
+        if(current&&Math.abs(current-width)>1){width=current;scheduleReadLayout();}
+      }).observe(reader);
+    }
     daily.classList.add("bj-responsive-notebook");
     bookView.querySelector("#bjPersonalArchive").addEventListener("change",e=>{if(e.target.value)changeDate(e.target.value);});
 
@@ -447,8 +473,8 @@
       }
       else if(action==="finish-edit"){if(save(true)){finishEdit();}}
       else if(action==="cancel-edit"){cancelEdit();}
-      else if(action==="read-prev"){readSpread--;drawPersonalSpread();}
-      else if(action==="read-next"){readSpread++;drawPersonalSpread();}
+      else if(action==="read-prev"){readPage-=readStep();drawPersonalSpread();}
+      else if(action==="read-next"){readPage+=readStep();drawPersonalSpread();}
       else if(action==="layout"){
         if(!editing)beginEdit();
         if(chapter!=="daily"&&!showChapter("daily"))return;
@@ -679,28 +705,40 @@
     editing=false;const layout=bookView.querySelector('[data-bj-action="layout"]');if(layout)layout.textContent="Illustrated layout";return true;
   }
   const personalPage=(html,n)=>'<section class="bj-reading-page"><div class="bj-reading-paper-content">'+html+'</div><span class="bj-reading-number">'+n+'</span></section>';
+  const readStep=()=>get("bjPersonalReader")?.classList.contains("bj-single-page")?1:2;
   function drawPersonalSpread(){
     const book=get("bjPersonalReader")?.querySelector(".bj-reading-book");
     if(!book||!readPages.length)return;
-    const max=Math.ceil(readPages.length/2)-1;
-    readSpread=Math.max(0,Math.min(max,readSpread));
-    const i=readSpread*2;
-    book.innerHTML=personalPage(readPages[i],i+1)+(readPages[i+1]!==undefined?personalPage(readPages[i+1],i+2):personalPage("",""));
-    get("bjPersonalPageNumber").textContent=(i+1)+"–"+Math.min(i+2,readPages.length)+" / "+readPages.length;
-    bookView.querySelector('[data-bj-action="read-prev"]').disabled=readSpread===0;
-    bookView.querySelector('[data-bj-action="read-next"]').disabled=readSpread===max;
+    const step=readStep(),max=Math.floor((readPages.length-1)/step)*step;
+    readPage=Math.max(0,Math.min(max,Math.floor(readPage/step)*step));
+    const i=readPage;
+    book.innerHTML=personalPage(readPages[i],i+1)+(step===2?(readPages[i+1]!==undefined?personalPage(readPages[i+1],i+2):personalPage("","")):"");
+    get("bjPersonalPageNumber").textContent=step===1?"Page "+(i+1)+" of "+readPages.length:"Pages "+(i+1)+"–"+Math.min(i+2,readPages.length)+" / "+readPages.length;
+    bookView.querySelector('[data-bj-action="read-prev"]').disabled=i===0;
+    bookView.querySelector('[data-bj-action="read-next"]').disabled=i===max;
   }
   function layoutPersonal(){
     if(editing||chapter!=="daily"||!activeDay||!bookView?.classList.contains("active"))return;
-    const book=get("bjPersonalReader").querySelector(".bj-reading-book");
-    book.innerHTML=personalPage("",1)+personalPage("",2);
+    const reader=get("bjPersonalReader"),book=reader.querySelector(".bj-reading-book");
+    reader.classList.toggle("bj-single-page",reader.clientWidth<720);
+    book.innerHTML=personalPage("",1)+(readStep()===2?personalPage("",2):"");
     const probe=book.querySelector(".bj-reading-paper-content");
     if(!probe.clientHeight)return;
     const fits=html=>{probe.innerHTML=html;return probe.scrollHeight<=probe.clientHeight+1;};
+    const heading=(title,continued)=>'<div class="bj-day-kicker">'+htmlEscape(continued?"Continued":title==="My day"?dayDate(activeDay).toLocaleDateString(undefined,{weekday:"long",day:"numeric",month:"long"}):"Personal reflection")+'</div><h2>'+htmlEscape(title)+'</h2>';
+    // Find the longest fitting prefix without cutting surrogate pairs or losing spaces.
+    const fittingPrefix=(chars,render)=>{
+      let lo=1,hi=chars.length,best=0;
+      while(lo<=hi){const mid=(lo+hi)>>1;if(fits(render(chars.slice(0,mid).join("")))){best=mid;lo=mid+1;}else hi=mid-1;}
+      if(!best)return 0;
+      if(best===chars.length)return best;
+      let boundary=best;
+      while(boundary>Math.max(1,best-60)&&!/\s/u.test(chars[boundary-1]))boundary--;
+      return boundary>Math.max(1,best-60)?boundary:best;
+    };
     const paginate=(title,rows)=>{
-      const pages=[],heading='<h2>'+htmlEscape(title)+'</h2>',continued='<h2>'+htmlEscape(title)+' · continued</h2>';
-      let head=heading,html=head;
-      const flush=()=>{pages.push(html);head=continued;html=head;};
+      const pages=[];let head=heading(title,false),html=head;
+      const flush=()=>{pages.push(html);head=heading(title,true);html=head;};
       for(const row of rows){
         let label=row.label?'<h3>'+htmlEscape(row.label)+'</h3>':"";
         for(const paragraph of String(row.text||"").split(/(?<=\n)/u)){
@@ -708,24 +746,49 @@
           while(chars.length){
             const body=value=>'<p class="bj-reading-text">'+htmlEscape(value)+'</p>';
             if(fits(html+label+body(chars.join("")))){html+=label+body(chars.join(""));label="";break;}
-            if(html!==head){flush();continue;}
-            let lo=1,hi=chars.length,best=0;
-            while(lo<=hi){const mid=(lo+hi)>>1;if(fits(html+label+body(chars.slice(0,mid).join("")))){best=mid;lo=mid+1;}else hi=mid-1;}
-            best=Math.max(1,best);
-            let boundary=best;
-            while(boundary>Math.max(1,best-60)&&!/\s/u.test(chars[boundary-1]))boundary--;
-            if(boundary>Math.max(1,best-60))best=boundary;
-            html+=label+body(chars.slice(0,best).join(""));chars=chars.slice(best);label="";if(chars.length)flush();
+            const best=fittingPrefix(chars,value=>html+label+body(value));
+            // Avoid orphan headings / tiny fragments at the end of a page.
+            if(html!==head&&best<Math.min(chars.length,80)){flush();continue;}
+            // Extremely long prompt labels stay accessible in the scrolling paper.
+            const count=best||Math.min(chars.length,1);
+            html+=label+body(chars.slice(0,count).join(""));chars=chars.slice(count);label="";
+            if(chars.length)flush();
           }
         }
       }
       if(html!==head||!pages.length)pages.push(html);
       return pages;
     };
+    const paginateOverview=groups=>{
+      if(!groups.length)return paginate("My day",[{text:"No recorded data for the selected modules."}]);
+      const pages=[];let head=heading("My day",false),html=head;
+      const flush=()=>{pages.push(html);head=heading("My day",true);html=head;};
+      for(const group of groups){
+        let items=[],continued=false;
+        for(const item of group.visualItems){
+          if(fits(html+moduleCard(group,[...items,item],continued))){items.push(item);continue;}
+          if(items.length){html+=moduleCard(group,items,continued);items=[];continued=true;}
+          if(html!==head)flush();
+          if(fits(html+moduleCard(group,[item],continued))){items.push(item);continue;}
+          // Unusually large imported labels/records use the same accessible, wrapping paper.
+          const text=[item.label,item.title,item.detail].filter(present).join("\n");
+          let chars=Array.from(text);
+          while(chars.length){
+            const card=value=>moduleCard(group,[{title:value}],continued);
+            const best=fittingPrefix(chars,value=>html+card(value))||Math.min(chars.length,1);
+            html+=card(chars.slice(0,best).join(""));chars=chars.slice(best);continued=true;
+            if(chars.length)flush();
+          }
+          if(html!==head)flush();
+        }
+        if(items.length)html+=moduleCard(group,items,continued);
+      }
+      if(html!==head||!pages.length)pages.push(html);
+      return pages;
+    };
     const entry=entryFor(activeDay), extras=extraValues(activeDay);
-    const groups=projectDay(activeDay);
-    const overview=paginate("My day",groups.length?groups.flatMap(g=>g.items.map((text,i)=>({label:i===0?g.label:"",text}))):[{text:"No recorded data for the selected modules."}]);
-    const rows=[{label:"Notes & thoughts",text:noteFor(activeDay)},...PROMPTS.map(([field,,label])=>({label:field==="yearQuestion"?(entry.yearQuestionPrompt||label):label,text:entry[field]})),{label:"Thought Untangler",text:entry.thoughtUntangler},...EXTRA_FIELDS.map((field,i)=>({label:["Focus for today","Today I will…","Little moments that made me happy"][i],text:extras[field]})),...(window.LifeRPGPersonalWriting?.readingRows(entry)||[])].filter(row=>String(row.text||"").trim());
+    const overview=paginateOverview(projectDay(activeDay,true));
+    const rows=[{text:noteFor(activeDay)},...PROMPTS.map(([field,,label])=>({label:field==="yearQuestion"?(entry.yearQuestionPrompt||label):label,text:entry[field]})),{label:"Thought Untangler",text:entry.thoughtUntangler},...EXTRA_FIELDS.map((field,i)=>({label:["Focus for today","Today I will…","Little moments that made me happy"][i],text:extras[field]})),...(window.LifeRPGPersonalWriting?.readingRows(entry)||[])].filter(row=>String(row.text||"").trim());
     const reflection=paginate("My reflection",rows);
     readPages=[overview[0],reflection[0],...overview.slice(1),...reflection.slice(1)];
     drawPersonalSpread();
@@ -737,12 +800,15 @@
     view.querySelector("#bjBookDate").value=activeDay;
     const daily=get("bjBookDailySpread");daily.classList.toggle("bj-personal-editing",editing);
     daily.classList.toggle("bj-personal-reading",!editing);
+    const recorded=daily.querySelector(".bj-book-recorded-details");
+    recorded.open=!illustrated;
+    recorded.querySelector("summary").textContent=illustrated?"✦ Recorded moments":"My day";
     const archive=get("bjPersonalArchive");archive.innerHTML='<option value="">Choose a day</option>'+Object.keys(app.getState().journal?.entries||{}).filter(key=>dayDate(key)).sort().reverse().map(key=>'<option value="'+key+'" '+(key===activeDay?"selected":"")+'>'+key+'</option>').join("");
     if(!editing){scheduleReadLayout();}
     view.querySelector("#bjBookDate").max=today();
     view.querySelector('[data-bj-action="next"]').disabled=activeDay===today();
     const day=dayDate(activeDay);
-    view.querySelector("#bjBookDayTitle").textContent=day.toLocaleDateString(undefined,{weekday:"long",month:"long",day:"numeric"});
+    view.querySelector("#bjBookDayTitle").textContent=day.toLocaleDateString(undefined,{weekday:"long",month:"long",day:"numeric",year:"numeric"});
     view.querySelector("#bjBookDayTitle").setAttribute("aria-label","Daily journal · "+day.toLocaleDateString(undefined,{dateStyle:"full"}));
     const mood=entryFor(activeDay).mood;
     view.querySelector("#bjBookMoodText").textContent=mood ? "Today feels: "+mood+" ♡" : "However today feels, it belongs here. ♡";
@@ -851,7 +917,7 @@
   function changeDate(target){
     if(!dayDate(target)||target>today()){noteStatus("Choose today or an earlier date");get("bjBookDate").value=activeDay;return false;}
     if(!leaveEdit()){get("bjBookDate").value=activeDay;return false;}
-    readSpread=0;activeDay=target;activeWeek=monday(target);activeMonth=monthStart(target);renderDay();return true;
+    readPage=0;activeDay=target;activeWeek=monday(target);activeMonth=monthStart(target);renderDay();return true;
   }
   function open(target=today()){
     ensureButton();
@@ -859,7 +925,7 @@
     if(!view)return false;
     if(!dayDate(target)||target>today())target=today();
     if(activeDay&&!leaveEdit())return false;
-    readSpread=0;
+    readPage=0;
     activeDay=target;
     activeWeek=monday(target);
     activeMonth=monthStart(target);

@@ -2105,7 +2105,8 @@ class SeriesLibraryTests(unittest.TestCase):
         self.assertEqual(self.page.locator('#bjBookDailySpread .bj-book-nav').count(),1)
         self.assertEqual(self.page.locator('#bjBookPrompts .bj-book-prompt-card').count(),4)
         self.page.locator('[data-bj-action=edit]').click()
-        self.page.locator('#bjBookDailySpread .bj-book-recorded-details>summary').click()
+        # The approved P5a editor opens the daily overview by default.
+        self.assertTrue(self.page.locator('#bjBookRecorded').is_visible())
         self.assertIn('Played a cozy game',self.page.locator('#bjBookRecorded').inner_text())
         self.assertEqual(self.page.locator('#bjBookPrompt-gratitude').input_value(),'A quiet moment')
         self.assertIn('A small beautiful thing',self.page.locator('#bjBookPrompts').inner_text())

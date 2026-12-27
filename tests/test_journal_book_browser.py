@@ -108,7 +108,55 @@ class JournalBookBrowserTests(unittest.TestCase):
         self.assertEqual("Keep this old reflection",p.evaluate("LifeRPGApp.getState().journal.entries['2020-04-17'].gratitude"))
         p.reload(wait_until="domcontentloaded")
         p.evaluate("LifeRPGBulletJournalBook.open('2020-04-17')")
+        p.wait_for_function("document.querySelector('#bjPersonalReader.bj-single-page .bj-reading-page h2')?.textContent==='My day'")
+        p.locator("[data-bj-action=read-next]").click()
         p.wait_for_function("document.querySelector('#bjPersonalReader').textContent.includes('A saved edit')")
+
+    def test_p5a_module_cards_and_mobile_page_turns(self):
+        p=self.page
+        # Production paper layers; all fixtures are synthetic and local.
+        for sheet in ("styles.css","bullet-journal-book.css","journal-daily-spread-v1.css","journal-paper-notebook.css"):
+            p.add_style_tag(url="/"+sheet)
+        p.add_style_tag(content="#mobileCloudGate{display:none!important}")
+        p.set_viewport_size({"width":1440,"height":950})
+        text="First paragraph. <literal> ✨\n\n"+("longword"*420)+"\n"+("A little synthetic thought.\n"*80)
+        p.evaluate("""text=>{
+          const s=LifeRPGApp.getState(),date='2020-04-17';
+          s.journal.entries[date]={date,bookNote:text,mood:'Content',energy:'Steady',stress:'Low'};
+          s.rewardLedger.events.push(
+            {id:'p5a-book',source:'book',label:'Synthetic reading',at:date+'T12:00:00'},
+            {id:'p5a-habit',source:'habit',label:'Synthetic habit',at:date+'T13:00:00'});
+          LifeRPGBulletJournalBook.open(date);
+        }""",text)
+        p.wait_for_selector("#bjPersonalReader .bj-module-checkin")
+        p.evaluate("document.fonts.ready")
+        p.wait_for_function("document.querySelectorAll('#bjPersonalReader .bj-reading-page').length === 2")
+        self.assertIn("Content",p.locator("#bjPersonalReader .bj-module-checkin").inner_text())
+        self.assertIn("Synthetic reading",p.locator("#bjPersonalReader .bj-module-book").inner_text())
+        self.assertIn("Synthetic habit",p.locator("#bjPersonalReader .bj-module-habit").inner_text())
+        self.assertNotIn("Journal / check-in",p.locator("#bjPersonalReader .bj-module-checkin").inner_text())
+        before=p.evaluate("JSON.stringify(LifeRPGApp.getState().journal.entries['2020-04-17'])")
+        for width,height in [(1440,950),(390,844),(320,640)]:
+            p.set_viewport_size({"width":width,"height":height})
+            p.evaluate("LifeRPGBulletJournalBook.open('2020-04-17')")
+            count=2 if width>800 else 1
+            p.wait_for_function("count=>document.querySelectorAll('#bjPersonalReader .bj-reading-page').length===count && document.querySelector('#bjPersonalReader .bj-module-checkin')",arg=count)
+            self.assertTrue(p.evaluate("""()=>{
+              const toolbar=document.querySelector('.bj-personal-toolbar'),title=document.querySelector('#bjBookDayTitle');
+              const t=title.getBoundingClientRect(),nav=toolbar.querySelector('.bj-book-nav').getBoundingClientRect();
+              return document.documentElement.scrollWidth<=innerWidth+2 && (t.right<=nav.left+1 || t.bottom<=nav.top+1 || nav.bottom<=t.top+1);
+            }"""),"Header overlap or horizontal overflow at "+str(width))
+            chunks=[]
+            for _ in range(100):
+                for paper in p.locator("#bjPersonalReader .bj-reading-paper-content").all():
+                    self.assertLessEqual(paper.evaluate("el=>el.scrollHeight-el.clientHeight"),2)
+                    chunks.extend(paper.locator(".bj-reading-text").all_text_contents())
+                btn=p.locator("[data-bj-action=read-next]")
+                if btn.is_disabled():break
+                btn.click()
+            else:self.fail("Journal pagination failed to terminate")
+            self.assertIn(text,"".join(chunks))
+        self.assertEqual(before,p.evaluate("JSON.stringify(LifeRPGApp.getState().journal.entries['2020-04-17'])"))
 
     def test_daily_overview_modules_persist_and_refresh_without_reward(self):
         p = self.page
