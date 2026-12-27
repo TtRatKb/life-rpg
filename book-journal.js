@@ -50,11 +50,15 @@
     return {...blank(bookId,book),...data,bookId,book:book?snapshot(book):{...snapshot(data.book),...obj(data.book)},ratings:obj(data.ratings),feels:obj(data.feels),prompts:obj(data.prompts),notes:arr(data.notes),quotes:arr(data.quotes),characters:arr(data.characters),tags:arr(data.tags),tagGroups:obj(data.tagGroups),decorations:arr(data.decorations),receipts:obj(data.receipts),theme:own(THEMES,data.theme)?data.theme:"parchment"};
   }
   // Bulk catalog entries can add tags without creating reading or XP events.
-  function mergeCatalogTags(root, book, incoming) {
+  function mergeCatalogTags(root, book, incoming, preserveOriginal=false) {
     if (!incoming) return false;
     const existing = find(String(book.id), root);
     const next = normalized(existing, String(book.id), book);
-    const merge = (old, added,k) => canonicalTags([...arr(old), ...arr(added)],k);
+    const merge = (old, added,k) => {
+      if(!preserveOriginal)return canonicalTags([...arr(old), ...arr(added)],k);
+      const original=arr(old),seen=new Set(original.map(t=>tagIdentity(canonicalTag(t,k))));
+      return [...original,...canonicalTags(added,k).filter(t=>{const key=tagIdentity(t);if(seen.has(key))return false;seen.add(key);return true;})];
+    };
     const before = JSON.stringify([next.tags, next.tagGroups]);
     next.tags = merge(next.tags, incoming.tags,"general");
     for (const key of Object.keys(TAG_GROUPS)) {
