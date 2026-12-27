@@ -597,7 +597,7 @@
     if (typeof stateRoot.integrations.steam.steamId !== "string") { stateRoot.integrations.steam.steamId = ""; changed = true; }
     if (!["strict", "steam-hidden", "off"].includes(stateRoot.integrations.steam.spoilerMode)) { stateRoot.integrations.steam.spoilerMode = "strict"; changed = true; }
 
-    if (model.logs.length > MAX_LOGS) model.logs = model.logs.slice(-MAX_LOGS);
+    if (model.logs.length > MAX_LOGS) { app.archiveSkillRows?.("game",model.logs.slice(0,-MAX_LOGS)); model.logs = model.logs.slice(-MAX_LOGS); }
     writeShadow(model);
     return changed;
   }
@@ -732,7 +732,7 @@
 
   function persist(source, { render: shouldRender = true } = {}) {
     const current = model();
-    if (current.logs.length > MAX_LOGS) current.logs = current.logs.slice(-MAX_LOGS);
+    if (current.logs.length > MAX_LOGS) { app.archiveSkillRows?.("game",current.logs.slice(0,-MAX_LOGS)); current.logs = current.logs.slice(-MAX_LOGS); }
     writeShadow(current);
     // Background Steam passes can save several games in succession. Broadcasting a
     // normal state/game change for every one of those saves forces Daily/Dashboard
@@ -1617,7 +1617,8 @@
       id: makeId("glog"), gameId: game.id, at: now, date: todayKey(), minutes, amount, trackingMode: meta.mode, unitLabel: meta.plural, goalId: goalId || null, progressAfter,
       xp: Number(reward.xp || 0), realmXP: Number(reward.realmXP || 0), statXP: Number(reward.statXP || 0),
       storyEnergy: Number(reward.storyEnergy || 0), rawStoryEnergy: Number(reward.rawStoryEnergy || 0),
-      rewardEventId: reward.eventId || null, deduped: Boolean(reward.deduped)
+      rewardEventId: reward.eventId || null, deduped: Boolean(reward.deduped), coins:Number(reward.coins||0),
+      ...(reward.skillXP != null ? {economySkillXP:reward.skillXP} : {})
     });
     game.totalUnits = Number(game.totalUnits || 0) + amount;
     game.totalMinutes = Number(game.totalMinutes || 0) + minutes;
@@ -1655,7 +1656,7 @@
     const addAnother = event.submitter?.dataset.logAnother === "true";
     const rewardText = reward.deduped
       ? " · already counted from a linked gaming quest"
-      : ` · +${Number(reward.xp || 0)} XP`;
+      : ` · +${Number(reward.xp || 0)} XP · +${Number(reward.coins||0)} 🪙 · +${app.formatEnergy?.(reward.storyEnergy)??reward.storyEnergy??0} 🔥`;
     const finishText = finishReward ? ` · finished +${app.formatEnergy?.(finishReward.storyEnergy) ?? finishReward.storyEnergy} 🔥 · +${Number(finishReward.coins || 0)} 🪙` : "";
     const trialText = activeLogContext.preserveBacklog && game.status === "backlog" ? " · still in Want to Play" : "";
     const timeText = minutes > 0 && meta.mode !== "minutes" ? ` · ${formatDuration(minutes)} real time` : "";
@@ -2552,7 +2553,7 @@
         rewardEventId: reward?.eventId || null,
         deduped: false
       });
-      if (model().logs.length > MAX_LOGS) model().logs = model().logs.slice(-MAX_LOGS);
+      if (model().logs.length > MAX_LOGS) { app.archiveSkillRows?.("game",model().logs.slice(0,-MAX_LOGS)); model().logs = model().logs.slice(-MAX_LOGS); }
       game.totalMinutes = Number(game.totalMinutes || 0) + importedMinutes;
     }
 

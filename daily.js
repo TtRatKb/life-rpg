@@ -13,9 +13,10 @@
   const MAX_COMPANION_HISTORY = 45;
   const MAX_REROLL_MEMORY = 180;
   const MAX_BATCHES_PER_DAY = 3;
-  // Provisional P3a bonus: <= 9 coins/day (old first batch: 10 coins + XP/energy).
+  // P4a: individual bonuses and one optional complete-plan bonus; legacy days stay frozen.
   // Native activity rewards remain the only source of XP, skills and Story Energy.
-  const PICK_BONUS_COINS = 3;
+  const PICK_BONUS_COINS = 9;
+  const PLAN_CLEAR_COINS = 30;
   const MAX_PICK_BONUSES = 3;
   const LEGACY_LOADOUT_IDS = new Set(["q-work-focus", "q-home-clean", "q-recovery-gaming"]);
 
@@ -1171,8 +1172,8 @@
     els.picks.innerHTML = picks.map(pick=>{
       const key=`${todayKey()}:${pick.bonusIdentity||bonusIdentity(pick)}`;
       const receipt=day.individualBonuses?.[key];
-      const eligible=pick.individualBonus&&!legacyBonusPaid(day)&&Object.keys(day.individualBonuses||{}).length<MAX_PICK_BONUSES;
-      const label=receipt?`✓ +${receipt.coins} bonus Coins`:eligible&&!pickCompletion(pick).done?`+${PICK_BONUS_COINS} bonus Coins on completion`:"";
+      const eligible=pick.individualBonus&&!legacyBonusPaid(day)&&(day.economyPlanVersion||Object.keys(day.individualBonuses||{}).length<MAX_PICK_BONUSES);
+      const label=receipt?`✓ +${receipt.coins} bonus Coins`:eligible&&!pickCompletion(pick).done?`+${day.economyPlanVersion?PICK_BONUS_COINS:3} bonus Coins on completion`:"";
       return pickCardMarkup(pick).replace(/<\/article>\s*$/,label?`<small class="daily-pick-bonus-p3a">${esc(label)}</small></article>`:"</article>");
     }).join("");
   }
@@ -1928,6 +1929,7 @@
     day.picks = buildPicks(checkIn, existing.picks || [], day.rerollHistory);
     const firstCheckIn = !existing.checkIn;
     if (firstCheckIn) {
+      day.economyPlanVersion=1;
       const streak = checkInStreakOnCompletion(planner, key);
       const requestedXP = checkInXPForStreak(streak);
       const requestedStoryEnergy = checkInStoryEnergyForStreak(streak);
@@ -3812,10 +3814,18 @@
     for (const pick of day.picks||[]) {
       if (!pick.individualBonus || !completionSupportsBonus(pick)) continue;
       const sourceId=prefix+(pick.bonusIdentity||bonusIdentity(pick));
-      if (records[sourceId] || Object.keys(records).length>=MAX_PICK_BONUSES) continue;
-      const reward=app.awardActivity?.({source:"daily-pick-bonus",sourceId,label:"Daily Plan · individual action",coins:PICK_BONUS_COINS,xp:0,realmXP:0,statXP:0,storyEnergyBase:0,progressionRelevant:false,skipAddOnRewards:true,metadata:{pickKey:sourceId,completedForDate:todayKey()}});
+      if (records[sourceId] || (!day.economyPlanVersion && Object.keys(records).length>=MAX_PICK_BONUSES)) continue;
+      const reward=app.awardActivity?.({source:"daily-pick-bonus",sourceId,label:"Daily Plan · individual action",coins:day.economyPlanVersion?PICK_BONUS_COINS:3,xp:0,realmXP:0,statXP:0,storyEnergyBase:0,progressionRelevant:false,skipAddOnRewards:true,metadata:{pickKey:sourceId,completedForDate:todayKey()}});
       if(!reward?.eventId) continue;
       records[sourceId]={eventId:reward.eventId,coins:Number(reward.coins||0)};changed=true;awarded=true;
+    }
+    if(day.economyPlanVersion && !day.planClearBonus && (day.picks||[]).length){
+      const existing=events.find(e=>e.source==="daily-plan-clear"&&e.sourceId===todayKey()&&!e.duplicate);
+      if(existing){day.planClearBonus={eventId:existing.id,coins:existing.coins};changed=true;}
+      else if(day.picks.every(p=>completionSupportsBonus(p))){
+        const reward=app.awardActivity?.({source:"daily-plan-clear",sourceId:todayKey(),label:"Daily Plan · all chosen actions",coins:PLAN_CLEAR_COINS,xp:0,realmXP:0,statXP:0,storyEnergyBase:0,progressionRelevant:false,skipAddOnRewards:true});
+        if(reward?.eventId){day.planClearBonus={eventId:reward.eventId,coins:reward.coins};changed=true;awarded=true;}
+      }
     }
     if(changed)app.saveState({source:"daily-pick-bonus",suppressUiRefresh:true});
     return awarded;
@@ -3832,10 +3842,10 @@
     if (!els.batchStatus) return;
     if (!day?.checkIn) {els.batchStatus.classList.add("hidden");els.batchStatus.innerHTML="";return;}
     const picks=day.picks||[],completed=picks.filter(p=>pickCompletion(p).done).length;
-    const records=Object.values(day.individualBonuses||{}),coins=records.reduce((n,r)=>n+Number(r.coins||0),0);
+    const records=Object.values(day.individualBonuses||{}),coins=records.reduce((n,r)=>n+Number(r.coins||0),0)+Number(day.planClearBonus?.coins||0);
     const legacy=legacyBonusPaid(day);
     els.batchStatus.classList.remove("hidden");
-    els.batchStatus.innerHTML=`<div class="daily-batch-progress-v23"><span>✿</span><div><strong>${completed}/${picks.length} actions complete · ${coins} bonus Coins</strong><p>${legacy?"Previously earned batch bonus is preserved.":records.length>=MAX_PICK_BONUSES?"Today's small bonus is collected. Everything else is voluntary.":`Each new recommended action can earn +${PICK_BONUS_COINS} Coins after its real activity is logged. No full set required.`}</p></div>${Number(day.batchIndex||1)<MAX_BATCHES_PER_DAY?`<button class="secondary-button" type="button" data-daily-new-batch>More ideas</button>`:""}</div>${wishMarkup()}`;
+    els.batchStatus.innerHTML=`<div class="daily-batch-progress-v23"><span>✿</span><div><strong>${completed}/${picks.length} actions complete · ${coins} bonus Coins</strong><p>${legacy?"Previously earned batch bonus is preserved.":!day.economyPlanVersion&&records.length>=MAX_PICK_BONUSES?"Today's original bonus is collected. Everything else is voluntary.":`Each new recommended action can earn +${day.economyPlanVersion?PICK_BONUS_COINS:3} Coins after its real activity is logged.${day.economyPlanVersion?(day.planClearBonus?" Full-plan bonus collected.":" Optional full-plan bonus: +30 Coins."):" No full set required."}`}</p></div>${Number(day.batchIndex||1)<MAX_BATCHES_PER_DAY?`<button class="secondary-button" type="button" data-daily-new-batch>More ideas</button>`:""}</div>${wishMarkup()}`;
   }
 
   function startNewBatch() {
@@ -3941,7 +3951,7 @@
         : "";
     }
     const streak = Math.max(1, Number(reward.streak || 1));
-    return `<div class="daily-checkin-reward-v271"><span>+${formatEnergy(reward.storyEnergy || 0)} 🔥</span><div><small>DAILY LOOP REWARD · +${Number(reward.xp || 0)} XP · +${Number(reward.coins || 0)} 🪙</small><strong>${streak} day${streak === 1 ? "" : "s"} in a row</strong><p>Showing up counts. Coin consistency bonuses stay intentionally small: 7, 30 and 90 days nudge the 10¢ base reward upward without making a missed day punitive.</p></div></div>`;
+    return `<div class="daily-checkin-reward-v271"><span>+${formatEnergy(reward.storyEnergy || 0)} 🔥</span><div><small>DAILY LOOP REWARD · +${Number(reward.xp || 0)} XP · +${Number(reward.coins || 0)} 🪙</small><strong>${streak} day${streak === 1 ? "" : "s"} in a row</strong><p>Showing up counts. Coin consistency bonuses stay intentionally small: 7, 30 and 90 days nudge the base reward upward without making a missed day punitive.</p></div></div>`;
   }
 
   function ensureTodayCheckInStoryEnergyReward() {

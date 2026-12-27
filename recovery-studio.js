@@ -8,7 +8,6 @@
   const SCHEMA = 1;
   const HISTORY_LIMIT = 240;
   const REPEAT_SCALES = [1, 0.7, 0.45, 0.3];
-  const DAILY_COIN_CAP = 40;
 
   const SESSIONS = {
     breathing5: {
@@ -462,11 +461,11 @@
       progressionRelevant: true,
       metadata: {
         recoveryStudio: true,
+        skillViaTime:true,
         sessionId: def.id,
         sessionMinutes: def.minutes,
         durationSeconds: Math.max(1, Math.round(elapsedSeconds)),
         repeatScale: spec.repeatScale,
-        dailyCoinCap: DAILY_COIN_CAP,
         minimumReached: true,
         medicalTreatment: false
       }
@@ -476,9 +475,8 @@
   function rewardSpec(def) {
     const count = todayCompletedCount();
     const repeatScale = REPEAT_SCALES[Math.min(count, REPEAT_SCALES.length - 1)];
-    const coinsAlready = todayRecoveryCoins();
     const scaledCoins = Math.max(0, Math.round(def.reward.coins * repeatScale));
-    const coins = Math.max(0, Math.min(scaledCoins, DAILY_COIN_CAP - coinsAlready));
+    const coins = scaledCoins;
     return {
       xp: Math.max(1, Math.round(def.reward.xp * repeatScale)),
       realmXP: Math.max(1, Math.round(def.reward.realmXP * repeatScale)),

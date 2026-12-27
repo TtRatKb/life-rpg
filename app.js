@@ -432,6 +432,23 @@
     };
   }
 
+  var archivingSkillRows;
+  function archiveSkillRows(kind, rows) {
+    if (archivingSkillRows || !rows?.length || !state.skills) return;
+    archivingSkillRows = true;
+    try {
+      const ids = new Set(rows.map(r => String(r?.id || "")));
+      let candidates = state.skills.events || [];
+      try { candidates=window.LifeRPGSkills?.deriveForArchive?.() || candidates; } catch(error){console.warn("Skill archive uses last saved practice",error);}
+      const archive = state.skills.archivedPracticeV1 ||= {};
+      for (const e of candidates) {
+        const match = kind === "reward" ? e.id?.startsWith("reward:") && ids.has(String(e.metadata?.rewardEventId || e.id.slice(7))) && e.source !== "book-journal"
+          : (e.source === kind || (kind==="game"&&e.source==="steam-playtime")) && (ids.has(String(e.sourceId)) || ids.has(String(e.id).slice(kind.length+1)));
+        if (match && e.id && e.skillId && Number(e.xp)>0 && !Object.hasOwn(archive,e.id)) archive[e.id]=[e.skillId,Number(e.xp),e.at];
+      }
+    } finally { archivingSkillRows = false; }
+  }
+
   function ensureProgressionState() {
     if (!state.rewardLedger || typeof state.rewardLedger !== "object" || Array.isArray(state.rewardLedger)) {
       state.rewardLedger = defaultRewardLedger();
@@ -439,10 +456,9 @@
     state.rewardLedger.schemaVersion = REWARD_LEDGER_SCHEMA;
     if (!Array.isArray(state.rewardLedger.events)) state.rewardLedger.events = [];
     if (state.rewardLedger.events.length > MAX_REWARD_EVENTS) {
-      state.rewardLedger.events = state.rewardLedger.events
-        .slice()
-        .sort((a, b) => new Date(a.at || 0) - new Date(b.at || 0))
-        .slice(-MAX_REWARD_EVENTS);
+      const ordered=state.rewardLedger.events.slice().sort((a,b)=>new Date(a.at||0)-new Date(b.at||0));
+      archiveSkillRows("reward",ordered.slice(0,-MAX_REWARD_EVENTS));
+      state.rewardLedger.events=ordered.slice(-MAX_REWARD_EVENTS);
     }
 
     const defaults = defaultState();
@@ -698,10 +714,9 @@
       });
     }
 
-    state.rewardLedger.events = events
-      .slice()
-      .sort((a, b) => new Date(a.at || 0) - new Date(b.at || 0))
-      .slice(-MAX_REWARD_EVENTS);
+    const ordered=events.slice().sort((a,b)=>new Date(a.at||0)-new Date(b.at||0));
+    if(ordered.length>MAX_REWARD_EVENTS) archiveSkillRows("reward",ordered.slice(0,-MAX_REWARD_EVENTS));
+    state.rewardLedger.events=ordered.slice(-MAX_REWARD_EVENTS);
   }
 
   function inferCapability({ realm, label = "", kind = "", role = "" } = {}) {
@@ -751,7 +766,7 @@
       .reduce((sum, event) => sum + Math.max(0, Number(event.storyEnergy || 0)), 0));
   }
 
-  function applyStoryEnergyDiminishing(rawStoryEnergy, alreadyEarned = 0) {
+  function applyStoryEnergyDiminishing(rawStoryEnergy, alreadyEarned = 0, exact = false) {
     let rawRemaining = Math.max(0, Number(rawStoryEnergy || 0));
     let earned = Math.max(0, Number(alreadyEarned || 0));
     let payout = 0;
@@ -768,7 +783,7 @@
       rawRemaining -= rawTaken;
     }
 
-    return floor2(payout);
+    return exact ? payout : floor2(payout);
   }
 
   function recentCrossSourceDuplicate(dedupeFamily, source, atMs) {
@@ -802,13 +817,20 @@
     const duplicateOf = recentCrossSourceDuplicate(dedupeFamily, source, atMs);
     const duplicate = Boolean(duplicateOf);
 
+    spec = window.LifeRPGEconomy?.apply(state, spec, safeDate) || spec;
     const requestedXP = Math.max(0, Math.round(Number(spec.xp ?? spec.characterXP ?? 0)));
     const requestedRealmXP = Math.max(0, Math.round(Number(spec.realmXP ?? requestedXP)));
     const requestedStatXP = Math.max(0, Math.round(Number(spec.statXP ?? spec.capabilityXP ?? 0)));
     const requestedCoins = Math.max(0, Math.round(Number(spec.coins || 0)));
     const rawStoryEnergy = floor2(Math.max(0, Number(spec.storyEnergyBase ?? spec.rawStoryEnergy ?? 0)));
     const earnedToday = storyEnergyEarnedOnDate(safeDate);
-    const storyEnergy = duplicate ? 0 : applyStoryEnergyDiminishing(rawStoryEnergy, earnedToday);
+    // Fractional energy survives small legitimate actions even past the final
+    // diminishing tier. Existing historical payouts are never repriced.
+    const carry = Math.max(0,state.rewardLedger.events.reduce((sum,e)=>
+      !e.duplicate && e.metadata?.economyEnergyExact!=null && rewardEventDateKey(e)===localDateKey(safeDate)
+        ? sum + Number(e.metadata.economyEnergyExact)-Number(e.storyEnergy||0) : sum,0));
+    const exactEnergy=duplicate?0:applyStoryEnergyDiminishing(rawStoryEnergy,earnedToday+carry,true);
+    const storyEnergy=duplicate?0:floor2(exactEnergy+carry);
 
     const reward = {
       xp: duplicate ? 0 : requestedXP,
@@ -818,7 +840,8 @@
       rawStoryEnergy,
       storyEnergy,
       deduped: duplicate,
-      duplicateOf: duplicateOf?.id || null
+      duplicateOf: duplicateOf?.id || null,
+      ...(spec.metadata?.skillXP != null ? {skillXP: duplicate ? 0 : spec.metadata.skillXP} : {})
     };
 
     if (!mutate) return reward;
@@ -850,11 +873,12 @@
       duplicateOf: reward.duplicateOf,
       progressionRelevant: spec.progressionRelevant !== false,
       at: safeDate.toISOString(),
-      metadata: spec.metadata && typeof spec.metadata === "object" ? { ...spec.metadata } : null
+      metadata: { ...(spec.metadata || {}), ...(duplicate?{}:{economyEnergyExact:exactEnergy}) }
     };
 
     state.rewardLedger.events.push(event);
     if (state.rewardLedger.events.length > MAX_REWARD_EVENTS) {
+      archiveSkillRows("reward",state.rewardLedger.events.slice(0,-MAX_REWARD_EVENTS));
       state.rewardLedger.events = state.rewardLedger.events.slice(-MAX_REWARD_EVENTS);
     }
     reward.eventId = event.id;
@@ -862,9 +886,15 @@
   }
 
   function awardActivity(spec = {}) {
+    const stableSources = /^(?:external|habit|time|daily-checkin|daily-pick-bonus|daily-plan-clear|sound-garden-artist|sound-garden-reflection|recovery-studio|schulcockpit-completion|todoist-completion|kotoba-quest)$/;
+    const prior = spec.sourceId && stableSources.test(spec.source || "") &&
+      state.rewardLedger?.events?.find(e => !e.duplicate && e.source === spec.source && e.sourceId === spec.sourceId);
+    if (prior) return {...prior, eventId:prior.id, deduped:true, duplicateOf:prior.id};
     let effectiveSpec = spec;
     try {
-      effectiveSpec = spec.skipAddOnRewards ? spec : (window.LifeRPGTalentV2?.modifyRewardSpec?.(spec) || spec);
+      const at = spec.at ? new Date(spec.at) : new Date();
+      const balanced = window.LifeRPGEconomy?.apply(state,spec,Number.isFinite(at.getTime())?at:new Date()) || spec;
+      effectiveSpec = spec.skipAddOnRewards ? balanced : (window.LifeRPGTalentV2?.modifyRewardSpec?.(balanced) || balanced);
     } catch (error) {
       console.error("Talent V2 reward pre-hook failed", error);
       effectiveSpec = spec;
@@ -911,6 +941,7 @@
       state.stats[event.capability] = Math.max(0, Number(state.stats[event.capability] || 0) - Math.max(0, Number(event.statXP || 0)));
     }
     state.rewardLedger.events.splice(index, 1);
+    if(state.skills?.archivedPracticeV1) delete state.skills.archivedPracticeV1["reward:"+eventId];
     refreshRewardResourceNumbers();
     return true;
   }
@@ -2765,7 +2796,7 @@
     }[quest.energy] ?? 1.4;
     if (!isVariableQuest(quest)) return base;
     const ratio = Math.max(0, Number(units || 0) / questTarget(quest));
-    return floor2(base * Math.min(2.5, ratio));
+    return floor2(base * (window.LifeRPGEconomy?.weighted(ratio, 1) ?? ratio));
   }
 
   function calculateQuestReward(quest, units) {
@@ -2777,11 +2808,11 @@
         ? Math.max(0, units / target)
         : 1;
 
-    const xp = Math.max(0, Math.round(Number(quest.xp || 0) * multiplier));
+    const xp = Math.max(0, Math.round(Number(quest.xp || 0) * (batchProgress ? multiplier : (window.LifeRPGEconomy?.weighted(multiplier,1) ?? multiplier))));
     const statXP = Math.max(0, Math.round(Number(quest.statAtTarget || 1) * multiplier));
     const coins = batchProgress
       ? Math.max(0, Math.round(questCoinBase(quest) * Number(batchProgress.earnedBatches || 0)))
-      : Math.max(1, Math.round(questCoinBase(quest) * Math.min(multiplier, 2)));
+      : Math.max(1, Math.round(questCoinBase(quest) * (window.LifeRPGEconomy?.weighted(multiplier,1) ?? multiplier)));
     const preview = previewActivityReward({
       source: "quest",
       sourceId: quest.id,
@@ -2938,7 +2969,7 @@
     }[effort] || { xp: 20, statXP: 13, coins: 20, storyEnergyBase: 1.4 };
     const stat = externalTaskStatForRealm(realm);
     return {
-      ...base,
+      ...base, requestedCoins: base.coins,
       ...previewActivityReward({
         source: "external",
         label: `${effort} external task`,
@@ -2986,7 +3017,7 @@
       xp: baseReward.xp,
       realmXP: baseReward.xp,
       statXP: baseReward.statXP,
-      coins: baseReward.coins,
+      coins: baseReward.requestedCoins,
       storyEnergyBase: baseReward.storyEnergyBase,
       metadata: { effort, ...(chosenSkill ? {skillId:chosenSkill} : {}) }
     });
@@ -3652,6 +3683,7 @@
     previewActivityReward,
     awardActivity,
     revokeActivityReward,
+    archiveSkillRows,
     logQuestProgress: (questId, units, options = {}) => completeQuest(questId, units, { showOverlay: false, ...options }),
     getTodayStoryEnergyEarned: () => storyEnergyEarnedOnDate(new Date()),
     getTodayRewardActionCount,
