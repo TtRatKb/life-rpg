@@ -148,7 +148,7 @@ creativeRoot.bookJournalV1={moodBoards:[{items:[{assetId:first.assetId}]}]};
 assert.equal(ca.used(creativeRoot,first.assetId),true);
 creativeRoot.bookJournalV1={};creativeRoot.journalAtelierV1={daily:{day:[{assetKey:first.assetId}]}};
 assert.equal(ca.used(creativeRoot,first.assetId),true);
-assert.ok(html.includes("creative-assets.js?v=2")&&worker.includes("creative-assets.js?v=2"));
+assert.ok(html.includes("creative-assets.js?v=3")&&worker.includes("creative-assets.js?v=3"));
 // Decor placements are arrangement-local, normalized and responsive to filtered book identities.
 const decorated=api.shelfDefault();
 decorated.arrangements[0].decorations=[
@@ -439,7 +439,7 @@ for (const id of ["bookKind", "libraryKindFilters", "bookCurrentChapter", "bookT
   assert.match(html, new RegExp(`id="${id}"`));
 }
 for (const name of ["library.js", "daily.js", "shop.js"]) {
-  const version = name === "shop.js" ? "0.31.4-coin-reset1" : "0.31.4-reading-duplicates1";
+  const version = "0.31.4-reading-duplicates1";
   assert.ok(html.includes(`${name}?v=${version}`));
   assert.ok(worker.includes(`${name}?v=${version}`));
 }

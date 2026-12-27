@@ -162,6 +162,7 @@
       autoManaged: Boolean(item.autoManaged),
       linkedType: ["game", "book"].includes(item.linkedType) ? item.linkedType : "",
       linkedId: clean(item.linkedId),
+      ...(item.originalLinkedId?{originalLinkedId:clean(item.originalLinkedId)}:{}),
       priceCheckedAt: finiteOrNull(item.priceCheckedAt),
       priceSource: clean(item.priceSource),
       currency: clean(item.currency) || "EUR",

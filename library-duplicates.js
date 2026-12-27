@@ -9,7 +9,7 @@
   const present=v=>v!==undefined&&v!==null&&v!==""&&v!=="unknown";
   const norm=x=>String(x??"").normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/ß/g,"ss").replace(/[^\p{L}\p{N}]+/gu," ").trim();
   const title=x=>norm(x).replace(/^(the|a|an|der|die|das) /,"");
-  const isbn=x=>String(x||"").replace(/[^\dX]/gi,"").toUpperCase();
+  const isbn=x=>{const n=String(x||"").replace(/[^\dX]/gi,"").toUpperCase();if(!/^\d{9}[\dX]$/.test(n))return n;const stem="978"+n.slice(0,9),sum=[...stem].reduce((a,c,i)=>a+Number(c)*(i%2?3:1),0);return stem+((10-sum%10)%10);};
   const baseTitle=b=>title(String(b.title||"").replace(/\s*[:–—]\s*.+$/u,"").replace(/\s*\((?:book|volume|vol\.?|#|part|band|[\d]).*\)\s*$/i,""));
   const distance=(a,b)=>{if(Math.abs(a.length-b.length)>3)return 99;let d=Array.from({length:b.length+1},(_,i)=>i);
     for(let i=1;i<=a.length;i++){let p=d[0];d[0]=i;for(let j=1;j<=b.length;j++){let q=d[j];d[j]=Math.min(d[j]+1,d[j-1]+1,p+(a[i-1]===b[j-1]?0:1));p=q;}}return d[b.length];};
@@ -216,24 +216,33 @@
       if(old){if(existing){if(choices.shelf==="source")Object.assign(existing,{...copy(old),id:targetId});shelf.bookOverrides=shelf.bookOverrides.filter(x=>x!==old);}else old.id=targetId;}
     }
     // Preserve even completed or purchased shop items. The old ID is a valid alias.
-    for(const item of arr(next.shop?.items))if(item.linkedType==="book"&&item.linkedId===sourceId){item.originalLinkedId ||= sourceId;item.linkedId=targetId;
-      if(arr(next.shop.items).some(other=>other!==item&&other.linkedType==="book"&&other.linkedId===targetId&&other.originalLinkedId!==sourceId&&other.autoManaged)){item.autoManaged=false;if(["wishlist","available"].includes(item.status))item.status="archived";}}
+    for(const item of arr(next.shop?.items))if(item.linkedType==="book"&&item.linkedId===sourceId){item.originalLinkedId ||= sourceId;item.linkedId=targetId;}
+    const shopMatches=arr(next.shop?.items).filter(i=>i.linkedType==="book"&&i.linkedId===targetId&&i.autoManaged);
+    const keepShop=shopMatches.find(i=>i.id===next.shop.currentWishId)||shopMatches.find(i=>!i.originalLinkedId)||shopMatches[0];
+    for(const item of shopMatches)if(item!==keepShop){item.autoManaged=false;if(["wishlist","available"].includes(item.status))item.status="archived";}
     // Daily picks keep receipt identities and their pre-merge progress source.
     const visit=o=>{if(!o||typeof o!=="object")return;if(o.sourceType==="book"&&[sourceId,targetId].includes(o.sourceId)){o.originalBookId ||= o.sourceId;o.sourceId=targetId;o.bookMergedAt ||= Date.now();}if(o.linkedBookId===sourceId)o.linkedBookId=targetId;for(const value of Object.values(o))if(value&&typeof value==="object")visit(value);};
     visit(next.dailyPlanner);
     lib.items=lib.items.filter(x=>x.id!==sourceId);
-    lib.removedBooks=[...retired(next),{book:originalSource,kind:"merged",targetId,removedAt:Date.now(),originalJournal:sourceJournal,originalMood,originalFavorites,originalShelf,originalTargetRole:originalTarget.role,alternatives}];
+    lib.removedBooks=[...retired(next),{book:originalSource,kind:"merged",targetId,removedAt:Date.now(),originalJournal:sourceJournal,hadTargetJournal:Boolean(a),originalMood,originalFavorites,originalShelf,originalTargetRole:originalTarget.role,alternatives}];
     return next;
   }
   function removal(root,id,kind){
     if(!["archived","deleted"].includes(kind))throw Error("Invalid removal action.");
     const next=snapshot(root),lib=next.bookLibrary,book=active(next,id);
     if(!book)throw Error("Book is no longer active.");
-    lib.removedBooks=[...retired(next),{book:copy(book),kind,removedAt:Date.now(),index:lib.items.indexOf(book)}];
+    const shopItems=arr(next.shop?.items).filter(i=>i.linkedType==="book"&&i.linkedId===id&&i.autoManaged&&["wishlist","available"].includes(i.status));
+    const shopLinks=shopItems.map(i=>({id:i.id,status:i.status,updatedAt:i.updatedAt})),previousWish=shopItems.some(i=>i.id===next.shop.currentWishId)?next.shop.currentWishId:null;
+    for(const item of shopItems){item.status="archived";item.updatedAt=new Date().toISOString();}
+    if(previousWish)next.shop.currentWishId=null;
+    lib.removedBooks=[...retired(next),{book:copy(book),kind,removedAt:Date.now(),index:lib.items.indexOf(book),shopLinks,previousWish}];
     lib.items=lib.items.filter(b=>b!==book);return next;
   }
   function restore(root,id){const next=snapshot(root),lib=next.bookLibrary,row=retired(next).find(x=>x.book.id===id&&!x.targetId);if(!row||active(next,id))throw Error("This entry cannot be restored.");
-    lib.items.splice(Math.max(0,Math.min(lib.items.length,row.index??lib.items.length)),0,copy(row.book));lib.removedBooks=retired(next).filter(x=>x!==row);return next;}
+    lib.items.splice(Math.max(0,Math.min(lib.items.length,row.index??lib.items.length)),0,copy(row.book));
+    for(const link of arr(row.shopLinks)){const item=arr(next.shop?.items).find(i=>i.id===link.id&&i.linkedId===id&&i.status==="archived"&&i.autoManaged);if(item){item.status=link.status;item.updatedAt=link.updatedAt;}}
+    if(row.previousWish&&next.shop&&!next.shop.currentWishId&&arr(next.shop.items).some(i=>i.id===row.previousWish&&["available","wishlist"].includes(i.status)))next.shop.currentWishId=row.previousWish;
+    lib.removedBooks=retired(next).filter(x=>x!==row);return next;}
   function commit(root,next,source,app){
     if(root!==app.getState())throw Error("Account changed. Reopen this dialog.");
     const before=snapshot(root);

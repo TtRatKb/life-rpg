@@ -939,7 +939,8 @@
       const isBook = /book/.test(source);
       const obj = isBook ? (window.LifeRPGLibraryDuplicates?.historical(app.getState(),reward.sourceId)||(app.getState().bookLibrary?.items || []).find(item => String(item.id) === String(reward.sourceId))) :
         (app.getState().gameLibrary?.items || []).find(item => String(item.id) === String(reward.sourceId));
-      const id = isBook ? (skillForBook(obj, reward.at) || "recreation-play") : (skillForGame(obj, reward.at) || "recreation-play");
+      const originalRole=isBook&&(window.LifeRPGLibraryDuplicates?.retired(app.getState())||[]).filter(r=>r.targetId===String(reward.sourceId)&&timestamp(reward.at)<=Number(r.removedAt)).sort((a,b)=>a.removedAt-b.removedAt)[0]?.originalTargetRole;
+      const id = isBook ? (skillForBook(originalRole?{...obj,role:originalRole}:obj, reward.at) || "recreation-play") : (skillForGame(obj, reward.at) || "recreation-play");
       return nativeSkill(id, 7, source);
     }
     if (["inspiration-tried", "curiosity-researched", "explain-it-back-complete"].includes(source))
