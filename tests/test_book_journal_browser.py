@@ -649,6 +649,8 @@ class BookJournalBrowserTests(unittest.TestCase):
         self.assertEqual({"single"},visible())
         p.set_viewport_size({"width":390,"height":844})
         self.assertTrue(p.locator("#libraryTasteFilters").evaluate("el=>el.scrollWidth<=el.clientWidth+1"))
+        # Cloud scripts are intentionally absent in the isolated browser fixture.
+        p.locator("#mobileCloudGate").evaluate("(e)=>e.classList.add('hidden')")
         p.locator('[data-library-detail="single"]').click()
         p.locator("#libraryBookDetail [data-book-edit]").click()
         p.locator("#bookDescription").fill("A quiet town hides an unexpected secret.")
