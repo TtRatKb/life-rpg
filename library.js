@@ -1682,6 +1682,7 @@
         <label class="library-cover-upload"><span>${cover?"Replace cover":"Upload my cover"}</span><input type="file" accept="image/jpeg,image/png,image/webp" data-book-cover-upload="${escAttr(book.id)}"></label>${coverEligible(book)?`<button type="button" class="secondary-button" data-book-find-cover="${escAttr(book.id)}">Find this cover</button>`:""}${cover?`<button type="button" class="secondary-button" data-wrong-cover="${escAttr(book.id)}">Wrong cover</button>`:""}<p class="muted" id="libraryCoverUploadStatus" role="status"></p>
         <dl class="library-spread-meta">${meta.map(([k,v])=>`<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>
         ${book.description?`<h3>Book premise</h3><p class="library-full-premise">${esc(book.description)}</p>`:""}
+        ${book.metadataResearchSources&&Object.keys(book.metadataResearchSources).length?`<details class="library-advanced-details-v16"><summary>Research sources</summary>${Object.entries(book.metadataResearchSources).map(([k,v])=>`<p class="library-full-premise"><b>${esc(RESEARCH_LABELS[k]||k)}</b> · ${esc(Array.isArray(v)?v.join(" · "):v)}</p>`).join("")}</details>`:""}
         ${book.kind==="fanfiction"&&book.sourceTags?.length?`<h3>Source tags</h3><p>${esc(book.sourceTags.join(" · "))}</p>`:""}
         ${seriesInfo ? `<p class="library-spread-series">${esc(seriesInfo)}</p>` : ""}
         ${progressMarkup(book,bookProgress(book))}
@@ -3410,10 +3411,14 @@
       if(app.getState()===root){const saved=metadataSave();metadataStatus((ctrl.signal.aborted?"Stopped. ":"")+completed+" checked; "+failures+" unavailable. "+(saved?"Progress saved. Review results or resume with unscanned books.":"Local save failed; keep this page open."));renderMetadataEnrichment();}
     }
   }
+  function safeResearchPageCount(book,value){
+    const progress=Math.max(0,Number(book.currentPage)||0),pages=safePositive(value);
+    return !!pages&&pages>=progress&&!(book.status==="reading"&&pages===progress&&!book.historicalStatus);
+  }
   function metadataApplyPatch(book,patch){
     let changed=false;
     for(const [key,value] of Object.entries(patch||{}))if(METADATA_FIELDS.includes(key)&&!book[key]&&value){
-      if(key==="totalPages"&&(!safePositive(value)||Number(value)<Number(book.currentPage||0)))continue;
+      if(key==="totalPages"&&!safeResearchPageCount(book,value))continue;
       if(key==="seriesNumber"&&(!book.series||patch.series&&seriesKey(book.series)!==seriesKey(patch.series)))continue;
       book[key]=value;changed=true;
       if(key==="totalPages")book.catalogPageCountApprox=false;
@@ -3532,7 +3537,7 @@
   function researchFieldValue(key,value,book){
     if(value==null||value==="")return "";
     if(key==="description")return typeof value==="string"?metadataDescription(value):null;
-    if(key==="totalPages")return typeof value==="number"&&Number.isSafeInteger(value)&&value>=Math.max(1,Number(book.currentPage)||0)&&value<=100000?value:null;
+    if(key==="totalPages")return typeof value==="number"&&Number.isSafeInteger(value)&&safeResearchPageCount(book,value)&&value<=100000?value:null;
     if(key==="publishYear")return typeof value==="number"&&Number.isSafeInteger(value)&&value>=1&&value<=new Date().getFullYear()+5?value:null;
     if(key==="isbn")return typeof value==="string"&&verifiedResearchIsbn(value)||null;
     if(["series","seriesNumber","publisher","language"].includes(key))return (typeof value==="string"||key==="seriesNumber"&&Number.isFinite(value))&&String(value).trim().length<=180?String(value).trim():null;
@@ -3593,6 +3598,7 @@
     const selected=row.fields.filter(f=>f.selected),series=selected.find(f=>f.key==="series"),volume=selected.find(f=>f.key==="seriesNumber");
     // Prevent any stale preview (including a manual edit to a populated field).
     if(selected.some(f=>JSON.stringify(researchValue(root,book,f.key))!==JSON.stringify(f.before)))return false;
+    if(selected.some(f=>f.key==="totalPages"&&!safeResearchPageCount(book,f.value))){row.warning="Page count would change reading progress or complete the current read. Correct progress separately.";return false;}
     if(volume&&row.incomingSeries&&seriesKey(series?.value||book.series)!==seriesKey(row.incomingSeries)){row.warning="Select the matching series together with volume.";return false;}
     if(series&&book.series&&seriesKey(series.value)!==seriesKey(book.series)&&book.seriesNumber&&!volume&&String(row.incomingVolume||"")!==String(book.seriesNumber)){row.warning="Changing a series requires its verified volume.";return false;}
     if(volume&&!series&&!book.series)return false;
@@ -3605,9 +3611,17 @@
     for(const f of selected){
       if(METADATA_GROUPS.includes(f.key)){if(f.key==="general")tags.general=f.value;else tagGroups[f.key]=f.value;}
       else {book[f.key]=f.value;if(f.key==="totalPages")book.catalogPageCountApprox=false;changed=true;}
-      if(f.source){book.metadataResearchSources||={};book.metadataResearchSources[f.key]=f.source;}
+      if(f.source){
+        if(!book.metadataResearchSources||typeof book.metadataResearchSources!=="object"||Array.isArray(book.metadataResearchSources))book.metadataResearchSources={};
+        const existing=book.metadataResearchSources[f.key];
+        book.metadataResearchSources[f.key]=METADATA_GROUPS.includes(f.key)?[...new Set([...(Array.isArray(existing)?existing:existing?[existing]:[]),f.source])]:f.source;
+      }
     }
-    if(Object.keys(tags).length||Object.keys(tagGroups).length)changed=Boolean(window.LifeRPGBookJournal?.mergeCatalogTags?.(root,book,{tags:tags.general||[],tagGroups},true))||changed;
+    if(Object.keys(tags).length||Object.keys(tagGroups).length){
+      const old=(root.bookJournalV1?.entries||[]).find(r=>r.bookId===String(book.id)),updatedAt=old?.updatedAt;
+      changed=Boolean(window.LifeRPGBookJournal?.mergeCatalogTags?.(root,book,{tags:tags.general||[],tagGroups},true))||changed;
+      if(old){const current=(root.bookJournalV1?.entries||[]).find(r=>r.bookId===String(book.id));if(current){if(updatedAt===undefined)delete current.updatedAt;else current.updatedAt=updatedAt;}}
+    }
     if(changed)book.updatedAt=Date.now();
     const m=metadataState(root),previous=m.aiDone[metadataKey(book.id)],accepted=row.requested.filter(k=>!row.invalidKeys?.includes(k)&&!row.fields.some(f=>f.key===k&&!f.selected));
     m.aiDone[metadataKey(book.id)]={identity:metadataIdentity(book),fields:[...new Set([...(previous?.identity===row.identity?previous.fields||[]:[]),...accepted])]};

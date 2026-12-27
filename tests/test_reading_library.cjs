@@ -35,7 +35,7 @@ const document = { getElementById() { return null; }, addEventListener() {} };
 const storage = { getItem: () => null, setItem() {}, removeItem() {} };
 const injected = librarySource.replace(/\n\}\)\(\);\s*$/, `
   window.__readingTest = { spineTemplate,spineLayer,spineTemplateRef,spineDesignMarkup,spineResolvedText,spineImage,spineBackground,shelfState,shelfDefault,shelfOrder,shelfAllocate,shelfLook,shelfContext,shelfMove,shelfColors,shelfReadColor,shelfSeriesId,shelfContrast, beginReread, archiveReread, logBook, validReadingLogDate, bookProgress, progressUnitFor, safeExternalUrl, bookCardMarkup, epubMetadata,
-    captureAo3Bookmarklet, makeAo3BookmarkletUrl, parseAo3ImportHash, ao3WorkId, mapMangaResult, mapGoogleBook, mapLookupDoc, mergeCatalogResults, mapSeriesMembers, exactPageMatch, normalizeIsbn, safeCoverUrl, exactCoverMatch, coverReviewMatch, coverCounts, coverKey, sameCatalogWork, authorMatches, relevance:relevantMatch, extractBookSeries, parseBulkText, applyClassification, classificationGroups, fillMissingBookDetails, shelfMarkup, galleryMarkup, duplicateCandidates, importOwnership, dnfSeries, groupedDnfMarkup, compareBooks, overviewBookMarkup, overviewSummaryMarkup, bookSpreadMarkup, shelfSpineSpec, editionCoverCandidate, applyReadingDates, metadataCandidates,metadataApplyPatch,metadataEdition,metadataIdentity,metadataEligible,metadataAIResults,researchBatch,applyResearchRow,providerFailure,providerSummary,verifiedResearchIsbn };
+    captureAo3Bookmarklet, makeAo3BookmarkletUrl, parseAo3ImportHash, ao3WorkId, mapMangaResult, mapGoogleBook, mapLookupDoc, mergeCatalogResults, mapSeriesMembers, exactPageMatch, normalizeIsbn, safeCoverUrl, exactCoverMatch, coverReviewMatch, coverCounts, coverKey, sameCatalogWork, authorMatches, relevance:relevantMatch, extractBookSeries, parseBulkText, applyClassification, classificationGroups, fillMissingBookDetails, shelfMarkup, galleryMarkup, duplicateCandidates, importOwnership, dnfSeries, groupedDnfMarkup, compareBooks, overviewBookMarkup, overviewSummaryMarkup, bookSpreadMarkup, shelfSpineSpec, editionCoverCandidate, applyReadingDates, metadataCandidates,metadataApplyPatch,metadataEdition,metadataIdentity,metadataEligible,metadataAIResults,researchBatch,applyResearchRow,providerFailure,providerSummary,verifiedResearchIsbn,safeResearchPageCount };
 })();`);
 assert.notEqual(injected, librarySource, "test-only exports inserted");
 class FakeXmlParser {
@@ -657,7 +657,13 @@ assert.throws(()=>api.applyReadingDates(completed,"2025-02-03","2025-02-01",new 
   books[1].isbn="9780306406157";
   const wrong=api.metadataAIResults(JSON.stringify([{...second,isbn:"9780140328721",totalPages:250,edition:{isbn:"9780140328721",source}}]),[],root).rows[0];
   assert.ok(!wrong.fields.some(f=>["isbn","totalPages"].includes(f.key)));assert.match(wrong.warning,/different edition/);
-  assert.equal(api.verifiedResearchIsbn("9780306406157"),"9780306406157");assert.equal(api.verifiedResearchIsbn("9780306406158"),"");
+  assert.equal(api.verifiedResearchIsbn("9780306406157"),"9780306406157");
+  assert.equal(api.safeResearchPageCount({currentPage:120,status:"reading"},120),false);
+  assert.equal(api.safeResearchPageCount({currentPage:120,status:"reading"},121),true);
+  const stale={id:"r-stale",title:"Stale",author:"Author",kind:"book",isbn:"9780306406157",currentPage:10,status:"reading"};books.push(stale);
+  const preview=api.metadataAIResults(JSON.stringify([{id:stale.id,title:stale.title,author:stale.author,totalPages:20,edition:{isbn:stale.isbn,source}}]),[],root).rows[0];
+  stale.currentPage=30;
+  assert.equal(api.applyResearchRow(root,stale,preview),false);assert.equal(stale.totalPages,undefined);assert.equal(api.verifiedResearchIsbn("9780306406158"),"");
   assert.equal(api.providerFailure({httpStatus:429}),"quota");assert.equal(api.providerFailure({httpStatus:403}),"auth");assert.equal(api.providerFailure({httpStatus:502}),"server");assert.equal(api.providerFailure(new TypeError()),"network");assert.equal(api.providerFailure({code:"parsing"}),"parsing");
   assert.equal(api.metadataCandidates({title:"Known",author:"Author"},[{title:"Known",author:"Author",provider:"googlebooks"}]).status,"missing-fields");
   assert.equal(api.metadataCandidates({title:"Known",author:"Author"},[]).status,"unmatched");
