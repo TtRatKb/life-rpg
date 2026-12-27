@@ -1531,19 +1531,22 @@
     return Math.max(0, l - 1) + Math.floor(l / 5);
   }
 
+  var cachedArchive, cachedArchiveVersion;
   function totalsBySkill() {
     const events = state().events;
     // Canonical reconcile replaces the events array. Reuse its totals until
     // that happens instead of scanning up to 6000 logs for every rank card.
-    const archive=state().archivedPracticeV1 || {};
-    if (!state().archivedPracticeV1 && events === cachedTotalsEvents && events.length === cachedTotalsLength && cachedTotals) return cachedTotals;
+    const archive=state().archivedPracticeV1;
+    const archiveVersion=Number(state().archivedPracticeV1Version||0);
+    if (archive===cachedArchive && archiveVersion===cachedArchiveVersion && events === cachedTotalsEvents && events.length === cachedTotalsLength && cachedTotals) return cachedTotals;
     const totals = Object.fromEntries(SKILLS.map(item => [item.id, 0]));
     events.forEach(event => {
       if (!validSkillId(event.skillId)) return;
       totals[event.skillId] = round2(Number(totals[event.skillId] || 0) + Number(event.xp || 0));
     });
     const liveIds=new Set(events.map(e=>e.id));
-    for(const [id,row] of Object.entries(archive)) if(!liveIds.has(id) && validSkillId(row?.[0])) totals[row[0]]=round2(totals[row[0]]+Math.max(0,Number(row[1])||0));
+    for(const [id,row] of Object.entries(archive||{})) if(!liveIds.has(id) && validSkillId(row?.[0])) totals[row[0]]=round2(totals[row[0]]+Math.max(0,Number(row[1])||0));
+    cachedArchive=archive;cachedArchiveVersion=archiveVersion;
     cachedTotalsEvents = events;
     cachedTotalsLength = events.length;
     cachedTotals = totals;

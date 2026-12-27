@@ -47,3 +47,10 @@ const start=wallet.storyEnergy;for(let i=0;i<20;i++)ctx.awardActivity({source:"s
 assert(wallet.storyEnergy>start,"fractional payouts accumulate beyond final tier");
 assert.equal(wallet.rewardLedger.events[0].coins,100,"historical ledger remains unchanged");
 console.log("P4a canonical ledger: no double stable ID, undo, historical value unchanged, tail energy accumulates.");
+const stored={skills:{events:[{id:"reward:song",skillId:"recreation-play",xp:5,source:"sound-garden-reflection",metadata:{rewardEventId:"song"},at}]}};
+const archiveCtx=vm.createContext({window:{},state:stored,archivingSkillRows:false,console});
+vm.runInContext(extract("archiveSkillRows"),archiveCtx);
+archiveCtx.archiveSkillRows("reward",[{id:"song"}]);archiveCtx.archiveSkillRows("reward",[{id:"song"}]);
+assert.equal(stored.skills.archivedPracticeV1["reward:song"][1],5);
+assert.equal(stored.skills.archivedPracticeV1Version,1);
+console.log("P4a retention: actual trim hook archives a previously earned receipt exactly once.");

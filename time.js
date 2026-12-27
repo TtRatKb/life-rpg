@@ -443,7 +443,7 @@
   function marginalWorkReward(beforeEffective, addedEffective) {
     const before = Math.max(0,Number(beforeEffective||0));
     const after = before + Math.max(0,Number(addedEffective||0));
-    const story = Math.max(0, cumulativeStory(after) - cumulativeStory(before));
+    const story = Math.max(0,(Math.round(cumulativeStory(after)*100)-Math.round(cumulativeStory(before)*100))/100);
     const xp = Math.max(0, Math.round(cumulativeXp(after))-Math.round(cumulativeXp(before)));
     const coins = Math.max(0, Math.round(cumulativeCoins(after))-Math.round(cumulativeCoins(before)));
     return { xp, coins, storyEnergyBase: Math.round(story * 100) / 100 };

@@ -438,13 +438,23 @@
     archivingSkillRows = true;
     try {
       const ids = new Set(rows.map(r => String(r?.id || "")));
-      let candidates = state.skills.events || [];
-      try { candidates=window.LifeRPGSkills?.deriveForArchive?.() || candidates; } catch(error){console.warn("Skill archive uses last saved practice",error);}
-      const archive = state.skills.archivedPracticeV1 ||= {};
+      const saved = state.skills.events || [];
+      let candidates=saved;
+      try {
+        const derived=window.LifeRPGSkills?.deriveForArchive?.() || [];
+        const byId=new Map(derived.map(e=>[e.id,e]));
+        for(const e of saved)byId.set(e.id,e);
+        candidates=[...byId.values()];
+      } catch(error){console.warn("Skill archive uses last saved practice",error);}
+      const archive = state.skills.archivedPracticeV1 || {};
       for (const e of candidates) {
         const match = kind === "reward" ? e.id?.startsWith("reward:") && ids.has(String(e.metadata?.rewardEventId || e.id.slice(7))) && e.source !== "book-journal"
           : (e.source === kind || (kind==="game"&&e.source==="steam-playtime")) && (ids.has(String(e.sourceId)) || ids.has(String(e.id).slice(kind.length+1)));
-        if (match && e.id && e.skillId && Number(e.xp)>0 && !Object.hasOwn(archive,e.id)) archive[e.id]=[e.skillId,Number(e.xp),e.at];
+        if (match && e.id && e.skillId && Number(e.xp)>0 && !Object.hasOwn(archive,e.id)){
+          archive[e.id]=[e.skillId,Number(e.xp),e.at];
+          state.skills.archivedPracticeV1Version=Number(state.skills.archivedPracticeV1Version||0)+1;
+          state.skills.archivedPracticeV1=archive;
+        }
       }
     } finally { archivingSkillRows = false; }
   }
@@ -941,7 +951,7 @@
       state.stats[event.capability] = Math.max(0, Number(state.stats[event.capability] || 0) - Math.max(0, Number(event.statXP || 0)));
     }
     state.rewardLedger.events.splice(index, 1);
-    if(state.skills?.archivedPracticeV1) delete state.skills.archivedPracticeV1["reward:"+eventId];
+    if(state.skills?.archivedPracticeV1 && Object.hasOwn(state.skills.archivedPracticeV1,"reward:"+eventId)){delete state.skills.archivedPracticeV1["reward:"+eventId];state.skills.archivedPracticeV1Version=Number(state.skills.archivedPracticeV1Version||0)+1;}
     refreshRewardResourceNumbers();
     return true;
   }
