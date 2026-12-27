@@ -3298,7 +3298,9 @@
       (row.options?.length>1||row.status==="review"?'<label>Match<select data-meta-choice="'+escAttr(book.id)+'" '+(busy||row.status==="done"?"disabled":"")+'><option value="-1">Choose after verifying</option>'+row.options.map((o,i)=>'<option value="'+i+'" '+(i===row.choice?"selected":"")+'>'+esc(o.label)+'</option>').join("")+'</select></label>':choice?'<small>'+esc(choice.label)+'</small>':"")+fields+tagText+'</article>';
     }).join("");
     if(host.dataset.markup!==html){host.innerHTML=html;host.dataset.markup=html;}
-    byId("libraryMetadataApply").disabled=busy||!rows.some(x=>x.row.selected&&x.row.options?.[x.row.choice]&&x.row.status!=="done");
+    const selected=(metadataMode==="ai"?metadataAIPreview:all.map(x=>x.row)).filter(r=>r.selected&&r.options?.[r.choice]&&r.status!=="done").length;
+    byId("libraryMetadataApply").disabled=busy||!selected;
+    byId("libraryMetadataApply").textContent=selected?"Save "+selected+" selected changes":"Save selected changes";
     byId("libraryMetadataSelect").disabled=busy;byId("libraryMetadataClear").disabled=busy;
     byId("libraryMetadataMode").value=metadataMode;byId("libraryMetadataMode").disabled=busy;
     byId("libraryMetadataAI").hidden=metadataMode!=="ai";
@@ -3422,12 +3424,13 @@
     byId("libraryMetadataPrev").addEventListener("click",()=>{metadataPage--;renderMetadataEnrichment();});
     byId("libraryMetadataNext").addEventListener("click",()=>{metadataPage++;renderMetadataEnrichment();});
     const activeRows=()=>metadataMode==="ai"?metadataAIPreview:metadataRows().map(x=>x.row);
-    for(const [id,value] of [["libraryMetadataSelect",true],["libraryMetadataClear",false]])byId(id).addEventListener("click",()=>{for(const r of activeRows())r.selected=value&&r.status==="ready"&&!!r.options?.[r.choice];renderMetadataEnrichment();});
+    for(const [id,value] of [["libraryMetadataSelect",true],["libraryMetadataClear",false]])byId(id).addEventListener("click",()=>{for(const r of activeRows())r.selected=value&&r.status==="ready"&&!!r.options?.[r.choice];if(metadataMode==="catalog"&&!metadataSave())metadataStatus("Selection could not be saved locally.");renderMetadataEnrichment();});
     byId("libraryMetadataRows").addEventListener("change",e=>{
       const id=e.target.dataset.metaSelect||e.target.dataset.metaChoice;if(!id)return;
       const row=metadataMode==="ai"?metadataAIPreview.find(r=>r.id===id):metadataState().rows[metadataKey(id)];
       if(!row||row.status==="done")return;
       if(e.target.dataset.metaChoice!==undefined){row.choice=Number(e.target.value);row.selected=row.choice>=0;}else row.selected=e.target.checked;
+      if(metadataMode==="catalog"&&!metadataSave())metadataStatus("Selection could not be saved locally.");
       renderMetadataEnrichment();
     });
     byId("libraryMetadataApply").addEventListener("click",applyMetadataSelections);
