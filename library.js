@@ -24,6 +24,11 @@
   let discoveryTags = [], discoveryMode = "all", discoveryVocabulary = {};
   const METADATA_FIELDS=["description","author","series","seriesNumber","isbn","totalPages","publisher","publishYear","language"];
   const METADATA_GROUPS=["general","character","relationship","setting","experience"];
+  const providerLabels={quota:"HTTP 429 / quota",auth:"HTTP 401/403 / access denied",server:"server error",network:"network / CORS (browser cannot distinguish)",timeout:"request timed out",parsing:"invalid response / parsing",http:"HTTP error",paused:"provider paused",canceled:"canceled"};
+  const scanResponseCache=new Map(),providerCooldown=new Map();
+  const RESEARCH_FIELDS=["description",...METADATA_GROUPS,"totalPages","isbn","series","seriesNumber","publisher","publishYear","language"];
+  const RESEARCH_EDITION=["totalPages","isbn","publisher","publishYear","language"];
+  const RESEARCH_LABELS={description:"Spoiler-free description",...DISCOVERY_GROUPS,totalPages:"Page count",isbn:"ISBN",series:"Series",seriesNumber:"Volume / book number",publisher:"Publisher",publishYear:"Publication year",language:"Language"};
   const METADATA_AI_SIZE=25, METADATA_PAGE=20;
   let metadataController=null, metadataPage=0, metadataAIBatch=[], metadataAIPreview=[], metadataMode="catalog", metadataAIroot=null,metadataAISeen=new Set();
   let metadataScan=newProviderScan();
@@ -1939,7 +1944,6 @@
     const status=error?.httpStatus;
     return status===429?"quota":status===401||status===403?"auth":status>=500?"server":status?"http":"network";
   }
-  const providerLabels={quota:"HTTP 429 / quota",auth:"HTTP 401/403 / access denied",server:"server error",network:"network / CORS (browser cannot distinguish)",timeout:"request timed out",parsing:"invalid response / parsing",http:"HTTP error",paused:"provider paused",canceled:"canceled"};
   function providerSummary(details=[]){
     return [...new Set(details.filter(d=>d.code!=="success"&&d.code!=="no-hit").map(d=>d.provider+" "+d.stage+": "+(providerLabels[d.code]||d.code)+(d.status?" ("+d.status+")":"")))].join(" · ");
   }
@@ -1966,7 +1970,6 @@
     }
   }
   function newProviderScan(){return {blocked:new Set(),last:{},errors:{},reasons:{},details:[]};}
-  const scanResponseCache=new Map(),providerCooldown=new Map();
   function waitForProvider(ms,signal){
     if(signal?.aborted)return Promise.reject(providerError("canceled"));
     if(!ms)return Promise.resolve();
@@ -3459,9 +3462,6 @@
     metadataStatus(applied+" updated · "+skipped+" unchanged / stale. "+(saved?"Saved without changing reading progress or rewards.":"Save failed; keep this page open."));
     dispatchChange("book-metadata-apply");
   }
-  const RESEARCH_FIELDS=["description",...METADATA_GROUPS,"totalPages","isbn","series","seriesNumber","publisher","publishYear","language"];
-  const RESEARCH_EDITION=["totalPages","isbn","publisher","publishYear","language"];
-  const RESEARCH_LABELS={description:"Spoiler-free description",...DISCOVERY_GROUPS,totalPages:"Page count",isbn:"ISBN",series:"Series",seriesNumber:"Volume / book number",publisher:"Publisher",publishYear:"Publication year",language:"Language"};
   const researchKind=b=>b.kind||"book";
   function researchTags(root,id,group){
     const row=(root.bookJournalV1?.entries||[]).find(r=>String(r.bookId)===String(id));
