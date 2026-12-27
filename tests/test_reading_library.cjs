@@ -148,7 +148,7 @@ creativeRoot.bookJournalV1={moodBoards:[{items:[{assetId:first.assetId}]}]};
 assert.equal(ca.used(creativeRoot,first.assetId),true);
 creativeRoot.bookJournalV1={};creativeRoot.journalAtelierV1={daily:{day:[{assetKey:first.assetId}]}};
 assert.equal(ca.used(creativeRoot,first.assetId),true);
-assert.ok(html.includes("creative-assets.js?v=2")&&worker.includes("creative-assets.js?v=2"));
+assert.ok(html.includes("creative-assets.js?v=3")&&worker.includes("creative-assets.js?v=3"));
 // Decor placements are arrangement-local, normalized and responsive to filtered book identities.
 const decorated=api.shelfDefault();
 decorated.arrangements[0].decorations=[
@@ -243,7 +243,7 @@ assert.equal(members[0].title,"First");
 assert.equal(members[0].totalPages,null,"conflicting metadata stays unknown");
 assert.equal(members[1].seriesNumber,"2");
 assert.match(html,/id="bookCatalogEnrich"/);
-assert.ok(worker.includes("book-catalog.css?v=17"));
+assert.ok(worker.includes("book-catalog.css?v=18"));
 
 assert.ok(api.authorMatches("Kathryn Moon","Catherine Moon"));
 assert.ok(!api.authorMatches("Kathryn Jones","Catherine Moon"));
@@ -439,7 +439,7 @@ for (const id of ["bookKind", "libraryKindFilters", "bookCurrentChapter", "bookT
   assert.match(html, new RegExp(`id="${id}"`));
 }
 for (const name of ["library.js", "daily.js", "shop.js"]) {
-  const version = name === "library.js" ? "0.31.4-refocus-economy1" : name === "shop.js" ? "0.31.4-coin-reset1" : "0.31.4-refocus-economy1";
+  const version = "0.31.4-reading-duplicates1";
   assert.ok(html.includes(`${name}?v=${version}`));
   assert.ok(worker.includes(`${name}?v=${version}`));
 }
@@ -575,3 +575,44 @@ assert.equal(completed.readingHistory[0].finishedAt,1);
 assert.equal(completed.readingHistory[1].finishedAt,completed.finishedAt);
 assert.throws(()=>api.applyReadingDates(completed,"2025-02-30","2025-03-01",new Date(2026,0,1).getTime()),/real date/);
 assert.throws(()=>api.applyReadingDates(completed,"2025-02-03","2025-02-01",new Date(2026,0,1).getTime()),/before/);
+
+
+// C3: stable aliases, distinct editions/runs, both journal receipts, rollback and undo.
+{
+  const w={};vm.runInNewContext(fs.readFileSync(path.join(root,"library-duplicates.js"),"utf8"),{window:w});
+  const c=w.LifeRPGLibraryDuplicates, clone=x=>JSON.parse(JSON.stringify(x));
+  window.LifeRPGLibraryDuplicates=c;
+  assert.equal(api.duplicateCandidates({title:"Same Book",author:"Writer"},[{id:"same",title:"Same Book",author:"Writer"}]).exact.id,"same");
+  assert.equal(api.duplicateCandidates({title:"Same Book",author:"Writer",isbn:"123"},[{id:"same",title:"Same Book",author:"Writer",isbn:"456"}]).exact,null);
+  const left={id:"a",title:"A Long Story",author:"",totalPages:300,status:"finished",finishedAt:100,readingHistory:[{id:"run",finishedAt:100}],currentPage:300,role:"fun"};
+  const right={id:"b",title:"A Long Story: A Tale",author:"Writer",totalPages:300,status:"finished",finishedAt:200,readingHistory:[{id:"run",finishedAt:200}],currentPage:300,role:"knowledge",coverUrl:"https://example.com/cover.jpg"};
+  assert.ok(c.match(left,right));assert.equal(c.match({...left,author:"Other"},right),null);
+  assert.equal(c.match({...left,seriesNumber:"1"},{...right,seriesNumber:"2"}),null);
+  assert.equal(c.match({...left,isbn:"123",author:"Writer"},{...right,title:left.title,isbn:"456"}).exact,false);
+  const a={bookId:"a",ratings:{overall:4},notes:[{id:"n",text:"A"}],receipts:{writing50:{eventId:"e1"}},quotes:[{id:"q",text:"A"}]};
+  const b={bookId:"b",ratings:{overall:5},notes:[{id:"n",text:"B",readId:"run"}],receipts:{writing50:{eventId:"e2"}},quotes:[{id:"q",text:"B"}]};
+  const data={bookLibrary:{items:[left,right],logs:[{id:"logA",bookId:"a",readId:"run"},{id:"logB",bookId:"b",readId:"run"}],shelfCustomization:{arrangements:[{orderedBookIds:["b","a"]}],bookOverrides:[{id:"a",color:"red"},{id:"b",color:"blue"}]}},bookJournalV1:{entries:[a,b],personalFavorites:{books:[{bookId:"b"}]},readingAdventure2027:{completed:{challenge:{bookId:"b"}}}},shop:{items:[{id:"shop",linkedType:"book",linkedId:"b"}]},dailyPlanner:{picks:[{sourceType:"book",sourceId:"b"}]},rewardLedger:{events:[{id:"reward",source:"book-finish",sourceId:"b"}]}};
+  const before=clone(data),preview=c.mergePreview(data,"a","b");
+  assert.throws(()=>c.merge(data,"a","b",{},preview.guard),/Choose/);
+  const choices=Object.fromEntries(preview.fields.map(f=>[f.path,f.path==="journal.ratings.overall"||f.path==="shelf"?"source":"target"]));
+  const next=c.merge(data,"a","b",choices,preview.guard,{milestones:()=>[{key:"writing150",earned:true}]});
+  const api2={getState:()=>data,saveState:()=>true};
+  assert.throws(()=>c.commit(data,next,"test",{...api2,saveState:()=>false}),/Save failed/);
+  assert.deepEqual(clone(data),before);
+  c.commit(data,next,"test",api2);
+  assert.equal(data.bookLibrary.items.length,1);assert.equal(c.resolve(data,"b"),"a");
+  assert.equal(data.bookLibrary.items[0].author,"Writer");assert.equal(data.bookLibrary.items[0].readingHistory.length,2);
+  assert.equal(data.bookLibrary.logs[1].originalBookId,"b");assert.notEqual(data.bookLibrary.logs[1].readId,"run");
+  const journal=data.bookJournalV1.entries[0];assert.equal(journal.ratings.overall,5);assert.equal(journal.notes.length,2);assert.equal(journal.quotes.length,2);
+  assert.equal(journal.mergedReceiptHistory[0].receipt.eventId,"e2");assert.ok(journal.mergeSuppressedMilestones.includes("writing150"));
+  assert.equal(data.bookJournalV1.personalFavorites.books[0].bookId,"a");assert.equal(data.bookJournalV1.readingAdventure2027.completed.challenge.bookId,"a");
+  assert.equal(data.shop.items[0].linkedId,"a");assert.equal(data.dailyPlanner.picks[0].sourceId,"a");assert.deepEqual(data.rewardLedger,before.rewardLedger);
+  assert.equal(data.bookLibrary.shelfCustomization.bookOverrides[0].color,"blue");
+  const persisted=clone(data);Object.assign(data,persisted);c.undo(data,api2);
+  assert.deepEqual(clone(data),before);
+  c.commit(data,c.removal(data,"b","deleted"),"trash",api2);assert.equal(c.active(data,"b"),undefined);assert.equal(c.historical(data,"b").title,right.title);
+  assert.equal(data.bookLibrary.logs.length,2);assert.equal(data.bookJournalV1.entries.length,2);
+  data.bookLibrary.items[0].title="Changed";assert.throws(()=>c.undo(data,api2),/changed/);
+  c.commit(data,c.restore(data,"b"),"restore",api2);assert.equal(c.active(data,"b").id,"b");
+  console.log("C3 synthetic merge, receipts, failed save, undo and recoverable trash passed.");
+}

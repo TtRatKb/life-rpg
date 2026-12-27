@@ -368,17 +368,17 @@
     }
 
     // Reading logs.
-    const books = root.bookLibrary?.items || [];
+    const books = window.LifeRPGLibraryDuplicates?.historicalBooks(root) || root.bookLibrary?.items || [];
     (root.bookLibrary?.logs || []).filter(log => String(log.date || dateKey(new Date(log.at || 0))) === key).forEach(log => {
       const book = books.find(item => item.id === log.bookId);
-      const event = takeEvent(log.rewardEventId, "library", log.bookId || null);
+      const event = takeEvent(log.rewardEventId, "library", log.originalBookId || log.bookId || null);
       const detailBits = [];
       if (number(log.pages)) detailBits.push(`${trim(log.pages)} pages`);
       if (number(log.minutes)) detailBits.push(formatDuration(log.minutes));
       if (log.chapter) detailBits.push("chapter logged");
       rows.push({
-        id: `book-${log.id || Math.random()}`, skillEventId: `book:${log.id || `${book?.id}:${log.at || log.createdAt}`}`, rewardEventId: event?.id || null, at: toIso(log.at) || event?.at || `${key}T12:00:00`, category: "library", icon: "📚", sourceLabel: "Reading",
-        title: book?.title || event?.label || "Reading session", detail: detailBits.join(" · ") || "Reading progress logged",
+        id: `book-${log.id || Math.random()}`, skillEventId: `book:${log.id || `${log.originalBookId||book?.id}:${log.at || log.createdAt}`}`, rewardEventId: event?.id || null, at: toIso(log.at) || event?.at || `${key}T12:00:00`, category: "library", icon: "📚", sourceLabel: "Reading",
+        title: log.originalBookTitle || book?.title || event?.label || "Reading session", detail: detailBits.join(" · ") || "Reading progress logged",
         reward: event ? rewardFromEvent(event) : rewardFromLog(log), rewardKnown: Boolean(event || hasRewardFields(log)), realm: event?.realm || null, capability: event?.capability || "knowledge",
         duplicate: Boolean(event?.duplicate || log.deduped), migrated: Boolean(event?.migrated), why: event?.duplicate ? dedupeWhy(event) : null
       });

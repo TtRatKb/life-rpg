@@ -3735,7 +3735,7 @@
 
     if (type === "book") {
       const goal = pick.bookGoal || bookGoal(findBook(pick.sourceId) || {}, pick.slot, todayRecord()?.checkIn || {});
-      const logs = bookLogs(pick.sourceId).filter(log => timeFromValue(log.at) >= start);
+      const logs = bookLogs(pick.sourceId).filter(log => timeFromValue(log.at) >= start && (!pick.originalBookId || (log.originalBookId||log.bookId)===pick.originalBookId || timeFromValue(log.at)>=pick.bookMergedAt));
       if (goal.type === "chapter") {
         const count = logs.filter(log => log.chapter).length;
         const unit = goal.unit === "volume" ? "volume" : "chapter";
@@ -3814,7 +3814,9 @@
     for (const pick of day.picks||[]) {
       if (!pick.individualBonus || !completionSupportsBonus(pick)) continue;
       const sourceId=prefix+(pick.bonusIdentity||bonusIdentity(pick));
-      if (records[sourceId] || (!day.economyPlanVersion && Object.keys(records).length>=MAX_PICK_BONUSES)) continue;
+      const identity=sourceId.slice(prefix.length),core=window.LifeRPGLibraryDuplicates;
+      const alreadyMerged=identity.startsWith("book:")&&core&&Object.keys(records).some(k=>k.startsWith(prefix+"book:")&&core.resolve(app.getState(),k.slice((prefix+"book:").length))===core.resolve(app.getState(),identity.slice(5)));
+      if (records[sourceId] || alreadyMerged || (!day.economyPlanVersion && Object.keys(records).length>=MAX_PICK_BONUSES)) continue;
       const reward=app.awardActivity?.({source:"daily-pick-bonus",sourceId,label:"Daily Plan · individual action",coins:day.economyPlanVersion?PICK_BONUS_COINS:3,xp:0,realmXP:0,statXP:0,storyEnergyBase:0,progressionRelevant:false,skipAddOnRewards:true,metadata:{pickKey:sourceId,completedForDate:todayKey()}});
       if(!reward?.eventId) continue;
       records[sourceId]={eventId:reward.eventId,coins:Number(reward.coins||0)};changed=true;awarded=true;

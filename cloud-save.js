@@ -867,9 +867,9 @@ function progressScore(state) {
   const habitLogs = Array.isArray(state?.habits?.completions) ? state.habits.completions.length : 0;
   const adventures = Array.isArray(state?.sideAdventures?.items) ? state.sideAdventures.items.length : 0;
   const adventureLogs = Array.isArray(state?.sideAdventures?.logs) ? state.sideAdventures.logs.length : 0;
-  const books = Array.isArray(state?.bookLibrary?.items) ? state.bookLibrary.items.length : 0;
+  const books = (Array.isArray(state?.bookLibrary?.items) ? state.bookLibrary.items.length : 0) + (Array.isArray(state?.bookLibrary?.removedBooks) ? state.bookLibrary.removedBooks.length : 0);
   const bookLogs = Array.isArray(state?.bookLibrary?.logs) ? state.bookLibrary.logs.length : 0;
-  const bookJournals = Array.isArray(state?.bookJournalV1?.entries) ? state.bookJournalV1.entries.length : 0;
+  const bookJournals = (Array.isArray(state?.bookJournalV1?.entries) ? state.bookJournalV1.entries.length : 0) + (Array.isArray(state?.bookLibrary?.removedBooks) ? state.bookLibrary.removedBooks.filter(r=>r.originalJournal&&r.hadTargetJournal).length : 0);
   const games = Array.isArray(state?.gameLibrary?.items) ? state.gameLibrary.items.length : 0;
   const gameLogs = Array.isArray(state?.gameLibrary?.logs) ? state.gameLibrary.logs.length : 0;
   const plannerDays = state?.dailyPlanner?.days && typeof state.dailyPlanner.days === "object"
@@ -935,6 +935,7 @@ function summarizeState(state, savedAt = null) {
   const activityCount = questCount + externalCount + habitCount + adventureCount + bookCount + gameCount + timeCount;
   const collectionCount =
     (Array.isArray(state?.bookLibrary?.items) ? state.bookLibrary.items.length : 0) +
+    (Array.isArray(state?.bookLibrary?.removedBooks) ? state.bookLibrary.removedBooks.length : 0) +
     (Array.isArray(state?.gameLibrary?.items) ? state.gameLibrary.items.length : 0) +
     (Array.isArray(state?.sideAdventures?.items) ? state.sideAdventures.items.length : 0) +
     (Array.isArray(state?.habits?.items) ? state.habits.items.length : 0);
