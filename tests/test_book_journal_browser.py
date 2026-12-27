@@ -653,7 +653,9 @@ class BookJournalBrowserTests(unittest.TestCase):
         p.locator("#mobileCloudGate").evaluate("(e)=>e.classList.add('hidden')")
         p.locator('[data-library-detail="single"]').click()
         p.locator("#libraryBookDetail [data-book-edit]").click()
+        p.wait_for_function("document.activeElement?.id === 'bookTitle'")
         p.locator("#bookDescription").fill("A quiet town hides an unexpected secret.")
+        self.assertEqual("A quiet town hides an unexpected secret.",p.locator("#bookDescription").input_value())
         p.locator('#bookForm button[type="submit"]:not([data-save-another])').click()
         self.assertEqual("A quiet town hides an unexpected secret.",p.evaluate("LifeRPGLibrary.findBook('single').description"))
         if p.locator("#libraryBookDetail").is_visible():
