@@ -365,6 +365,55 @@ class BookJournalBrowserTests(unittest.TestCase):
         p.locator("#librarySearch").fill("black cat")
         self.assertEqual(0,p.locator('[data-library-detail="m"]').count())
 
+    def test_local_json_file_long_review_roundtrip(self):
+        p=self.page
+        p.locator("[data-bj-close]").click()
+        p.evaluate("LifeRPGBookJournal.open('audio','ratings')")
+        p.locator("[data-bj-rating=overall]").select_option("4.5")
+        p.locator("[data-bj-tab=import]").click()
+        fields={k:k+' — “quoted” ✨\nSecond line.' for k in ("review","first","thoughts","characters","moments","theories","loved","disliked","impact","final")}
+        fields["review"]="".join(f"Paragraph {i}: A longer original reading reflection.\n" for i in range(520))+"END ✨"
+        self.assertGreater(len(fields["review"]),20000)
+        payload={"schema":"life-rpg-book-notes-v1","bookId":"audio","ratings":{"overall":1},"prompts":fields,"notes":[{"text":"Diary line 1\nDiary line 2","position":"Chapter 4","date":"2026-01-02"}],"quotes":[{"text":"Exact quote ✨","comment":"My margin note"}],"characters":[{"name":"Example","personality":"Funny\nKind","favorite":True}]}
+        file={"name":"reading.json","mimeType":"application/json","buffer":json.dumps(payload,ensure_ascii=False).encode()}
+        p.locator("[data-bj-import-file]").set_input_files(file)
+        p.locator("[data-bj-apply]").wait_for()
+        self.assertIn("existing value kept",p.locator("[data-bj-content]").inner_text())
+        self.assertEqual(0,p.evaluate("LifeRPGApp.getState().bookJournalV1?.entries?.length||0"))
+        p.locator("[data-bj-apply]").click()
+        p.locator("[data-bj-save]").click()
+        p.reload(wait_until="domcontentloaded")
+        p.wait_for_function("window.LifeRPGBookJournal")
+        p.evaluate("LifeRPGBookJournal.open('audio','thoughts')")
+        for k,value in fields.items():
+            self.assertEqual(value,p.locator(f"[data-bj-prompt={k}]").input_value())
+        p.locator("[data-bj-nav] [data-bj-tab=notes]").click()
+        self.assertEqual(payload["notes"][0]["text"],p.locator('[data-bj-entry="notes:0:text"]').input_value())
+        p.locator("[data-bj-nav] [data-bj-tab=ratings]").click()
+        self.assertEqual("4.5",p.locator("[data-bj-rating=overall]").input_value())
+        p.locator("[data-bj-nav] [data-bj-tab=import]").click()
+        p.locator("[data-bj-import-file]").set_input_files(file)
+        p.locator("[data-bj-apply]").wait_for()
+        self.assertTrue(p.locator("[data-bj-apply]").is_disabled())
+        p.locator("[data-bj-import-text]").fill("not json")
+        p.locator("[data-bj-preview]").click()
+        self.assertIn("Invalid JSON",p.locator("[data-bj-import-feedback]").inner_text())
+        self.assertEqual(0,p.locator("[data-bj-apply]").count())
+        p.locator("[data-bj-nav] [data-bj-tab=memory]").click()
+        chunks=[]
+        for _ in range(180):
+            for page in p.locator(".bj-reading-page").all():
+                heading=page.locator("h2")
+                if heading.count() and heading.text_content().startswith("My Reading Journal"):
+                    chunks.extend(page.locator(".bj-reading-text").all_text_contents())
+            button=p.locator(".bj-reading-turn button").last
+            if button.is_disabled():
+                break
+            button.click()
+        else:
+            self.fail("Page turns did not finish")
+        self.assertEqual("".join(fields.values()),"".join(chunks))
+
     def test_character_collection_import_and_reload(self):
         p=self.page
         p.locator("[data-bj-tab=characters]").click()

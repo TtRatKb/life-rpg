@@ -440,7 +440,7 @@
     register("Review");
     const tags=allTags(draft),overall=val(draft.ratings.overall);
     add('<h2>Book Review</h2><div class="bj-reading-portrait">'+cover(book)+'<div><h3>'+esc(book.title)+'</h3><p>'+esc(book.author||"")+'</p><p>'+esc(book.series||"")+'</p><p>'+esc(book.status||"")+'</p>'+dates+'</div></div><div class="bj-reading-overall"><h3>Overall enjoyment</h3><div>'+stars(overall)+'</div>'+link("ratings","Edit ratings")+'</div><h3>Tags &amp; tropes</h3><div class="bj-reading-tags">'+tags.slice(0,8).map(t=>'<span>'+esc(t)+'</span>').join("")+(tags.length>8?'<span>+'+(tags.length-8)+' more</span>':"")+'</div>'+link("tags","Choose tags")+'<div class="bj-reading-quick">'+link("import","Import voice notes")+favoriteControls(book,draft.bookId)+'</div>');
-    prose("My Reading Journal","thoughts","Edit reflection",PROMPTS.filter(([k])=>String(draft.prompts[k]||"").trim()).map(([k,l])=>({title:k==="review"?"My thoughts":l,text:draft.prompts[k]})),"Your first reflection is waiting for you.");
+    prose("My Reading Journal","thoughts","Edit reflection",PROMPTS.filter(([k])=>String(draft.prompts[k]||"").trim()).map(([k,l])=>({title:l,text:draft.prompts[k]})),"Your first reflection is waiting for you.");
     register("Ratings");
     add(header("My Ratings","ratings","Edit ratings")+'<div class="bj-reading-section">'+ratingKeys(book).map(k=>'<div class="bj-reading-rating"><span>'+esc(TITLES[k])+'</span><span>'+stars(val(draft.ratings[k]))+'</span></div>').join("")+'</div>');
     add(header("Reading vibes","ratings","Edit vibes")+'<div class="bj-reading-section">'+Object.entries(FEELS).map(([k,l])=>{const n=feel(draft.feels[k]);return '<div class="bj-reading-rating"><span>'+esc(l)+'</span><span class="bj-reading-vibes">'+(n===null?"—":'●'.repeat(n)+'○'.repeat(5-n)+' <small>'+n+'/5</small>')+'</span></div>';}).join("")+'</div>');
@@ -492,7 +492,7 @@
     }
     const next = copy(record);
     next.characters = arr(next.characters);
-    const changes = [], skipped = [];
+    const changes = [], skipped = [], unchanged = [];
     const keyOf = name => String(name || "").trim().normalize("NFKC").replace(/\s+/gu, " ").toLowerCase();
     for (const row of data.characters) {
       const name = typeof row?.name === "string" ? row.name.trim() : "";
@@ -502,39 +502,39 @@
         character = { id: id(), name, tags: [], favorite: false };
         next.characters.push(character);
         changes.push(name);
-      }
+      } else unchanged.push("Character: "+name);
       for (const [field, label] of Object.entries(CHARACTER_FIELDS)) {
-        const value = typeof row[field] === "string" ? row[field].trim() : "";
-        if (!value) continue;
-        if (value.length > 12000) throw Error(name + " · " + label + " exceeds 12,000 characters.");
+        const value = typeof row[field] === "string" ? row[field] : "";
+        if (!value.trim()) continue;
         if (!String(character[field] || "").trim()) {
           character[field] = value;
           changes.push(name + " · " + label + ": " + value);
         } else if (character[field] !== value) {
-          skipped.push(name + " · " + label + " (existing text kept)");
-        }
+          skipped.push(name + " · " + label + " — existing: " + character[field] + "\nIncoming (not applied): " + value);
+        } else unchanged.push(name+" · "+label+": "+value);
       }
       const existing = tagList(character.tags);
       const known = new Set(existing.map(tag => tag.toLowerCase()));
-      const added = tagList(arr(row.tags).slice(0, 30).filter(tag => typeof tag === "string" && tag.length <= 100))
+      const added = tagList(row.tags)
         .filter(tag => !known.has(tag.toLowerCase()));
       if (added.length) {
-        character.tags = [...existing, ...added];
+        character.tags = [...arr(character.tags), ...added];
         changes.push(name + " · Tags: " + added.join(", "));
       }
+      for(const tag of tagList(row.tags))if(known.has(tag.toLowerCase()))unchanged.push(name+" · Tags: "+tag);
       const rating = typeof row.rating === "number" ? val(row.rating) : null;
       if (rating !== null && val(character.rating) === null) {
         character.rating = rating;
         changes.push(name + " · Rating: " + rating + "/5");
       } else if (rating !== null && rating !== val(character.rating)) {
-        skipped.push(name + " · Rating (existing rating kept)");
-      }
+        skipped.push(name + " · Rating — existing: " + character.rating + "\nIncoming (not applied): " + rating);
+      } else if(rating!==null)unchanged.push(name+" · Rating: "+rating);
       if (row.favorite === true && !character.favorite) {
         character.favorite = true;
         changes.push(name + " · Favourite");
-      }
+      } else if(typeof row.favorite==="boolean"){if(row.favorite===Boolean(character.favorite))unchanged.push(name+" · Favourite: "+row.favorite);else skipped.push(name+" · Favourite — existing: "+character.favorite+"; incoming: "+row.favorite);}
     }
-    return { next, changes, skipped };
+    return { next, changes, skipped, unchanged };
   }
 
   function characterEditor() {
@@ -582,65 +582,170 @@
       <div class="bj-entry-list" data-bj-character-cards>${characterCards()}</div>`;
   }
 
+  const IMPORT_MAX=200000;
   function importPrompt(record,book) {
     return [
-      "Act as my reading journal interviewer. FIRST wait for my voice message. I may ramble about the whole book, story, relationship, characters and reading experience in one go. Keep my own tone and language, including enthusiasm. Do not invent details, ratings, quotes, tags or opinions. Ask a small grouped set of follow-up questions ONLY about meaningful gaps not already answered, e.g. a rating if I want one, interesting moments or favourite characters. Never repeat questions I already answered; let me skip any question. Do not ask me to repeat a separate character interview. If I say DNF, ask what didn't work and why I stopped, not ending questions. If I say TBR, only tag if requested. After I say EXPORT (or that I am done), return exactly ONE JSON object, no commentary. Sort my thoughts into the matching reflection fields, and named character profiles. Keep a natural free review if I actually gave one; avoid pasting the same paragraph into several fields. Omit unanswered fields, never fill placeholders.",
+      "Act as my reading journal interviewer for this entire book. FIRST wait for my free voice or text ramble. I may talk about the whole book, story, relationship, characters and reading experience in one go. Sort my thoughts into the actual fields below, including a natural general review in prompts.review. Retain all meaningful unmatched thoughts there. Keep my own tone, enthusiasm and language; personal reading experience in past tense where natural, character descriptions may use present tense. Do not duplicate prose across fields or invent details, opinions, ratings, quotes or tags. Ask only a small grouped set of meaningful unanswered questions, never ask again about what I already answered, and let me skip any question. No separate character interview or question-by-question workflow. For DNF ask why I stopped, never about the ending. For TBR (want), only tag if requested. Do not require ratings; existing manual ratings are preserved by the importer.",
+      "When I say EXPORT or that I am done, produce exactly one complete, valid JSON object, no commentary. If supported, provide the complete object as a downloadable .json file; otherwise return raw JSON only (not multiple objects or fragments). Escape line breaks and quotation marks correctly within JSON strings. Do not truncate long reviews. Omit unanswered fields, never fill placeholders.",
       JSON.stringify({schema:"life-rpg-book-notes-v1",bookId:record.bookId,book:{title:book.title,author:book.author},ratings:{},feels:{},tagGroups:{character:[],relationship:[],setting:[],experience:[]},tags:[],prompts:{},notes:[],quotes:[],characters:[]},null,2),
-      "Keep bookId and schema exactly. Current reading status: "+(book.status||"unknown")+". Rating keys: "+ratingKeys(book).join(", ")+" (0.5–5 in half-stars, only if explicitly given). Intensity keys (whole numbers 0–5): "+Object.keys(FEELS).join(", ")+". Reflection keys and meanings: "+PROMPTS.map(p=>p[0]+" = "+p[1]).join("; ")+". Each diary or quote object can contain text, position and date (YYYY-MM-DD if known); quotes only exact text I supply. Each character object may contain name (required), personality, whyILoveThem, moments, quotes, tags, rating and favorite (true only if explicitly named a favourite). Use distinct, first-person character reflections. No receipts, XP, IDs for notes, or unrelated fields. Never invent or pad content. Prefer existing tags. MMC/FMC qualifiers only if supported; otherwise neutral. Do not add a synonym when an existing tag fits.",
+      "Keep bookId and schema exactly. Current reading status: "+(book.status||"unknown")+". Rating keys: "+ratingKeys(book).map(k=>k+" = "+TITLES[k]).join("; ")+" (0.5–5 in half-stars, only if explicitly given). Intensity keys (whole numbers 0–5): "+Object.entries(FEELS).map(([k,l])=>k+" = "+l).join("; ")+". Reflection keys: "+PROMPTS.map(([k,l,h])=>k+" = "+l+" ("+h+")").join("; ")+". Write general free review in prompts.review, not a top-level review. notes is the reading diary: only actual reading-session/chapter thoughts, each with text and optional position/date (YYYY-MM-DD if known). quotes contains only exact passages I supply, each with text and optional position/date/comment (my own margin note)/favorite. Character profiles: name (required), "+Object.entries(CHARACTER_FIELDS).map(([k,l])=>k+" = "+l).join("; ")+", tags, rating and favorite (only if explicitly stated). Use distinct, first-person character reflections. No receipts, XP, IDs for notes, or unrelated fields. Prefer existing tags. MMC/FMC qualifiers only if supported; otherwise neutral. Do not add a synonym when an existing tag fits. Maximum total JSON length: "+IMPORT_MAX.toLocaleString("en")+" characters.",
       tagVocabulary()
     ].join("\n\n");
   }
-  function parseImportJson(raw){
-    const clean=raw.trim().replace(/^\uFEFF/,"");
-    try{return JSON.parse(clean);}catch{}
-    const blocks=[...clean.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi)];
-    if(blocks.length===1){try{return JSON.parse(blocks[0][1].trim());}catch{}}
-    if(!blocks.length){const start=clean.indexOf("{"),end=clean.lastIndexOf("}");if(start>=0&&end>start)try{return JSON.parse(clean.slice(start,end+1));}catch{}}
-    throw Error("Invalid JSON: no valid export found. Ask ChatGPT to EXPORT one complete JSON object, then copy it here.");
+  // Remove clipboard formatting characters only outside JSON strings, never from prose.
+  function cleanClipboard(raw){
+    let out="",quoted=false,escaped=false;
+    for(const c of raw){
+      if(quoted){out+=c;if(escaped)escaped=false;else if(c==="\\")escaped=true;else if(c==='"')quoted=false;}
+      else if(c==='"'){quoted=true;out+=c;}
+      else if(!/[\uFEFF\u200B\u200C\u200D\u2060]/u.test(c))out+=c==="\u00A0"?" ":c;
+    }
+    return out.trim();
   }
-  function prepareImport(raw,record,book) {
-    if(typeof raw!=="string"||raw.length>200000)throw Error("Paste a JSON object of at most 200,000 characters.");
-    let data;
-    data=parseImportJson(raw);
-    if(!data||!["life-rpg-book-notes-v1","life-rpg-book-characters-v1"].includes(data.schema))throw Error("Unsupported or missing schema. Use the book’s current ChatGPT prompt and ask it to EXPORT.");
-    if(data.bookId!==record.bookId)throw Error("The export belongs to another book or has no matching bookId. Copy the prompt from this book and ask ChatGPT to export using that exact bookId.");
-    if (data.schema === "life-rpg-book-characters-v1") return prepareCharacterImport(data, record);
-    const next=copy(record), changes=[], skipped=[];
-    const textValue=(value,max=20000)=>typeof value==="string"&&value.trim()&&value.length<=max?value.trim():null;
-    const setMissing=(field,key,value)=>{
-      if(value===null)return;
-      if(next[field][key]!==undefined&&next[field][key]!==null&&next[field][key]!==""){if(next[field][key]!==value)skipped.push(field+" · "+key+" (existing value kept)");return;}
-      next[field][key]=value;changes.push(field+" · "+key+": "+value);
+  function parseImportJson(raw){
+    const parse=value=>{
+      let parsed;try{parsed=JSON.parse(value);}catch{return {ok:false};}
+      // JSON.parse otherwise silently chooses the last duplicate property.
+      const stack=[],colon=/\s*:/y;
+      for(const token of value.matchAll(/"(?:\\[\s\S]|[^"\\])*"(?=\s*:)|"(?:\\[\s\S]|[^"\\])*"|[{}\[\]]/g)){
+        const t=token[0];
+        if(t==="{"||t==="[")stack.push(new Set());
+        else if(t==="}"||t==="]")stack.pop();
+        else if((colon.lastIndex=token.index+t.length,colon.test(value))){
+          const key=JSON.parse(t),keys=stack.at(-1);
+          if(keys?.has(key))throw Error("Ambiguous JSON: duplicate field "+key+". Export each field only once.");
+          keys?.add(key);
+        }
+      }
+      return {ok:true,value:parsed};
     };
-    for(const k of ratingKeys(book))if(typeof data.ratings?.[k]==="number")setMissing("ratings",k,val(data.ratings[k]));
-    for(const k of Object.keys(FEELS))if(typeof data.feels?.[k]==="number")setMissing("feels",k,feel(data.feels[k]));
-    for(const [k] of PROMPTS)setMissing("prompts",k,textValue(data.prompts?.[k]));
-    const mergeTags=(old,incoming,label,k)=>{
-      const existing=canonicalTags(old,k),known=new Set(existing.map(tagIdentity));
-      const added=canonicalTags(arr(incoming).slice(0,100).filter(x=>typeof x==="string"&&x.length<=100),k).filter(t=>!known.has(tagIdentity(t)));
-      if(added.length)changes.push(label+": "+added.join(", "));
-      return [...existing,...added];
+    let clean=raw.trim(), result=parse(clean);
+    if(!result.ok){clean=cleanClipboard(clean);result=parse(clean);}
+    if(result.ok){
+      // Some clipboard helpers copy a JSON-encoded string rather than its contents.
+      if(typeof result.value==="string")result=parse(result.value.trim());
+      if(result.ok)return result.value;
+    }
+    const fence=clean.match(/^(?:[^{}\[\]`~]*\n)?\s*(```|~~~)[ \t]*(?:json)?[ \t]*\r?\n?([\s\S]*?)\r?\n?\1[ \t]*(?:\r?\n[^{}\[\]`~]*)?$/i);
+    if(fence){result=parse(fence[2].trim());if(result.ok)return result.value;}
+    // A standalone language label or ordinary copy/paste caption may surround
+    // one object; arrays, additional objects and incomplete fences are not repaired.
+    const start=clean.indexOf("{"),end=clean.lastIndexOf("}");
+    if(start>=0&&end>start&&!/[{}\[\]`~"]/.test(clean.slice(0,start)+clean.slice(end+1))){
+      result=parse(clean.slice(start,end+1));if(result.ok)return result.value;
+    }
+    throw Error("Invalid JSON: copy one complete JSON object (or choose its .json file). Make sure the export is not truncated and contains no second object.");
+  }
+  const importObject=x=>x!==null&&typeof x==="object"&&!Array.isArray(x);
+  function validateImport(data,book){
+    const warnings=[];
+    const fields=(value,allowed,path)=>{
+      if(!importObject(value))throw Error(path+" must be a JSON object.");
+      for(const key of Object.keys(value))if(!allowed.includes(key))warnings.push(path+"."+key+" is not supported and will not be imported.");
     };
-    next.tags=mergeTags(next.tags,data.tags,"Tags","general");
-    for(const k of Object.keys(TAG_GROUPS))if(Array.isArray(data.tagGroups?.[k]))next.tagGroups[k]=mergeTags(next.tagGroups[k],data.tagGroups[k],TAG_GROUPS[k],k);
-    for(const type of ["notes","quotes"]){
-      const seen=new Set(arr(next[type]).map(n=>String(n?.text||"").trim().replace(/\s+/g," ")));
-      for(const row of arr(data[type]).slice(0,100)){
-        const tx=textValue(row?.text);if(!tx)continue;
-        const key=tx.replace(/\s+/g," ");if(seen.has(key))continue;seen.add(key);
-        next[type].unshift({id:id(),text:tx,date:typeof row.date==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(row.date)?row.date:today(),position:textValue(row.position,200)||""});
-        changes.push(type+": "+tx);
+    const optional=(value,check,path)=>{if(value!==undefined&&value!==null&&!check(value))throw Error("Invalid "+path+". Check the field type and value, then preview again.");};
+    const text=x=>typeof x==="string";
+    const tags=x=>Array.isArray(x)&&x.every(t=>text(t)&&t.trim()&&t.length<=100);
+    const rating=x=>typeof x==="number"&&val(x)!==null;
+    const intensity=x=>typeof x==="number"&&feel(x)!==null;
+    fields(data,["schema","bookId","book","ratings","feels","tagGroups","tags","prompts","notes","quotes","characters"],"export");
+    if(data.book!=null){fields(data.book,["title","author"],"book");for(const k of ["title","author"])optional(data.book[k],text,"book."+k);}
+    if(data.schema==="life-rpg-book-characters-v1"){
+      for(const k of ["ratings","feels","tagGroups","tags","prompts","notes","quotes"])if(data[k]!=null&&Object.keys(data[k]).length)throw Error("Use the whole-book schema to import "+k+".");
+    }
+    for(const [key,allowed,check] of [["ratings",ratingKeys(book),rating],["feels",Object.keys(FEELS),intensity],["prompts",PROMPTS.map(p=>p[0]),text],["tagGroups",Object.keys(TAG_GROUPS),tags]]){
+      if(data[key]==null)continue;fields(data[key],allowed,key);
+      for(const k of allowed)optional(data[key][k],check,key+"."+k);
+    }
+    optional(data.tags,tags,"tags");
+    for(const type of ["notes","quotes","characters"]){
+      if(data[type]==null)continue;
+      if(!Array.isArray(data[type]))throw Error(type+" must be a JSON array.");
+      if(data[type].length>(type==="characters"?30:100))throw Error("Too many "+type+" in one export; split it into smaller exports.");
+      for(const [i,row] of data[type].entries()){
+        const path=type+"["+i+"]";
+        const isChar=type==="characters",isQuote=type==="quotes";
+        const keys=isChar?["name",...Object.keys(CHARACTER_FIELDS),"tags","rating","favorite"]:["text","position","date",...(isQuote?["comment","favorite","color","stickers"]:[])];
+        fields(row,keys,path);
+        if(isChar){
+          if(!text(row.name)||!row.name.trim()||row.name.trim().length>120)throw Error(path+" needs a name of at most 120 characters.");
+          for(const k of Object.keys(CHARACTER_FIELDS))optional(row[k],text,path+"."+k);
+          optional(row.tags,tags,path+".tags");optional(row.rating,rating,path+".rating");
+        }else{
+          if(!text(row.text)||!row.text.trim())throw Error(path+" needs non-empty text.");
+          optional(row.position,text,path+".position");
+          optional(row.date,x=>text(x)&&(x===""||/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x))&&new Date(x).toISOString().slice(0,10)===x),path+".date");
+          if(isQuote){optional(row.comment,text,path+".comment");optional(row.color,x=>own(HIGHLIGHT_COLORS,x),path+".color");optional(row.stickers,x=>Array.isArray(x)&&x.every(k=>own(HIGHLIGHT_STICKERS,k)),path+".stickers");}
+        }
+        optional(row.favorite,x=>typeof x==="boolean",path+".favorite");
       }
     }
-    if(Array.isArray(data.characters)&&data.characters.length){
-      const imported=prepareCharacterImport(data,next);
-      return {next:imported.next,changes:[...changes,...imported.changes],skipped:[...skipped,...imported.skipped]};
-    }
-    return {next,changes,skipped};
+    return warnings;
   }
-  let importText="",importError="",importPreview=null,importingCharacters=false;
+  function prepareImport(raw,record,book) {
+    if(typeof raw!=="string"||raw.length>IMPORT_MAX)throw Error("Choose a JSON file or paste one object of at most 200,000 characters.");
+    const data=parseImportJson(raw);
+    if(!importObject(data)||!["life-rpg-book-notes-v1","life-rpg-book-characters-v1"].includes(data.schema))throw Error("Unsupported or missing schema. Use the book’s current ChatGPT prompt and ask it to EXPORT.");
+    if(data.bookId!==record.bookId)throw Error("The export belongs to another book or has no matching bookId. Copy the prompt from this book and ask ChatGPT to export using that exact bookId.");
+    const warnings=validateImport(data,book);
+    if(data.schema==="life-rpg-book-characters-v1")return {...prepareCharacterImport(data,record),warnings};
+    const next=copy(record), changes=[], skipped=[], unchanged=[];
+    const textValue=value=>typeof value==="string"&&value.trim()?value:null;
+    const setMissing=(target,key,value,label)=>{
+      if(value===null||value===undefined)return;
+      const previous=target[key],present=previous!==undefined&&previous!==null&&(typeof previous!=="string"||previous.trim()!=="");
+      if(present){if(previous!==value)skipped.push(label+" (existing value kept) — existing: "+previous+"\nIncoming (not applied): "+value);else unchanged.push(label+": "+value);return;}
+      target[key]=value;changes.push(label+": "+value);
+    };
+    for(const k of ratingKeys(book))if(typeof data.ratings?.[k]==="number")setMissing(next.ratings,k,val(data.ratings[k]),TITLES[k]+" ("+k+")");
+    for(const k of Object.keys(FEELS))if(typeof data.feels?.[k]==="number")setMissing(next.feels,k,feel(data.feels[k]),FEELS[k]);
+    for(const [k,l] of PROMPTS)setMissing(next.prompts,k,textValue(data.prompts?.[k]),l);
+    const mergeTags=(old,incoming,label,k)=>{
+      const known=new Set(canonicalTags(old,k).map(tagIdentity)),added=[];
+      for(const t of canonicalTags(incoming,k)){if(known.has(tagIdentity(t)))unchanged.push(label+": "+t);else{known.add(tagIdentity(t));added.push(t);}}
+      if(added.length)changes.push(label+": "+added.join(", "));
+      return [...arr(old),...added];
+    };
+    if(Array.isArray(data.tags)&&data.tags.length)next.tags=mergeTags(next.tags,data.tags,"Tags","general");
+    for(const k of Object.keys(TAG_GROUPS))if(data.tagGroups?.[k]?.length)next.tagGroups[k]=mergeTags(next.tagGroups[k],data.tagGroups[k],TAG_GROUPS[k],k);
+    const norm=value=>String(value??"").trim().replace(/\s+/gu," ");
+    for(const type of ["notes","quotes"]){
+      const label=type==="notes"?"Diary":"Highlight",added=[];
+      for(const row of arr(data[type])){
+        const tx=row.text;
+        const matches=[...next[type],...added].filter(n=>norm(n.text)===norm(tx)&&(!row.position||!n.position||norm(n.position)===norm(row.position))&&(type==="quotes"||!row.date||!n.date||n.date===row.date));
+        const values={text:tx,...Object.fromEntries(["date","position",...(type==="quotes"?["comment","favorite","color","stickers"]:[])].filter(k=>row[k]!=null&&row[k]!=="").map(k=>[k,row[k]]))};
+        const description=label+": "+JSON.stringify(values,null,2);
+        if(matches.length>1){skipped.push(description+"\nMultiple possible matching existing entries; no changes made.");continue;}
+        if(matches.length===1){
+          const existing=matches[0];unchanged.push(label+": "+tx);
+          for(const [k,v] of Object.entries(values)){
+            if(k==="text")continue;
+            if(k==="stickers"){
+              const delta=v.filter(x=>!arr(existing.stickers).includes(x));if(delta.length){existing.stickers=[...arr(existing.stickers),...delta];changes.push(label+" stickers: "+delta.join(", "));}else unchanged.push(label+" stickers: "+v.join(", "));
+            }else setMissing(existing,k,v,label+" · "+k+" ("+tx+")");
+          }
+        }else{
+          added.push({id:id(),date:"",position:"",...values});changes.push(description);
+        }
+      }
+      next[type]=[...added,...next[type]];
+    }
+    if(data.characters?.length){
+      const imported=prepareCharacterImport(data,next);
+      return {next:imported.next,changes:[...changes,...imported.changes],skipped:[...skipped,...imported.skipped],unchanged:[...unchanged,...imported.unchanged],warnings};
+    }
+    return {next,changes,skipped,unchanged,warnings};
+  }
+  let importText="",importError="",importPreview=null,importingCharacters=false,importFileRequest=0;
+  function previewImport(){
+    try{importPreview=prepareImport(importText,draft,currentBook());importError="Review the preview before adding anything to your draft.";}
+    catch(e){importPreview=null;importError=e.message;}
+    render(false);
+  }
   function importPage(){
-    return `<section class="bj-thoughts"><h3>One conversation · whole book journal</h3><p>Copy the prompt into ChatGPT. Talk freely about everything, answer optional follow-ups and say EXPORT when done. Paste the final JSON here. Review and save the combined reflections, ratings, tags and character profiles.</p><label class="bj-prompt"><strong>Copy this prompt</strong><textarea data-bj-copy-source readonly rows="4">${esc((importingCharacters ? characterPrompt : importPrompt)(draft,currentBook()))}</textarea></label><button type="button" data-bj-copy-prompt>Copy ChatGPT prompt</button><label class="bj-prompt"><strong>Paste JSON</strong><textarea data-bj-import-text rows="6" placeholder="Paste the complete JSON…">${esc(importText)}</textarea></label><button type="button" data-bj-preview>Preview import</button><p role="status" data-bj-import-feedback>${esc(importError)}</p>${importPreview?`<div class="bj-paper-grid"><section><h3>New content</h3>${importPreview.changes.length?importPreview.changes.map(x=>`<p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(x)}</p>`).join(""):"<p>No new content.</p>"}</section><section><h3>Preserved content</h3>${importPreview.skipped.map(x=>`<p>${esc(x)}</p>`).join("")||"<p>No conflicts.</p>"}</section></div><button type="button" data-bj-apply ${importPreview.changes.length?"":"disabled"}>Add to journal draft</button>`:""}</section>`;
+    const items=rows=>rows.map(x=>`<p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(x)}</p>`).join("");
+    return `<section class="bj-thoughts"><h3>One conversation · whole book journal</h3><p>Copy the prompt into ChatGPT. Talk freely, answer optional follow-ups and say EXPORT when done. Choose the JSON file or paste it here. Existing ratings and text are kept; confirm the preview, then save your journal.</p><label class="bj-prompt"><strong>Copy this prompt</strong><textarea data-bj-copy-source readonly rows="4">${esc((importingCharacters ? characterPrompt : importPrompt)(draft,currentBook()))}</textarea></label><button type="button" data-bj-copy-prompt>Copy ChatGPT prompt</button><label class="bj-prompt"><strong>Choose JSON file (read locally)</strong><input type="file" accept=".json,application/json" data-bj-import-file></label><label class="bj-prompt"><strong>Or paste JSON</strong><textarea data-bj-import-text rows="6" placeholder="Paste the complete JSON…">${esc(importText)}</textarea></label><button type="button" data-bj-preview>Preview import</button><p role="status" data-bj-import-feedback>${esc(importError)}</p>${importPreview?`<div data-bj-import-results><div class="bj-paper-grid"><section><h3>New content</h3>${items(importPreview.changes)||"<p>No new content.</p>"}</section><section><h3>Conflicts · existing content kept</h3>${items(importPreview.skipped)||"<p>No conflicts.</p>"}${importPreview.warnings.length?`<h3>Not imported</h3>${items(importPreview.warnings)}`:""}</section></div>${importPreview.unchanged.length?`<details><summary>Already present (${importPreview.unchanged.length})</summary>${items(importPreview.unchanged)}</details>`:""}<button type="button" data-bj-apply ${importPreview.changes.length?"":"disabled"}>Add to journal draft</button></div>`:""}</section>`;
   }
   function position(book) {
     if(["fanfiction","manga","manhwa","webtoon"].includes(book?.kind))return book.progressUnit==="volumes"?`Volume ${book.currentVolume||""}`:`Chapter ${book.currentChapter||""}`;
@@ -1548,7 +1653,7 @@
       return;
     }
     if(d.bjRunNote!==undefined||d.bjRunRating!==undefined){const note=runAnnotation(d.bjRunNote??d.bjRunRating);if(!note)return;if(d.bjRunNote!==undefined)note.text=t.value;else note.rating=val(t.value);touch();return;}
-    if(d.bjImportText!==undefined){importText=t.value;importPreview=null;importError="";const apply=dialog.querySelector("[data-bj-apply]");if(apply)apply.disabled=true;return;}
+    if(d.bjImportText!==undefined){importFileRequest++;importText=t.value;importPreview=null;importError="";dialog.querySelector("[data-bj-import-results]")?.remove();const status=dialog.querySelector("[data-bj-import-feedback]");if(status)status.textContent="";return;}
     if(own(TITLES,d.bjRating)){const v=val(t.value);if(v===null)delete draft.ratings[d.bjRating];else draft.ratings[d.bjRating]=v;updateScoreButtons("rating",d.bjRating,v);}
     else if(own(FEELS,d.bjFeel)){const v=feel(t.value);if(v===null)delete draft.feels[d.bjFeel];else draft.feels[d.bjFeel]=v;updateScoreButtons("feel",d.bjFeel,v);}
     else if(d.bjTags!==undefined){const tags=t.value.split(",").map(x=>x.trim()).filter(Boolean);draft.tags=[...new Map(tags.map(x=>[x.toLowerCase(),x])).values()];}
@@ -1683,7 +1788,7 @@
       else feedback("Select and copy the prompt manually.");
       return;
     }
-    if(d.bjPreview!==undefined){try{importPreview=prepareImport(importText,draft,currentBook());importError="";}catch(e){importPreview=null;importError=e.message;}render(false);return;}
+    if(d.bjPreview!==undefined){importFileRequest++;previewImport();return;}
     if(d.bjApply!==undefined){if(!importPreview||!importPreview.changes.length)return;draft=importPreview.next;importPreview=null;importText="";importError="Added to draft. Save journal when ready.";touch();render(false);return;}
     if(["notes","quotes"].includes(d.bjAdd)){draft[d.bjAdd].unshift({id:id(),date:today(),position:position(bookFor(draft.bookId)),text:"",...(currentBook().activeReread?.id?{readId:currentBook().activeReread.id}:{})});}
     else if(d.bjDelete){const [type,i]=d.bjDelete.split(":");if(!["notes","quotes"].includes(type)||!window.confirm("Remove this entry? Earned rewards stay yours."))return;draft[type].splice(Number(i),1);}
@@ -1720,6 +1825,20 @@
     dialog.addEventListener("click",click);dialog.addEventListener("input",input);
     dialog.addEventListener("change",async e=>{
       if(mode==="mood"){const t=e.target,d=t.dataset;if(d.bjMoodFile!==undefined)return moodPhoto(t.files?.[0]);if(d.bjMoodPaper!==undefined&&own(MOOD_PAPERS,t.value))return moodSave({...moodBoard(app.getState(),moodBookId),paper:t.value});if(d.bjMoodRange!==undefined&&["width","angle","opacity"].includes(d.bjMoodRange))return moodUpdate({[d.bjMoodRange]:Number(t.value)});}
+      if(e.target.dataset.bjImportFile!==undefined&&draft&&tab==="import"){
+        const file=e.target.files?.[0],target=draft,root=app.getState(),input=e.target,request=++importFileRequest;
+        if(!file)return;
+        importPreview=null;importError="Reading local file…";
+        dialog.querySelector("[data-bj-import-results]")?.remove();
+        const status=dialog.querySelector("[data-bj-import-feedback]");if(status)status.textContent=importError;
+        const current=()=>request===importFileRequest&&draft===target&&root===app.getState()&&tab==="import"&&dialog.open&&input.isConnected;
+        try{
+          if(file.size>IMPORT_MAX*4)throw Error("File too large. Choose a smaller JSON export.");
+          const raw=await file.text();if(!current())return;
+          importText=raw;previewImport();
+        }catch(error){if(!current())return;importPreview=null;importError=error.message||"Unable to read JSON file.";render(false);}
+        return;
+      }
       if(e.target.dataset.bjClippingFile===undefined||!draft)return;
       const file=e.target.files?.[0],target=draft;if(!file)return;
       if(file.size>4000000){clippingMessage="File too large. Paste a smaller section instead.";render(false);return;}
