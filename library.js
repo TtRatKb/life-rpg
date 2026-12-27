@@ -2778,7 +2778,8 @@
     updateKindFields();
     renderQuickPreview();
     showLibraryDialog(els.dialog);
-    window.setTimeout(() => els.title?.focus(), 20);
+    const initialFocus=document.activeElement;
+    window.setTimeout(()=>{if(els.dialog?.open&&document.activeElement===initialFocus)els.title?.focus();},20);
   }
 
   function closeBookDialog() {
