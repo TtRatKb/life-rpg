@@ -63,6 +63,8 @@
   const today = () => { const d = new Date(); return [d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-"); };
   const id = () => globalThis.crypto?.randomUUID?.() || `bj-${Date.now()}-${Math.random().toString(36).slice(2)}`;
   const books = (root=app.getState()) => arr(root.bookLibrary?.items);
+  const historyBooks = root=>window.LifeRPGLibraryDuplicates?.historicalBooks(root)||books(root);
+  const suppressed=(record,key)=>arr(record.mergeSuppressedMilestones).includes(key);
   const records = (root=app.getState()) => arr(root.bookJournalV1?.entries);
   const find = (bookId,root=app.getState()) => records(root).find(r=>r?.bookId===bookId);
   const bookFor = (bookId,root=app.getState()) => books(root).find(b=>String(b?.id)===bookId);
@@ -182,7 +184,7 @@
   function awardMilestones(root,record,book) {
     const totals={xp:0,coins:0,count:0};
     for (const m of milestones(record,book)) {
-      if (!m.earned || own(record.receipts,m.key)) continue;
+      if (!m.earned || own(record.receipts,m.key) || suppressed(record,m.key) || window.LifeRPGLibraryDuplicates?.retired(root).some(row=>row.book.id===record.bookId)) continue;
       const sid=sourceId(record.bookId,m.key);
       const prior=arr(root.rewardLedger?.events).find(e=>e?.source===SOURCE && e.sourceId===sid && !e.duplicate);
       const res=prior?{eventId:prior.id,xp:prior.xp,coins:prior.coins}:app.awardActivity(milestoneSpec(record.bookId,m));
@@ -196,10 +198,10 @@
   // or current ratings. Removing text never revokes earned skill progress.
   function skillReceipts(root) {
     const out=[],seen=new Set();
-    for(const r of records(root)) for(const [key,receipt] of Object.entries(obj(r?.receipts))) {
-      const stable=sourceId(r.bookId,key);
-      if(!receipt?.eventId||seen.has(stable))continue;
-      seen.add(stable);
+    for(const r of records(root)) for(const {bookId,key,receipt} of [...Object.entries(obj(r?.receipts)).map(([key,receipt])=>({bookId:receipt?.originalBookId||r.bookId,key,receipt})),...arr(r?.mergedReceiptHistory)]) {
+      const stable=sourceId(bookId,key);
+      if(!receipt?.eventId||seen.has(stable)||seen.has(receipt.eventId))continue;
+      seen.add(stable);seen.add(receipt.eventId);
       const xp=Number(receipt.skillXP), skillId=receipt.skillId;
       if(xp>0 && ["language-expression","learning-inquiry"].includes(skillId) && Number.isFinite(Date.parse(receipt.at))) out.push({id:`reward:${receipt.eventId}`,sourceId:stable,at:receipt.at,skillId,xp:Math.min(6,xp),label:"Book Journal",source:SOURCE,metadata:{rewardEventId:receipt.eventId,nativeSource:SOURCE}});
     }
@@ -208,7 +210,7 @@
   function wrap(root,year) {
     const yearOf=x=>{const d=new Date(x);return x && Number.isFinite(d.getTime())?d.getFullYear():null;};
     const logRows=arr(root.bookLibrary?.logs).filter(l=>yearOf(l?.at)===year || (!l?.at && String(l?.date||"").startsWith(`${year}-`)));
-    const finished=books(root).filter(b=>completedReads(b).some(r=>yearOf(r.finishedAt)===year));
+    const finished=historyBooks(root).filter(b=>completedReads(b).some(r=>yearOf(r.finishedAt)===year));
     const sums={pages:0,minutes:0,chapters:0,volumes:0};
     for(const l of logRows) for(const k of Object.keys(sums)) sums[k]+=Math.max(0,Number(l[k])||0);
     const scored=finished.map(b=>({book:b,score:val(find(String(b.id),root)?.ratings?.overall)})).filter(x=>x.score!==null).sort((a,b)=>b.score-a.score||String(a.book.title).localeCompare(String(b.book.title)));
@@ -226,7 +228,7 @@
     const btn=dialog?.querySelector("[data-bj-save]");
     if(btn) btn.disabled=!dirty&&!retry;
     if(draft) {
-      const e=effort(draft,currentBook()), ms=milestones(draft,currentBook()), paid=ms.filter(m=>own(draft.receipts,m.key)), pending=ms.filter(m=>m.earned&&!own(draft.receipts,m.key));
+      const e=effort(draft,currentBook()), ms=milestones(draft,currentBook()), paid=ms.filter(m=>own(draft.receipts,m.key)), pending=ms.filter(m=>m.earned&&!own(draft.receipts,m.key)&&!suppressed(draft,m.key));
       const meter=dialog?.querySelector("[data-bj-meter]");
       if(meter){meter.max=ms.length;meter.value=paid.length;}
       const info=dialog?.querySelector("[data-bj-effort]");
@@ -286,7 +288,7 @@
   function bookList(root=app.getState()) {
     const live=books(root).map(b=>({book:b,bookId:String(b.id),record:find(String(b.id),root)}));
     const known=new Set(live.map(x=>x.bookId));
-    for(const r of records(root))if(r?.bookId&&!known.has(r.bookId)) live.push({book:{...r.book,status:"archived"},bookId:r.bookId,record:r});
+    for(const r of records(root))if(r?.bookId&&!known.has(r.bookId)&&!window.LifeRPGLibraryDuplicates?.retired(root).some(row=>row.book.id===r.bookId)) live.push({book:{...r.book,status:"archived"},bookId:r.bookId,record:r});
     return live.sort((a,b)=>Number(b.record?.updatedAt||0)-Number(a.record?.updatedAt||0)||String(a.book.title).localeCompare(String(b.book.title)));
   }
   const JOURNAL_CATEGORIES={manga:"Manga & comics",knowledge:"Knowledge books",japanese:"Japanese books"};
@@ -929,7 +931,7 @@
   }
   function rewardPage() {
     const e=effort(draft,currentBook()),ms=milestones(draft,currentBook());
-    return `<h3>Journal milestones</h3><p>${e.characters.toLocaleString("en")} distinct reflection characters · ${e.ratingCount} quality ratings · ${e.fields} written reflections. Personal reflections, dictated notes, character reactions and margin notes count. Repeated passages, copied quotes, character descriptions, tags and decorations do not. Existing writing and rating milestones are earned once per book; editing never takes rewards away.</p><div class="bj-reward-list">${ms.map(m=>{const amount=milestoneDisplay(draft,m);return `<div><span>${own(draft.receipts,m.key)?"✓":m.earned?"✦":"○"} <strong>${esc(m.label)}</strong><small>${own(draft.receipts,m.key)?"Earned":m.earned?"Ready on save":"Optional"}</small></span><span>+${Number(amount.xp)||0} XP · ${Number(amount.coins)||0} 🪙</span></div>`;}).join("")}</div>`;
+    return `<h3>Journal milestones</h3><p>${e.characters.toLocaleString("en")} distinct reflection characters · ${e.ratingCount} quality ratings · ${e.fields} written reflections. Personal reflections, dictated notes, character reactions and margin notes count. Repeated passages, copied quotes, character descriptions, tags and decorations do not. Existing writing and rating milestones are earned once per book; editing never takes rewards away.</p><div class="bj-reward-list">${ms.map(m=>{const amount=milestoneDisplay(draft,m);return `<div><span>${own(draft.receipts,m.key)?"✓":m.earned?"✦":"○"} <strong>${esc(m.label)}</strong><small>${own(draft.receipts,m.key)?"Earned":suppressed(draft,m.key)?"Retained merge history":m.earned?"Ready on save":"Optional"}</small></span><span>+${Number(amount.xp)||0} XP · ${Number(amount.coins)||0} 🪙</span></div>`;}).join("")}</div>`;
 
   }
   let quoteQuery="",quoteFavorites=false;
@@ -1244,8 +1246,8 @@
   }
   function readingStats(root,y,month=0) {
     const matches=value=>{const d=readingDate(value);return d&&d.getFullYear()===y&&(!month||d.getMonth()+1===month);};
-    const completed=books(root).flatMap(book=>completedReads(book).filter(r=>matches(r.finishedAt)).map(run=>({book,run})));
-    const finished=books(root).filter(b=>completed.some(x=>x.book===b));
+    const completed=historyBooks(root).flatMap(book=>completedReads(book).filter(r=>matches(r.finishedAt)).map(run=>({book,run})));
+    const finished=historyBooks(root).filter(b=>completed.some(x=>x.book===b));
     const logs=arr(root.bookLibrary?.logs).filter(l=>matches(l.date||l.at));
     const totals={pages:0,minutes:0,chapters:0,volumes:0};
     for(const l of logs)for(const k of Object.keys(totals)){const n=Number(l[k]);if(Number.isFinite(n)&&n>0)totals[k]+=n;}
@@ -1304,7 +1306,7 @@
   function yearPicker(root){
     const years=new Set([year,new Date().getFullYear()]);
     for(const l of arr(root.bookLibrary?.logs)){const d=readingDate(l.date||l.at);if(d)years.add(d.getFullYear());}
-    for(const b of books(root)){const added=readingDate(b.createdAt);if(added)years.add(added.getFullYear());for(const run of completedReads(b)){const d=readingDate(run.finishedAt);if(d)years.add(d.getFullYear());}}
+    for(const b of historyBooks(root)){const added=readingDate(b.createdAt);if(added)years.add(added.getFullYear());for(const run of completedReads(b)){const d=readingDate(run.finishedAt);if(d)years.add(d.getFullYear());}}
     for(const r of records(root)){const saved=readingDate(r.updatedAt);if(saved)years.add(saved.getFullYear());for(const n of arr(r.notes)){const d=readingDate(n.date);if(d)years.add(d.getFullYear());}}
     for(const a of awardRows(root))if(Number.isInteger(a?.year))years.add(a.year);
     return `<label>Year<select data-bj-year>${[...years].sort((a,b)=>b-a).map(y=>`<option ${y===year?"selected":""}>${y}</option>`).join("")}</select></label>`;
@@ -1373,7 +1375,7 @@
       d.sessions++;if(log.bookId)d.reads.add(String(log.bookId));
       for(const k of ["pages","minutes","chapters","volumes"]){const n=Number(log[k]);if(Number.isFinite(n)&&n>0)d[k]+=n;}
     }
-    for(const b of books(root)){
+    for(const b of historyBooks(root)){
       const added=day(b.createdAt);if(added)added.added.push(b);
       for(const run of completedReads(b)){const finished=day(run.finishedAt);if(finished)finished.finished.push(b);}
     }
@@ -1486,7 +1488,7 @@
     return tasks.map(([key,title,tags])=>({key:tab+":"+key,title,tags:tags.split(",").filter(Boolean)}));
   }
   function challengeReadRows(root,year=CHALLENGE_YEAR){
-    return books(root).flatMap(book=>completedReads(book).filter(run=>readingDate(run.finishedAt)?.getFullYear()===year).map(run=>({book,run})))
+    return historyBooks(root).flatMap(book=>completedReads(book).filter(run=>readingDate(run.finishedAt)?.getFullYear()===year).map(run=>({book,run})))
       .sort((a,b)=>Number(readingDate(a.run.finishedAt))-Number(readingDate(b.run.finishedAt))||String(a.book.title).localeCompare(String(b.book.title)));
   }
   function challengeLetter(title){

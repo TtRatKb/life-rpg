@@ -508,7 +508,7 @@
   function shelfAllocate(s,items,reapply=false){
     for(const t of s.themes){if(!["alternating","gradient"].includes(t.distribution))continue;
       const p=shelfPalette(s,t.paletteId),m=new Map(reapply?[]:t.allocations||[]),ids=items.map(b=>String(b.id));
-      const live=new Set(ids);for(const id of m.keys())if(!live.has(id))m.delete(id);
+      const live=new Set([...ids,...(window.LifeRPGLibraryDuplicates?.retired(app.getState())||[]).filter(r=>!r.targetId).map(r=>r.book.id)]);for(const id of m.keys())if(!live.has(id))m.delete(id);
       let next=m.size?Math.max(...m.values())+1:0;const fresh=!m.size;
       ids.forEach((id,i)=>{if(!m.has(id))m.set(id,t.distribution==="gradient"&&fresh?Math.floor(i*p.colors.length/Math.max(1,ids.length)):next++);});
       t.allocations=[...m];}
@@ -1118,7 +1118,7 @@
     if (current.logs.length > MAX_LOGS) { app.archiveSkillRows?.("book",current.logs.slice(0,-MAX_LOGS)); current.logs = current.logs.slice(-MAX_LOGS); }
     if(current.shelfCustomization){
       const s=shelfState(current.shelfCustomization);
-      for(const a of s.arrangements)if(a.mode==="manual")a.orderedBookIds=shelfOrder(current.items,a).map(b=>String(b.id));
+      for(const a of s.arrangements)if(a.mode==="manual"){const activeIds=new Set(current.items.map(b=>String(b.id)));const historicalIds=(a.orderedBookIds||[]).filter(id=>!activeIds.has(id));a.orderedBookIds=[...shelfOrder(current.items,a).map(b=>String(b.id)),...historicalIds];}
       shelfAllocate(s,shelfOrder(current.items,shelfArrangement(s),shelfJournals()));
       current.shelfCustomization=s;
     }
@@ -1686,7 +1686,7 @@
         ${seriesInfo ? `<p class="library-spread-series">${esc(seriesInfo)}</p>` : ""}
         ${progressMarkup(book,bookProgress(book))}
         ${bookActionsMarkup(book,{journal:false,viewEdit:false})}
-        <button class="library-title-open library-spread-edit" type="button" data-book-edit="${escAttr(book.id)}">Edit book details</button>
+        <button class="library-title-open library-spread-edit" type="button" data-book-edit="${escAttr(book.id)}">Edit book details</button> <button class="secondary-button" type="button" data-book-manage="${escAttr(book.id)}">Manage book</button>
       </section>
       <section class="library-book-page library-book-page-right" aria-label="Book Journal summary">
         <h3>My reading journal</h3>
@@ -2803,7 +2803,7 @@
     els.dialog?.close();
   }
 
-  function saveBookFromDialog(event) {
+  function saveBookFromDialog(event,duplicateDecision=null) {
     event.preventDefault();
     const title = String(els.title?.value || "").trim();
     if (!title) return;
@@ -2865,6 +2865,18 @@
     if (next.status === "owned" && next.ownership === "unowned") next.status = "want";
     next.ownedSource = next.ownership === "owned" ? possession === "kindle" ? "kindle" : next.source : "";
     const items = model().items;
+    if(!existing&&window.LifeRPGLibraryDuplicates&&window.LifeRPGLibraryMaintenance){
+      const matches=window.LifeRPGLibraryDuplicates.candidates(next,items);
+      if(matches.length&&duplicateDecision===null){window.LifeRPGLibraryMaintenance.chooseImport(next,choice=>saveBookFromDialog(event,choice));return;}
+      if(duplicateDecision==="skip"){closeBookDialog();return;}
+      if(duplicateDecision&&duplicateDecision!=="new"){
+        const target=matches.find(m=>m.book.id===duplicateDecision)?.book;if(!target){showToast("Book changed","Review the import again.");return;}
+        fillMissingBookDetails(target,next);importOwnership(target,next);
+        if(!target.description&&next.description)target.description=next.description;
+        if(!target.notes&&next.notes)target.notes=next.notes;
+        persist("book-library-fill-missing");closeBookDialog();return;
+      }
+    }
     if (existing) {
       const index = items.findIndex(book => book.id === existing.id);
       if (index >= 0) items[index] = next;
@@ -2926,16 +2938,10 @@
   }
 
   function deleteCurrentBook() {
-    const id = String(els.editId?.value || "");
-    const book = findBook(id);
-    if (!book) return;
-    if (!window.confirm(`Remove “${book.title}” from the Library? Reading logs for this book will also be removed. Its saved Book Journal will remain in the journal archive.`)) return;
-    const library = model();
-    library.items = library.items.filter(item => item.id !== id);
-    library.logs = library.logs.filter(log => log.bookId !== id);
-    closeBookDialog();
-    persist("book-library-delete");
-    showToast("Removed from Library", book.title);
+    const id=String(els.editId?.value||"");
+    const book=findBook(id);if(!book)return;
+    if(window.LifeRPGLibraryMaintenance){closeBookDialog();window.LifeRPGLibraryMaintenance.open("menu",id);}
+    else showToast("Book maintenance unavailable","Reload the application before archiving or deleting a book.");
   }
 
   // Preserve the completed run when the user explicitly starts a reread.
@@ -3192,7 +3198,8 @@
     for(const c of candidates){
       const title=Boolean(book.title&&catalogNorm(book.title)===catalogNorm(c.title)), author=Boolean(book.author&&catalogNorm(book.author)===catalogNorm(c.author));
       const isbn=Boolean(book.isbn&&isbnEqual(book.isbn,c.isbn));
-      const workMatch=title&&(author||isbn&&!book.author)&&(!book.seriesNumber||!c.seriesNumber||String(book.seriesNumber)===String(c.seriesNumber));
+      const compatible=window.LifeRPGLibraryDuplicates?.match(book,c);
+      const workMatch=(title&&(author||isbn&&!book.author)||Boolean(compatible?.exact))&&(!book.seriesNumber||!c.seriesNumber||String(book.seriesNumber)===String(c.seriesNumber));
       const editionMatch=workMatch&&isbn&&(c.provider==="googlebooks"||c.verifiedEdition===true)&&!c.pageCountApprox;
       const source=c.provider==="googlebooks"?"Google Books":"Open Library";
       const label=[source,c.title,c.author,c.isbn?"ISBN "+c.isbn:"",c.totalPages&&!c.pageCountApprox?c.totalPages+" pages":""].filter(Boolean).join(" · ");
@@ -3205,7 +3212,7 @@
           const full=metadataPatch(book,c,true);
           if(JSON.stringify(full)!==JSON.stringify(patch))review.push({label:label+" · confirm edition",patch:full});
         }
-      }else if(title||isbn){
+      }else if(title||isbn||window.LifeRPGLibraryDuplicates?.match(book,c)){
         const patch=metadataPatch(book,c,false);
         if(Object.keys(patch).length)review.push({label:label+" · identity uncertain",patch});
       }
@@ -3590,6 +3597,7 @@
   }
 
   function existingLibraryBook(row) {
+    if(window.LifeRPGLibraryDuplicates)return duplicateCandidates(row,app.getState().bookLibrary?.items||[]).exact;
     return (app.getState().bookLibrary?.items || []).find(book => (book.kind || "book") === "book" &&
       (sameCatalogWork(row, book) || duplicateKey(row.title, row.author) === duplicateKey(book.title, book.author)));
   }
@@ -3878,6 +3886,10 @@
   }
 
   function duplicateCandidates(entry, items) {
+    if(window.LifeRPGLibraryDuplicates){
+      const matches=window.LifeRPGLibraryDuplicates.candidates(entry,items),exact=matches.filter(m=>m.exact);
+      return {exact:exact.length===1&&matches.length===1?exact[0].book:null,candidates:matches.length===1&&exact.length===1?[]:matches.map(m=>m.book),matches};
+    }
     const books = items.filter(book => !entry.kind || (book.kind || "book") === entry.kind || (book.kind || "book") === "book" || Boolean(entry.isbn && normalizeIsbn(book.isbn) === normalizeIsbn(entry.isbn)));
     const exact = books.filter(book => sameCatalogWork(book, entry) || Boolean(book.author && entry.author && duplicateKey(book.title, book.author) === duplicateKey(entry.title, entry.author)));
     if (exact.length) return { exact: exact.length === 1 ? exact[0] : null, candidates: exact.length > 1 ? exact : [] };
@@ -3891,20 +3903,20 @@
     return {exact:null,candidates};
   }
 
-  function reviewKey(entry) { return JSON.stringify([entry.title, entry.author, entry.isbn || ""]); }
+  function reviewKey(entry) { return JSON.stringify([entry.title, entry.author, entry.isbn || "",entry.kind||"",entry.seriesNumber||""]); }
   function reviewEntries(entries, items) {
     return entries.map(entry => ({ entry, ...duplicateCandidates(entry, items), key: reviewKey(entry) }));
   }
   function renderBulkReview(reviews) {
     const host = byId("bookBulkReview");
-    const pending = reviews.filter(row => row.candidates.length);
+    const pending = reviews.filter(row => row.candidates.length||row.exact);
     const known = reviews.filter(row => row.exact).length;
-    const unresolved = pending.filter(row => !["new","skip",...row.candidates.map(book=>book.id)].includes(bulkDecisions.get(row.key))).length;
+    const unresolved = pending.filter(row => !row.exact&&!["new","skip",...row.candidates.map(book=>book.id)].includes(bulkDecisions.get(row.key))).length;
     if (host) host.innerHTML = (known ? `<p>${known} existing match(es) · reading records preserved.</p>` : "") +
       (pending.length ? "<h3>Review possible duplicates</h3>" : "") + pending.map(row => {
-        const decision = bulkDecisions.get(row.key) || "";
+        const decision = bulkDecisions.get(row.key) || row.exact?.id || "";
         const option = (value,label) => `<option value="${escAttr(value)}" ${value===decision?"selected":""}>${esc(label)}</option>`;
-        return `<label class="book-duplicate-review"><strong>${esc(row.entry.title)} — ${esc(row.entry.author)}</strong><select data-review-key="${escAttr(row.key)}">${option("","Choose what to do")}${row.candidates.map(book=>option(book.id,"Same book: "+book.title+" — "+(book.author||"unknown author")+" · "+(STATUSES[book.status]?.label||book.status))).join("")}${option("new","Different book — add a new entry")}${option("skip","Skip this import row")}</select></label>`;
+        return `<label class="book-duplicate-review"><strong>${esc(row.entry.title)} — ${esc(row.entry.author)}</strong><select data-review-key="${escAttr(row.key)}">${option("","Choose what to do")}${[...(row.exact?[row.exact]:[]),...row.candidates].map(book=>option(book.id,"Fill missing: "+book.title+" — "+(book.author||"unknown author")+" · "+(row.matches?.find(m=>m.book.id===book.id)?.reasons?.join(", ")||STATUSES[book.status]?.label||book.status))).join("")}${option("new","Different book — add a new entry")}${option("skip","Skip this import row")}</select></label>`;
       }).join("");
     return unresolved;
   }
@@ -3963,13 +3975,15 @@
 
     entries.forEach((entry, index) => {
       const review = reviews[index], decision = bulkDecisions.get(review.key);
-      if (review.candidates.length && decision === "skip") { skipped++; return; }
-      const existing = review.exact || (review.candidates.length && decision !== "new" ? library.items.find(book => book.id === decision) : null) ||
-        duplicateCandidates(entry, library.items).exact;
+      if (decision === "skip") { skipped++; return; }
+      const currentMatch=duplicateCandidates(entry,library.items);
+      if(!decision&&!review.exact&&!currentMatch.exact&&currentMatch.candidates.length){skipped++;return;}
+      const existing = decision==="new"?null:(decision?library.items.find(book=>book.id===decision):review.exact||currentMatch.exact);
       if (existing) {
-        const details = maySelectExisting() && fillMissingBookDetails(existing,entry);
+        const enrich=maySelectExisting()||Boolean(decision&&decision!=="new"&&decision!=="skip");
+        const details = enrich && fillMissingBookDetails(existing,entry);
         const possession = importOwnership(existing,entry,(entry.status||defaultStatus)==="owned"?"owned":defaultOwnership,source);
-        const tags=maySelectExisting() && window.LifeRPGBookJournal?.mergeCatalogTags?.(app.getState(),existing,entry.journalTags);
+        const tags=enrich && window.LifeRPGBookJournal?.mergeCatalogTags?.(app.getState(),existing,entry.journalTags);
         if (details || possession || tags) enriched++; else skipped++;
         return;
       }
@@ -4566,7 +4580,8 @@
   }
 
   function findBook(id) {
-    return model().items.find(book => book.id === id) || null;
+    const root=app.getState(),canonical=window.LifeRPGLibraryDuplicates?.resolve(root,id)||id;
+    return model().items.find(book => book.id === canonical) || null;
   }
 
   function exposeApi() {
@@ -4575,7 +4590,7 @@
       openBook: openBookDialog,
       getItems: () => [...model().items],
       getLogs: id => bookLogs(id),
-      findBook,
+      findBook, refreshMaintenance:()=>render(),
       roleMeta: role => ROLES[role] || ROLES.fun,
       statusMeta: status => STATUSES[status] || STATUSES.want,
       startReread, correctReadingDates,

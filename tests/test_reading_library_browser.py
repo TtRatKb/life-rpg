@@ -32,7 +32,7 @@ class ReadingLibraryBrowserTests(unittest.TestCase):
         cls.html = html.replace("</body>",
             '<style>.hidden{display:none!important}</style>'
             '<script src="/data/quests.js"></script><script src="/pako.min.js"></script>'
-            '<script src="/app.js"></script><script src="/creative-assets.js"></script><script src="/library.js"></script></body>')
+            '<script src="/app.js"></script><script src="/creative-assets.js"></script><script src="/library-duplicates.js"></script><script src="/library.js"></script><script src="/library-duplicate-ui.js"></script></body>')
 
     @classmethod
     def tearDownClass(cls):
@@ -64,6 +64,35 @@ class ReadingLibraryBrowserTests(unittest.TestCase):
             route.abort()
         else:
             route.continue_()
+
+    def test_c3_merge_reload_undo_and_trash(self):
+        p=self.page
+        p.evaluate("""() => {
+          const s=LifeRPGApp.getState();
+          s.bookLibrary.items.push({id:'c3-a',title:'Testing Duplicate',author:'',status:'reading',currentPage:20,totalPages:100},
+            {id:'c3-b',title:'Testing Duplicate',author:'Author',status:'reading',currentPage:30,totalPages:100});
+          LifeRPGLibrary.refreshMaintenance();LifeRPGApp.saveState({source:'fixture'});
+          LifeRPGLibraryMaintenance.open('scan');
+        }""")
+        p.locator('[data-lm-pair="c3-a"][data-lm-source="c3-b"]').click()
+        for radio in p.locator('[data-lm-field][value="target"]').all():
+            radio.check()
+        p.locator('[data-lm-confirm]').check()
+        p.locator('[data-lm-action="apply"]').click()
+        self.assertIn("Merged",p.locator('[data-lm-status]').inner_text())
+        self.assertEqual(p.evaluate("LifeRPGApp.getState().bookLibrary.items.filter(b=>b.id.startsWith('c3-')).map(b=>b.id)"),["c3-a"])
+        p.reload(wait_until="domcontentloaded")
+        p.wait_for_function("window.LifeRPGLibraryMaintenance")
+        p.evaluate("LifeRPGLibraryMaintenance.open('archive')")
+        p.once("dialog",lambda d:d.accept())
+        p.locator('[data-lm-action="undo"]').click()
+        self.assertIn("Previous state restored",p.locator('[data-lm-status]').inner_text())
+        p.evaluate("LifeRPGLibraryMaintenance.open('menu','c3-b')")
+        p.once("dialog",lambda d:d.accept())
+        p.locator('[data-lm-action="delete-book"]').click()
+        self.assertEqual(p.evaluate("LifeRPGApp.getState().bookLibrary.removedBooks.find(r=>r.book.id==='c3-b').kind"),"deleted")
+        p.locator('[data-lm-action="restore"][data-lm-id="c3-b"]').click()
+        self.assertTrue(p.evaluate("LifeRPGApp.getState().bookLibrary.items.some(b=>b.id==='c3-b')"))
 
     def test_bookshelf_theme_and_arrangement_roundtrip(self):
         p = self.page

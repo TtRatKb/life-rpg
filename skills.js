@@ -639,11 +639,12 @@
 
     // Library reading logs. Role determines purpose; Work-role reading stays unassigned
     // because it does not tell us which concrete Work skill was practised.
-    const books = Array.isArray(root.bookLibrary?.items) ? root.bookLibrary.items : [];
+    const books = window.LifeRPGLibraryDuplicates?.historicalBooks(root) || (Array.isArray(root.bookLibrary?.items) ? root.bookLibrary.items : []);
     const bookById = Object.fromEntries(books.map(item => [item.id, item]));
     const readingTimeEntries = timeEntries.filter(entry => entry.categoryId === "reading");
     (root.bookLibrary?.logs || []).forEach(log => {
-      const book = bookById[log?.bookId];
+      const current = bookById[log?.bookId];
+      const book = current && {...current,id:log.originalBookId||current.id,role:log.originalBookRole||current.role,title:log.originalBookTitle||current.title};
       const skillId = skillForBook(book, log.at || log.createdAt || book?.lastReadAt);
       if (!book || !skillId) return;
       if (isLikelyDuplicateMediaTime(log, readingTimeEntries)) return;
@@ -932,11 +933,11 @@
       if (["game-finish", "book-finish", "finish-book"].includes(source)) {
         const list = /book/.test(source) ? app.getState().bookLibrary?.logs : app.getState().gameLibrary?.logs;
         const idKey = /book/.test(source) ? "bookId" : "gameId";
-        if ((list || []).some(log => String(log?.[idKey]) === String(reward.sourceId) &&
+        if ((list || []).some(log => String((idKey==="bookId"&&log?.originalBookId)||log?.[idKey]) === String(reward.sourceId) &&
             Math.abs(timestamp(log.at || log.createdAt) - timestamp(reward.at)) <= 2 * 60 * 1000)) return null;
       }
       const isBook = /book/.test(source);
-      const obj = isBook ? (app.getState().bookLibrary?.items || []).find(item => String(item.id) === String(reward.sourceId)) :
+      const obj = isBook ? (window.LifeRPGLibraryDuplicates?.historical(app.getState(),reward.sourceId)||(app.getState().bookLibrary?.items || []).find(item => String(item.id) === String(reward.sourceId))) :
         (app.getState().gameLibrary?.items || []).find(item => String(item.id) === String(reward.sourceId));
       const id = isBook ? (skillForBook(obj, reward.at) || "recreation-play") : (skillForGame(obj, reward.at) || "recreation-play");
       return nativeSkill(id, 7, source);
