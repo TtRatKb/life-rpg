@@ -428,7 +428,8 @@
   function render() {
     if (!els.monthLabel) return;
     const entries = monthEntries(activeMonth);
-    const companion = activeMonth === monthKey(new Date()) ? companionForDate(todayKey()) : companionForEntries(entries);
+    // Private journal summaries are Luca’s own reflection, not another character reading them.
+    const companion = COMPANIONS.luca;
     els.monthLabel.textContent = monthTitle(activeMonth);
     renderHero(entries, companion);
     renderMoodCalendar(entries);
@@ -535,7 +536,7 @@
         if (byDate[date]) weekEntries.push(byDate[date]);
       }
       if (!weekEntries.some(entry => hasCoreCheckIn(entry) || hasReflection(entry))) continue;
-      const companion = companionForEntries(weekEntries);
+      const companion = COMPANIONS.luca;
       cards.push(`<article class="journal-week-card-v302"><div class="journal-week-head-v302"><span>W${week + 1}</span><div><small>${esc(shortDate(`${activeMonth}-${String(start).padStart(2, "0")}`))} – ${esc(shortDate(`${activeMonth}-${String(end).padStart(2, "0")}`))}</small><strong>${esc(weeklyHeadline(weekEntries))}</strong></div></div>${companionMarkup(companion, weeklyVoiceLine(weekEntries, companion), true)}</article>`);
     }
     els.weeklyRecap.innerHTML = cards.length ? cards.join("") : `<div class="journal-collection-empty-v302"><span>✦</span><p>Your weekly notes will appear here as the month fills in.</p></div>`;
@@ -557,10 +558,11 @@
 
   function openReflection(date = todayKey(), companionId = null) {
     // Check-in and reflection shortcuts open the dated journal book, not a new text modal.
+    ensureState();
     if (window.LifeRPGBulletJournalBook?.openReflection) return window.LifeRPGBulletJournalBook.openReflection(date);
     if (!els.reflectionDialog) return;
     reflectionDate = date;
-    reflectionCompanion = companionId && companionAvailable(companionId) ? COMPANIONS[companionId] : companionForDate(date);
+    reflectionCompanion = COMPANIONS.luca;
     reflectionField = null;
     renderReflectionCompanion(reflectionCompanion, reflectionCompanion.prompts.choice);
     showReflectionChoices();
@@ -1349,7 +1351,8 @@
     reflectionPromptFor: (field,date=todayKey()) => field === "yearQuestion"
       ? (entryFor(date,false)?.yearQuestionPrompt || yearQuestionForDate(date))
       : (REFLECTION_META[field]?.label || ""),
-    promptAfterCheckIn: (companionId = null, date = todayKey()) => openReflection(date, companionId),
+    syncCheckIns: () => ensureState(),
+    promptAfterCheckIn: (_companionId = null, date = todayKey()) => openReflection(date, "luca"),
     getEntry: date => ({ ...(entryFor(date, false) || {}) }),
     exportJson: exportJournalJson,
     exportMarkdown: exportJournalMarkdown,
