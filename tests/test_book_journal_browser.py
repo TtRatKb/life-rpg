@@ -576,8 +576,10 @@ class BookJournalBrowserTests(unittest.TestCase):
           LifeRPGApp.saveState();LifeRPGApp.renderAll();
         }""")
         p.locator("#libraryStatusFilter").select_option("all")
-        p.locator("#libraryTasteFilters summary").click()
-        p.locator("#libraryTagCharacter").select_option("golden retriever")
+        p.locator("#libraryTasteFilters > summary").click()
+        p.locator("#libraryDiscoveryGroups summary").filter(has_text="Character types").click()
+        p.locator('[data-discovery-search="character"]').fill("golden retriever")
+        p.locator('[data-discovery-group="character"][data-discovery-tag="Golden Retriever"][data-discovery-exclude="false"]').click()
         self.assertEqual(1,p.locator('[data-library-detail="m"]').count())
         self.assertEqual(0,p.locator('[data-library-detail="audio"]').count())
         p.locator("#libraryTagExclude").fill("Fantasy")
@@ -605,6 +607,68 @@ class BookJournalBrowserTests(unittest.TestCase):
         self.assertEqual("A lovely series memory.",p.locator("[data-bj-series-notes]").input_value())
         self.assertEqual("4.5",p.locator("[data-bj-series-rating]").input_value())
         self.assertEqual("ongoing",p.locator("[data-bj-series-publication]").input_value())
+
+    def test_discovery_combined_filters_large_library_and_premise(self):
+        p=self.page
+        p.locator("[data-bj-close]").click()
+        p.locator("#libraryTasteFilters > summary").click()
+        p.locator("#libraryNextRead").click()
+        for group,label,tag in [("general","Genres & tropes","Why Choose"),("relationship","Relationship dynamics","Slow Burn")]:
+            p.locator("#libraryDiscoveryGroups summary").filter(has_text=label).click()
+            p.locator(f'[data-discovery-search="{group}"]').fill(tag)
+            p.locator(f'[data-discovery-group="{group}"][data-discovery-tag="{tag}"][data-discovery-exclude="false"]').click()
+        p.evaluate("""() => {
+          const s=LifeRPGApp.getState(), now=Date.now();
+          const book=(id,extra={})=>({id,title:"Read "+id,author:"Writer",kind:"book",role:"fun",source:"kindle",ownership:"owned",status:"want",createdAt:now,updatedAt:now,...extra});
+          s.bookLibrary.items.push(book("match",{series:"Saga",seriesNumber:"1"}),book("single"),
+            book("excluded"),book("unowned",{ownership:"unowned"}),book("finished",{status:"finished"}),book("one"),book("missing"),
+            ...Array.from({length:1007},(_,i)=>book("extra"+i)));
+          for(const id of ["match","single","excluded","unowned","finished","one"]){
+            const b=s.bookLibrary.items.find(b=>b.id===id);
+            LifeRPGBookJournal.mergeCatalogTags(s,b,{tags:["Why Choose"],tagGroups:{relationship:id==="one"?[]:["Slow Burn",...(id==="excluded"?["Cheating"]:[])]}});
+          }
+          // Legacy spelling is read without mutating its saved value.
+          s.bookJournalV1.entries.find(e=>e.bookId==="match").tagGroups.relationship=["slow-burn"];
+          LifeRPGApp.saveState();LifeRPGApp.renderAll();
+        }""")
+        visible=lambda: set(p.locator("[data-library-detail]").evaluate_all("els=>els.map(e=>e.dataset.libraryDetail)"))
+        self.assertEqual({"match","single","excluded"},visible())
+        p.locator('[data-discovery-search="relationship"]').fill("Cheating")
+        p.locator('[data-discovery-tag="Cheating"][data-discovery-exclude="true"]').click()
+        self.assertEqual({"match","single"},visible())
+        self.assertIn("2 of 1016 reads",p.locator("#libraryResultCount").inner_text())
+        self.assertIn("Cheating",p.locator("#libraryActiveFilters").inner_text())
+        p.locator("#libraryDiscoveryMode").select_option("any")
+        self.assertEqual({"match","single","one"},visible())
+        p.locator("#librarySeriesFilter").select_option("series")
+        self.assertEqual({"match"},visible())
+        p.locator("#librarySeriesFilter").select_option("standalone")
+        self.assertEqual({"single","one"},visible())
+        p.locator("#libraryDiscoveryMode").select_option("all")
+        p.locator("#librarySort").select_option("title-desc")
+        self.assertEqual({"single"},visible())
+        p.set_viewport_size({"width":390,"height":844})
+        self.assertTrue(p.locator("#libraryTasteFilters").evaluate("el=>el.scrollWidth<=el.clientWidth+1"))
+        p.locator('[data-library-detail="single"]').click()
+        p.locator("#libraryBookDetail [data-book-edit]").click()
+        p.locator("#bookDescription").fill("A quiet town hides an unexpected secret.")
+        p.locator('#bookForm button[type="submit"]:not([data-save-another])').click()
+        self.assertEqual("A quiet town hides an unexpected secret.",p.evaluate("LifeRPGLibrary.findBook('single').description"))
+        if p.locator("#libraryBookDetail").is_visible():
+            p.locator("#libraryBookDetailClose").click()
+        self.assertIn("unexpected secret",p.locator('[data-library-detail="single"]').inner_text())
+        p.evaluate("LifeRPGBookJournal.open('single','memory')")
+        p.locator(".bj-reading-register").get_by_role("button",name="Premise",exact=True).click()
+        self.assertIn("unexpected secret",p.locator(".bj-reading-book").inner_text())
+        self.assertEqual(0,self.count())
+        self.assertEqual(["slow-burn"],p.evaluate("LifeRPGApp.getState().bookJournalV1.entries.find(e=>e.bookId==='match').tagGroups.relationship"))
+        p.locator("[data-bj-close]").click()
+        p.locator("#librarySearch").fill("nonexistent premise")
+        self.assertEqual(set(),visible())
+        self.assertTrue(p.locator("#libraryEmpty").is_visible())
+        p.reload(wait_until="domcontentloaded")
+        p.wait_for_function("window.LifeRPGLibrary")
+        self.assertEqual("A quiet town hides an unexpected secret.",p.evaluate("LifeRPGLibrary.findBook('single').description"))
 
     def test_kindle_clippings_and_annotated_highlights(self):
         p=self.page
