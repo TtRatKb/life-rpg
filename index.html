@@ -47,7 +47,7 @@
   <link rel="stylesheet" href="bullet-journal-monthly.css?v=0.31.4-monthly-preview1" />
   <link rel="stylesheet" href="bullet-journal-collections.css?v=0.31.4-collection-shelves2" />
   <link rel="stylesheet" href="book-journal.css?v=15" />
-  <link rel="stylesheet" href="book-catalog.css?v=16" />
+  <link rel="stylesheet" href="book-catalog.css?v=17" />
   <link rel="stylesheet" href="creative-assets.css?v=1" />
   <link rel="stylesheet" href="bullet-journal-habit-tracker.css?v=0.31.4-journalux2b" />
   <link rel="stylesheet" href="bullet-journal-daily-tracker.css?v=0.31.4-atelier-preview1" />
@@ -563,6 +563,31 @@
             <button type="button" class="text-button" id="libraryCoverRetry">Retry unmatched / unavailable</button>
             <p id="libraryCoverStatus" role="status"></p><div id="libraryCoverResults" class="library-cover-results"></div>
             <button type="button" class="primary-button" id="libraryCoverApply" hidden>Save selected covers</button>
+          </details>
+          <details class="library-advanced-details-v16" id="libraryMetadataEnrichment">
+            <summary>Fill missing book details &amp; tags</summary>
+            <p class="muted">Only books (not manga or fanfiction). Search public catalogs at a limited rate; review proposals before saving. Existing fields, journal entries and progress are untouched.</p>
+            <div class="library-discovery-tools">
+              <button type="button" class="secondary-button" id="libraryMetadataStart">Scan remaining books</button>
+              <button type="button" class="secondary-button" id="libraryMetadataRetry">Retry / refresh incomplete</button>
+              <button type="button" class="secondary-button" id="libraryMetadataStop" hidden>Stop &amp; keep progress</button>
+            </div>
+            <p id="libraryMetadataCounts" role="status"></p>
+            <div class="library-discovery-tools">
+              <label>Review mode<select id="libraryMetadataMode"><option value="catalog">Catalog results</option><option value="ai">ChatGPT batch import</option></select></label>
+              <label>Results<select id="libraryMetadataFilter"><option value="all">All results</option><option value="ready">Ready</option><option value="review">Needs review</option><option value="unmatched">Unmatched</option><option value="failed">Unavailable</option><option value="done">Applied</option></select></label>
+            </div>
+            <div id="libraryMetadataAI" hidden>
+              <p>Prepare up to 40 unread books with their exact IDs and existing tag vocabulary. Paste the researched JSON back here; unknown values are left blank. No automatic AI API calls.</p>
+              <div class="library-discovery-tools"><button type="button" class="secondary-button" id="libraryMetadataPrepare">Prepare batch</button><button type="button" class="secondary-button" id="libraryMetadataNextAI">Next batch</button><button type="button" class="text-button" id="libraryMetadataRetryAI">Retry reviewed batches</button><button type="button" class="secondary-button" id="libraryMetadataCopy">Copy prompt</button></div>
+              <label>Research prompt<textarea id="libraryMetadataPrompt" rows="4" readonly></textarea></label>
+              <label>Paste JSON results<textarea id="libraryMetadataAIInput" rows="5"></textarea></label>
+              <button type="button" class="secondary-button" id="libraryMetadataPreviewAI">Preview changes</button>
+            </div>
+            <p id="libraryMetadataStatus" role="status"></p>
+            <div class="library-discovery-tools"><button type="button" class="secondary-button" id="libraryMetadataSelect">Select verified results</button><button type="button" class="secondary-button" id="libraryMetadataClear">Clear selection</button><button type="button" class="primary-button" id="libraryMetadataApply">Save selected changes</button></div>
+            <div id="libraryMetadataRows" class="library-metadata-rows"></div>
+            <div class="library-discovery-tools"><button type="button" class="secondary-button" id="libraryMetadataPrev">Previous</button><span id="libraryMetadataPage"></span><button type="button" class="secondary-button" id="libraryMetadataNext">Next</button></div>
           </details>
           <details class="library-advanced-details-v16" id="libraryTasteFilters">
             <summary>Find my next read <span id="libraryTasteCount"></span></summary>
@@ -2163,6 +2188,7 @@
           <input id="bookExternalUrl" type="url" maxlength="2000" inputmode="url" placeholder="https://archiveofourown.org/works/…" />
           <small class="muted">Continue reading opens this page. Your reading position is tracked only in Life RPG, not on the source website.</small>
         </label>
+        <label>Source tags (AO3 / EPUB, one per line)<textarea id="bookSourceTags" rows="3" maxlength="6000"></textarea></label>
         <label id="bookFandomRow">Fandom <span class="optional-label-v16">optional</span>
           <input id="bookFandom" maxlength="160" placeholder="e.g. My Hero Academia" />
         </label>
@@ -3711,8 +3737,8 @@ League of Legends — PC" required></textarea></label>
     <footer><button type="button" class="secondary-button" id="shelfCancel">Cancel</button><button type="button" class="primary-button" id="shelfSave">Save</button></footer>
   </dialog>
   <script src="creative-assets.js?v=2"></script>
-  <script src="library.js?v=0.31.4-reading-discovery1"></script>
-  <script src="book-journal.js?v=23"></script>
+  <script src="library.js?v=0.31.4-reading-enrichment1"></script>
+  <script src="book-journal.js?v=24"></script>
   <script src="games.js?v=0.31.4-refocus-economy1"></script>
   <script src="series-library.js?v=0.31.4-refocus-economy1"></script>
   <script src="time.js?v=0.31.4-refocus-economy1"></script>
@@ -3789,7 +3815,7 @@ League of Legends — PC" required></textarea></label>
   <script type="module" src="cloud-save.js?v=0.31.4-coin-reset1"></script>
   <script src="health-import-core.js?v=0.31.4-healthbatch1"></script>
   <script type="module" src="health-bridge-dz44.js?v=0.31.4-journalbook4"></script>
-  <script src="pwa.js?v=0.31.4-reading-discovery1"></script>
+  <script src="pwa.js?v=0.31.4-reading-enrichment1"></script>
   <script src="life-hub-v314dk.js?v=0.31.4-renewal-chapter1"></script>
   <script src="creative-hub-v314dl.js?v=0.31.4-refocus-data1"></script>
   <script src="knowledge-workshop.js?v=0.31.4do"></script>
