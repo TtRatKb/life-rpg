@@ -194,7 +194,7 @@ class BookJournalBrowserTests(unittest.TestCase):
                 if not heading.count():
                     continue
                 title=heading.text_content()
-                if title.startswith("My Reading Journal"):
+                if title.startswith("Free review"):
                     chunks.extend(page.locator(".bj-reading-text").all_text_contents())
                     self.assertLessEqual(page.locator(".bj-reading-paper-content").evaluate("el=>el.scrollHeight-el.clientHeight"),2)
                 if title.startswith("Example character"):
@@ -208,8 +208,44 @@ class BookJournalBrowserTests(unittest.TestCase):
         self.assertEqual(review, "".join(chunks))
         self.assertEqual("Thoughtful and curious. "*120,"".join(character_chunks))
         self.assertEqual(review,p.evaluate("LifeRPGApp.getState().bookJournalV1.entries[0].prompts.review"))
-        p.locator(".bj-reading-register").get_by_role("button",name="Review",exact=True).click()
+        p.locator(".bj-reading-register").get_by_role("button",name="Overview",exact=True).click()
         self.assertEqual("Book Review",p.locator(".bj-reading-page h2").first.text_content())
+
+    def test_reader_section_order_and_optional_pages(self):
+        p=self.page
+        p.locator("[data-bj-nav] [data-bj-tab=memory]").click()
+        self.assertEqual(["Overview"],p.locator(".bj-reading-register button").all_text_contents())
+        self.assertTrue(p.locator(".bj-reading-turn button").last.is_disabled())
+        self.assertTrue(p.locator(".bj-reading-page [data-bj-tab=thoughts]").is_visible())
+        p.locator("[data-bj-close]").click()
+        p.evaluate("""() => {
+          const s=LifeRPGApp.getState();
+          s.bookJournalV1={...s.bookJournalV1,entries:[{bookId:"m",book:{title:"Synthetic Manga"},ratings:{overall:4.5,plot:4},feels:{spice:0},prompts:{first:"First impressions here",review:"My general review",final:"My distinct final thought"},tags:["Fantasy"],tagGroups:{experience:["Addictive"]},characters:[{id:"hero",name:"Example hero",whyILoveThem:"Kindness"}],quotes:[{id:"q",text:"Exact highlight",comment:"Personal margin note"}],notes:[{id:"n",text:"Diary reflection",date:"2026-01-02"},{id:"empty",text:""}]}]};
+          LifeRPGApp.saveState();LifeRPGBookJournal.open("m","memory");
+        }""")
+        expected=["Book Review","My Ratings","Reading vibes","My Reading Journal","Free review","Example hero","Highlights","Reading diary","Final thoughts"]
+        headings=[]
+        for _ in range(12):
+            headings.extend(p.locator(".bj-reading-page h2").all_text_contents())
+            btn=p.locator(".bj-reading-turn button").last
+            if btn.is_disabled():break
+            btn.click()
+        self.assertEqual(expected,headings)
+        self.assertEqual(["Overview","Reflections","Review","Characters","Highlights","Diary","Final"],p.locator(".bj-reading-register button").all_text_contents())
+        p.locator(".bj-reading-register").get_by_role("button",name="Diary",exact=True).click()
+        self.assertIn("Diary reflection",p.locator(".bj-reading-book").inner_text())
+        p.locator(".bj-reading-register").get_by_role("button",name="Overview",exact=True).click()
+        self.assertIn("4.5/5",p.locator(".bj-reading-book").inner_text())
+        p.locator(".bj-reading-page [data-bj-tab=tags]").click()
+        self.assertEqual("true",p.locator('[data-tag-value="Fantasy"]').get_attribute("aria-pressed"))
+        self.assertEqual("true",p.locator('[data-tag-value="Addictive"]').get_attribute("aria-pressed"))
+        p.locator("[data-bj-nav] [data-bj-tab=thoughts]").click()
+        self.assertEqual("My distinct final thought",p.locator("[data-bj-prompt=final]").input_value())
+        self.assertEqual("",p.locator("[data-bj-prompt=disliked]").input_value())
+        p.locator("[data-bj-nav] [data-bj-tab=memory]").click()
+        p.set_viewport_size({"width":390,"height":844})
+        self.assertTrue(p.locator("#bookJournalDialog").evaluate("el=>el.scrollWidth<=el.clientWidth+1"))
+        self.assertEqual(0,self.count(),"reader navigation must not award anything")
 
     def test_rewards_roundtrip_notes_quotes_tags_mobile_archive(self):
         p=self.page
@@ -223,7 +259,7 @@ class BookJournalBrowserTests(unittest.TestCase):
         p.locator('[data-bj-tag-toggle=general][data-tag-value="Fantasy"]').click()
         p.locator('[data-bj-tag-toggle=general][data-tag-value="Found Family"]').click()
         p.locator("[data-bj-tab=thoughts]").click()
-        p.locator("[data-bj-prompt=review]").fill("a"*151)
+        p.locator("[data-bj-prompt=review]").fill("I was curious about the protagonist from the first chapter and enjoyed how the author slowly revealed her conflicting feelings without making the ending predictable.")
         p.locator("[data-bj-tab=quotes]").click()
         p.locator("[data-bj-add=quotes]").click()
         p.locator('[data-bj-entry="quotes:0:text"]').fill("Long copied quote "*100)
@@ -261,7 +297,7 @@ class BookJournalBrowserTests(unittest.TestCase):
         p.locator("[data-bj-prompt=review]").fill("")
         p.locator("[data-bj-save]").click()
         self.assertEqual(4,self.count())
-        p.locator("[data-bj-prompt=review]").fill("a"*151)
+        p.locator("[data-bj-prompt=review]").fill("I was curious about the protagonist from the first chapter and enjoyed how the author slowly revealed her conflicting feelings without making the ending predictable.")
         p.locator("[data-bj-save]").click()
         self.assertEqual(4,self.count())
         p.locator("[data-bj-mode=shelf]").click()
@@ -404,7 +440,7 @@ class BookJournalBrowserTests(unittest.TestCase):
         for _ in range(180):
             for page in p.locator(".bj-reading-page").all():
                 heading=page.locator("h2")
-                if heading.count() and heading.text_content().startswith("My Reading Journal"):
+                if heading.count() and heading.text_content().startswith(("My Reading Journal","Free review","Final thoughts")):
                     chunks.extend(page.locator(".bj-reading-text").all_text_contents())
             button=p.locator(".bj-reading-turn button").last
             if button.is_disabled():
@@ -412,7 +448,7 @@ class BookJournalBrowserTests(unittest.TestCase):
             button.click()
         else:
             self.fail("Page turns did not finish")
-        self.assertEqual("".join(fields.values()),"".join(chunks))
+        self.assertEqual("".join(fields[k] for k in ("first","thoughts","characters","moments","theories","loved","disliked","impact","review","final")),"".join(chunks))
 
     def test_character_collection_import_and_reload(self):
         p=self.page
