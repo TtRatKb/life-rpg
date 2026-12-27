@@ -540,3 +540,7 @@
 [data-bj-categories][hidden],.bj-footer button[hidden]{display:none}
 @media(max-width:700px){.bj-reading-shell:not(.bj-index-shell):not(.bj-editor-shell):not(.bj-track-shell):not(.bj-challenge-shell):not(.bj-fav-shell) .bj-reading-page{height:clamp(460px,70dvh,650px);min-height:0}.bj-reading-shell:not(.bj-index-shell):not(.bj-editor-shell):not(.bj-track-shell):not(.bj-challenge-shell):not(.bj-fav-shell) .bj-reading-paper-content{overflow:auto}}
 @media(max-width:700px){.bj-reading-mode .bj-footer{flex-wrap:wrap;padding:6px 12px;gap:6px}.bj-reading-mode .bj-footer>div{flex:1 0 100%}.bj-reading-mode .bj-footer button{font-size:12px;min-height:34px;padding:5px 8px}}
+/* R3: detail reader only; an unused facing page is decorative on desktop. */
+.bj-reading-mode .bj-reading-quick{display:flex;flex-wrap:wrap;column-gap:12px;row-gap:4px;align-items:center}
+.bj-reading-quick .bj-fav-controls{flex-basis:100%}
+@media(max-width:700px){.bj-reading-page.bj-reading-blank{display:none}}
