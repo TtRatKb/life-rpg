@@ -179,7 +179,7 @@
       :'<p class="bj-period-caption">No recorded data in the selected modules for this period. Missing days are not missed goals.</p>';
     setPeriodMarkup(get("bjBook"+prefix+"Recap"),markup,key);
     const note=periodText(app.getState(),kind,key),area=get("bjBook"+prefix+"ReflectionText");
-    if(area)area.textContent=note||"Space for your own reflection, whenever you want.";
+    if(area)area.innerHTML=window.LifeRPGJournalMarkdown.render(note||"Space for your own reflection, whenever you want.");
     if(kind==="weekly"){
       const existing=app.getState().journal?.weeklyReviews?.[isoWeekKey(key)];
       const labels={good:"What felt good or helped",hard:"What was hard or draining",credit:"What I give myself credit for",more:"More of next week",lighter:"What could be easier"};
@@ -737,26 +737,13 @@
       return boundary>Math.max(1,best-60)?boundary:best;
     };
     const paginate=(title,rows)=>{
-      const pages=[];let head=heading(title,false),html=head;
-      const flush=()=>{pages.push(html);head=heading(title,true);html=head;};
+      const pages=[],page={head:heading(title,false),html:heading(title,false)};
+      const flush=()=>{pages.push(page.html);page.head=heading(title,true);page.html=page.head;};
       for(const row of rows){
-        let label=row.label?'<h3>'+htmlEscape(row.label)+'</h3>':"";
-        for(const paragraph of String(row.text||"").split(/(?<=\n)/u)){
-          let chars=Array.from(paragraph);
-          while(chars.length){
-            const body=value=>'<p class="bj-reading-text">'+htmlEscape(value)+'</p>';
-            if(fits(html+label+body(chars.join("")))){html+=label+body(chars.join(""));label="";break;}
-            const best=fittingPrefix(chars,value=>html+label+body(value));
-            // Avoid orphan headings / tiny fragments at the end of a page.
-            if(html!==head&&best<Math.min(chars.length,80)){flush();continue;}
-            // Extremely long prompt labels stay accessible in the scrolling paper.
-            const count=best||Math.min(chars.length,1);
-            html+=label+body(chars.slice(0,count).join(""));chars=chars.slice(count);label="";
-            if(chars.length)flush();
-          }
-        }
+        const label=row.label?'<h3>'+htmlEscape(row.label)+'</h3>':"";
+        window.LifeRPGJournalMarkdown.append(row.text,label,"",page,fits,flush,()=>"",true);
       }
-      if(html!==head||!pages.length)pages.push(html);
+      if(page.html!==page.head||!pages.length)pages.push(page.html);
       return pages;
     };
     const paginateOverview=groups=>{

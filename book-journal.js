@@ -9,9 +9,9 @@
   const TITLES = {overall:"Overall enjoyment",plot:"Plot & story",characters:"Characters",writing:"Writing style",world:"Worldbuilding",pacing:"Pacing",emotion:"Emotional impact",romance:"Romance",ending:"Ending",art:"Art style",narration:"Narration"};
   const FEELS = {spice:"🌶️ Spice level",damage:"💔 Emotional damage",cozy:"☕ Cozy factor",dark:"🌙 Darkness",humour:"😄 Humour",reread:"↻ Reread potential"};
   const PROMPTS = [
-    ["review","Free review","What would you say about this read in your own words?"],
+    ["review","Free review / Additional thoughts","What additional thoughts do not fit any of the questions below?"],
     ["first","First impressions","What did you expect when you started?"],
-    ["thoughts","My thoughts","What was going through your mind as you read?"],
+    ["thoughts","Reading thoughts","What was going through your mind as you read?"],
     ["characters","Favourite characters","Who stayed with you, and why?"],
     ["moments","Favourite moments","Which scenes are you still thinking about?"],
     ["theories","Plot theories","What do you think will happen next?"],
@@ -20,6 +20,34 @@
     ["impact","Personal impact","What are you taking away from the story?"],
     ["final","Final review","How do you feel now that you have finished or set it aside?"]
   ];
+  const REFLECTION_STAGES={started:"Just started",reading:"Currently reading",almost:"Almost finished",finished:"Finished",dnf:"DNF"};
+  PROMPTS.push(["endingExpectations","Expectations for the ending","How do you hope the story will end?"],
+    ["stopped","Why I stopped","What made you decide to stop reading?"],
+    ["return","Returning later","Would you like to return to this book?"],
+    ["rereadReason","Why I reread","Why did you return to this story?"],
+    ["rereadPerspective","Changed perspective","What felt different this time?"],
+    ["rereadDiscoveries","New discoveries","What did you notice on this reread?"],
+    ["rereadFavorites","Lasting favourites","Which favourite moments still stayed with you?"]);
+  const STAGE_FIELDS={
+    started:["first","thoughts","theories"],
+    reading:["first","thoughts","characters","moments","theories","loved","disliked"],
+    almost:["thoughts","characters","moments","endingExpectations","loved","disliked"],
+    finished:["first","thoughts","characters","moments","loved","disliked","impact","final"],
+    dnf:["first","loved","disliked","stopped","return"]
+  };
+  const REREAD_FIELDS=["rereadReason","rereadPerspective","rereadDiscoveries","rereadFavorites"];
+  function suggestedReflection(book){
+    const reread=Boolean(book?.activeReread||book?.readingHistory?.at(-1)?.reread);
+    const progress=book?.progressUnit==="volumes"?Number(book.currentVolume)/Number(book.totalVolumes):Number(book?.currentPage)/Number(book?.totalPages);
+    const stage=book?.activeReread?"reading":book?.status==="finished"?"finished":book?.status==="dnf"?"dnf":book?.status==="want"||progress===0?"started":progress>=.85?"almost":"reading";
+    return {stage,reread};
+  }
+  const reflectionContext=(record,book)=>record.reflectionContext||suggestedReflection(book);
+  function activePrompts(context){const keys=["review",...STAGE_FIELDS[context.stage]||[],...(context.reread?REREAD_FIELDS:[])];return PROMPTS.filter(([k])=>keys.includes(k)&&k!=="review").concat(PROMPTS.filter(([k])=>k==="review"));}
+  function reflectionControls(record,book){
+    const context=reflectionContext(record,book);
+    return `<div class="bj-reflection-context"><label>Reflection stage <select data-bj-reflection-stage>${Object.entries(REFLECTION_STAGES).map(([k,l])=>`<option value="${k}" ${k===context.stage?"selected":""}>${l}</option>`).join("")}</select></label><label><input type="checkbox" data-bj-reflection-reread ${context.reread?"checked":""}> Reread</label><small>${record.reflectionContext?"Reflection context":"Suggested from current reading progress · choose or confirm for this reflection"}</small>${record.reflectionContext?"":'<button type="button" data-bj-reflection-confirm>Confirm context</button>'}</div>`;
+  }
   const TAG_GROUPS = {character:"Character types",relationship:"Relationship dynamics",setting:"World & setting",experience:"Reading experience"};
   const tagList = tags => { const seen=new Set();return arr(tags).filter(t=>typeof t==="string"&&t.trim()).map(t=>t.trim()).filter(t=>{const key=t.toLowerCase();if(seen.has(key))return false;seen.add(key);return true;}); };
   const allTags = record => tagList([...groupTags(record,"general"),...Object.keys(TAG_GROUPS).flatMap(k=>groupTags(record,k))]);
@@ -230,6 +258,7 @@
     }
     const book=bookFor(draft.bookId,root)||draft.book;
     const next=normalized(draft,draft.bookId,book);
+
     next.updatedAt=Date.now();
     const currentEntries=records(root);
     root.bookJournalV1={...obj(root.bookJournalV1),schemaVersion:Math.max(1,Number(root.bookJournalV1?.schemaVersion)||1),entries:[...currentEntries.filter(r=>r?.bookId!==next.bookId),next],tagPool:rememberedTags(root,next,tagDraftPool)};
@@ -423,7 +452,7 @@
   // the journal draft, including every newline and character, stays untouched.
   function layoutReadingBook(){
     const book=currentBook(),main=content(),probe=main.querySelector(".bj-reading-paper-content");
-    if(!probe||!book)return;
+    if(!probe||!book||main.querySelector(".bj-inline-editor"))return;
     const pages=[],registers=[],link=readingLink,stars=readingStars;
     const header=(title,key,label)=>'<div class="bj-reading-page-heading"><h2>'+esc(title)+'</h2>'+link(key,label)+'</div>';
     const dates=[["Started",book.startedAt],["Finished",book.finishedAt]].filter(([,d])=>readingDate(d)).map(([l,d])=>'<p><small>'+l+'</small> '+esc(readingDate(d).toLocaleDateString())+'</p>').join("")+link("history","Edit reading dates");
@@ -438,37 +467,28 @@
     // The fallback is only for a zero-sized layout or an oversized atomic heading;
     // scroll remains available in that exceptional case, never clipping content.
     function prose(title,key,label,entries,empty){
-      const base=header(title,key,label), continuation=header(title+" · continued",key,label);
-      let head=base, html=head;
-      const flush=()=>{add(html);head=continuation;html=head;};
+      const sectionEdit=entries.length===1&&entries[0].edit?entries[0].edit:null;
+      const pageHeader=t=>sectionEdit?'<div class="bj-reading-page-heading"><h2>'+esc(t)+'</h2><button type="button" class="bj-reading-link" data-bj-inline-edit="'+esc(sectionEdit)+'">'+esc(label)+'</button></div>':header(t,key,label);
+      const base=pageHeader(title), continuation=pageHeader(title+" · continued");
+      const page={head:base,html:base};
+      const flush=()=>{add(page.html);page.head=continuation;page.html=page.head;};
       for(const row of entries){
-        let remaining=String(row.text??"");
-        if(!remaining.trim())continue;
-        let sub=row.title?'<h3>'+esc(row.title)+'</h3>':"";
-        while(remaining.length){
-          const full=html+sub+body(remaining,row.cls);
-          if(fits(full)){html=full;break;}
-          if(html!==head){flush();continue;}
-          const chars=Array.from(remaining);
-          let lo=1,hi=chars.length,best=0;
-          while(lo<=hi){
-            const mid=Math.floor((lo+hi)/2);
-            if(fits(html+sub+body(chars.slice(0,mid).join(""),row.cls))){best=mid;lo=mid+1;}
-            else hi=mid-1;
+        if(!String(row.text??"").trim())continue;
+        const edit=row.edit&&!sectionEdit?'<button type="button" class="bj-reading-link" data-bj-inline-edit="'+esc(row.edit)+'">Edit '+esc(row.title||"text")+'</button>':"";
+        const sub=(continued=false)=>(row.title?'<h3>'+esc(row.title)+(continued?' · continued':'')+'</h3>':"")+edit;
+        // Exact quotations are not Markdown: keep all punctuation literal.
+        if(row.cls==="bj-reading-quote"){
+          let chars=Array.from(row.text);
+          while(chars.length){
+            if(fits(page.html+sub()+body(chars.join(""),row.cls))){page.html+=sub()+body(chars.join(""),row.cls);break;}
+            if(page.html!==page.head){flush();continue;}
+            let lo=1,hi=chars.length,best=0;
+            while(lo<=hi){const mid=(lo+hi)>>1;if(fits(page.html+sub()+body(chars.slice(0,mid).join(""),row.cls))){best=mid;lo=mid+1;}else hi=mid-1;}
+            best=best||Math.min(chars.length,700);page.html+=sub()+body(chars.slice(0,best).join(""),row.cls);chars=chars.slice(best);if(chars.length)flush();
           }
-          if(!best)best=Math.min(chars.length,700);
-          if(best<chars.length){
-            let boundary=best;
-            while(boundary>Math.max(1,best-80)&&!/\s/u.test(chars[boundary-1]))boundary--;
-            if(boundary>Math.max(1,best-80))best=boundary;
-          }
-          html+=sub+body(chars.slice(0,best).join(""),row.cls);
-          remaining=chars.slice(best).join("");
-          if(remaining.length){flush();sub=row.title?'<h3>'+esc(row.title)+' · continued</h3>':"";}
-          else break;
-        }
+        }else window.LifeRPGJournalMarkdown.append(row.text,sub(),row.cls||"",page,fits,flush,()=>sub(true));
       }
-      if(html!==head||head===base)add(html===head?html+'<p class="bj-reading-empty">'+esc(empty)+'</p>':html);
+      if(page.html!==page.head||page.head===base)add(page.html===page.head?page.html+'<p class="bj-reading-empty">'+esc(empty)+'</p>':page.html);
     }
     const hasText=row=>typeof row.text==="string"&&row.text.trim();
     const optionalProse=(section,title,key,label,rows)=>{
@@ -478,7 +498,7 @@
     };
     register("Overview");
     const overall=val(draft.ratings.overall);
-    add('<h2>Book Review</h2><div class="bj-reading-portrait">'+cover(book)+'<div><h3>'+esc(book.title)+'</h3><p>'+esc(book.author||"")+'</p><p>'+esc(book.series||"")+'</p><p>'+esc(book.status||"")+'</p>'+dates+'</div></div><div class="bj-reading-overall"><h3>Overall enjoyment</h3><div>'+stars(overall)+'</div>'+link("ratings","Edit ratings")+'</div><div class="bj-reading-quick">'+link("thoughts","Edit reflection")+link("import","Import voice notes")+link("tags","Choose tags")+favoriteControls(book,draft.bookId)+'</div>');
+    add('<h2>Book Review</h2><div class="bj-reading-portrait">'+cover(book)+'<div><h3>'+esc(book.title)+'</h3><p>'+esc(book.author||"")+'</p><p>'+esc(book.series||"")+'</p><p>'+esc(book.status||"")+'</p>'+dates+(draft.reflectionContext?'<p><small>Reflection: '+esc(REFLECTION_STAGES[draft.reflectionContext.stage]||"")+(draft.reflectionContext.reread?' · Reread':'')+'</small></p>':'')+'</div></div><div class="bj-reading-overall"><h3>Overall enjoyment</h3><div>'+stars(overall)+'</div>'+link("ratings","Edit ratings")+'</div><div class="bj-reading-quick">'+link("thoughts","Edit reflection")+link("import","Import voice notes")+link("tags","Choose tags")+favoriteControls(book,draft.bookId)+'</div>');
     if(book.description){register("Premise");add('<h2>Book premise</h2>'+body(book.description));}
     function ratingPages(title,label,rows){
       if(!rows.length)return;
@@ -494,26 +514,45 @@
     ratingPages("My Ratings","Edit ratings",rated.map(k=>'<div class="bj-reading-rating"><span>'+esc(TITLES[k])+'</span><span>'+stars(val(draft.ratings[k]))+'</span></div>'));
     const vibes=Object.entries(FEELS).filter(([k])=>feel(draft.feels[k])!==null);
     ratingPages("Reading vibes","Edit vibes",vibes.map(([k,l])=>{const n=feel(draft.feels[k]);return '<div class="bj-reading-rating"><span>'+esc(l)+'</span><span class="bj-reading-vibes">'+'●'.repeat(n)+'○'.repeat(5-n)+' <small>'+n+'/5</small></span></div>';}));
-    optionalProse("Reflections","My Reading Journal","thoughts","Edit reflection",PROMPTS.filter(([k])=>k!=="review"&&k!=="final").map(([k,l])=>({title:l,text:draft.prompts[k]})));
-    optionalProse("Review","Free review","thoughts","Edit review",[{text:draft.prompts.review}]);
+    optionalProse("Reflections","My Reading Journal","thoughts","Edit reflection",PROMPTS.filter(([k])=>k!=="review"&&k!=="final").map(([k,l])=>({title:l,text:draft.prompts[k],edit:"prompts:"+k})));
+    optionalProse("Review","Free review","thoughts","Edit review",[{text:draft.prompts.review,edit:"prompts:review"}]);
     const characters=arr(draft.characters).filter(c=>String(c?.name||"").trim()||Object.keys(CHARACTER_FIELDS).some(k=>hasText({text:c?.[k]})));
     if(characters.length){
       register("Characters");
       for(const c of characters){
         const meta=[c.favorite?"Favourite":null,val(c.rating)!==null?"★ "+val(c.rating)+" / 5":null,...arr(c.tags)].filter(Boolean).join(" · ");
-        const rows=[{text:meta},...Object.entries(CHARACTER_FIELDS).map(([k,l])=>({title:l,text:c[k]}))].filter(hasText);
+        const rows=[{text:meta},...Object.entries(CHARACTER_FIELDS).map(([k,l])=>({title:l,text:c[k],edit:"characters:"+draft.characters.indexOf(c)+":"+k}))].filter(hasText);
         if(rows.length)prose(c.name||"Character Notes","characters","Edit character",rows,"");
         else add(header(c.name||"Character Notes","characters","Edit character"));
       }
     }
-    optionalProse("Highlights","Highlights","quotes","Edit highlights",arr(draft.quotes).flatMap(q=>[{title:[q.favorite?"★ Favourite":null,q.position,q.date].filter(Boolean).join(" · "),text:q.text,cls:"bj-reading-quote"},{title:"My margin notes",text:q.comment}]));
-    optionalProse("Diary","Reading diary","notes","Edit diary",arr(draft.notes).map(n=>({title:[n.date,n.position].filter(Boolean).join(" · "),text:n.text})));
-    optionalProse("Final","Final thoughts","thoughts","Edit final review",[{text:draft.prompts.final}]);
+    optionalProse("Highlights","Highlights","quotes","Edit highlights",arr(draft.quotes).flatMap((q,i)=>[{title:[q.favorite?"★ Favourite":null,q.position,q.date].filter(Boolean).join(" · "),text:q.text,cls:"bj-reading-quote"},{title:"My margin notes",text:q.comment,edit:"quotes:"+i+":comment"}]));
+    optionalProse("Diary","Reading diary","notes","Edit diary",arr(draft.notes).map((n,i)=>({title:[n.date,n.position].filter(Boolean).join(" · "),text:n.text,edit:"notes:"+i+":text"})));
+    optionalProse("Final","Final thoughts","thoughts","Edit final review",[{text:draft.prompts.final,edit:"prompts:final"}]);
     const oldPage=readingSpread*2, oldRegister=[...readingRegisters].reverse().find(r=>r.page<=oldPage);
     const newRegister=oldRegister&&registers.find(r=>r.label===oldRegister.label);
     if(newRegister)readingSpread=Math.floor((newRegister.page+Math.max(0,oldPage-oldRegister.page))/2);
     readingPages=pages;readingRegisters=registers;
     drawReadingSpread();
+  }
+  function openInlineEdit(path,button){
+    const [type,a,b]=path.split(":"),field=type==="prompts"?a:b;
+    const target=type==="prompts"?draft.prompts:["characters","notes","quotes"].includes(type)?draft[type]?.[Number(a)]:null;
+    const label=type==="prompts"?PROMPTS.find(([k])=>k===field)?.[1]:type==="characters"?CHARACTER_FIELDS[field]:type==="notes"&&field==="text"?"Reading diary":type==="quotes"&&field==="comment"?"Margin notes":null;
+    if(!target||!label)return;
+    const panel=document.createElement("section");panel.className="bj-inline-editor";
+    panel.innerHTML='<label class="bj-prompt"><strong>'+esc(label)+'</strong><textarea rows="8" data-bj-inline-source></textarea></label><div><button type="button" data-bj-inline-save>Save</button><button type="button" data-bj-inline-cancel>Cancel</button></div>';
+    const original=String(target[field]??""),textarea=panel.querySelector("textarea");textarea.value=original;
+    // The full field, not the visible page fragment, is the edit unit.
+    const paper=button.closest(".bj-reading-paper-content");paper.append(panel);
+    paper.scrollTop=paper.scrollHeight;textarea.focus();
+    const dismiss=()=>{if(retry){updateFeedback("Retry the failed local save before closing the editor.");return;}panel.remove();layoutReadingBook();};
+    panel.querySelector("[data-bj-inline-cancel]").addEventListener("click",dismiss);
+    panel.querySelector("[data-bj-inline-save]").addEventListener("click",()=>{
+      if(textarea.value===original&&!retry){dismiss();return;}
+      const latest=type==="prompts"?draft.prompts:draft[type]?.[Number(a)];if(!latest)return;latest[field]=textarea.value;touch();
+      if(save()){render(false);}
+    });
   }
   function drawReadingSpread(){
     const book=content()?.querySelector(".bj-reading-book"),turn=content()?.querySelector(".bj-reading-turn");
@@ -529,7 +568,7 @@
     return `<div class="bj-rating-hero"><div><h3>How did it feel?</h3><p>Rate what matters to you. Everything is optional.</p></div><button type="button" data-bj-tab="tags">✦ Quick tags · ${allTags(draft).length}</button></div><div class="bj-paper-grid bj-score-grid"><section><h3>My ratings</h3><div class="bj-rating-list">${ratingKeys(book).map(k=>`<div class="bj-rating-card ${k==="overall"?"bj-overall":""}"><label><span>${esc(TITLES[k])}</span><select data-bj-rating="${k}" aria-label="${esc(TITLES[k])} exact rating">${choices(val(draft.ratings[k]),"rating")}</select></label>${scoreButtons(k,val(draft.ratings[k]),"rating")}</div>`).join("")}</div></section><section><h3>Reading vibes</h3><p>Intensity, not quality. Zero is a valid rating.</p><div class="bj-rating-list">${Object.entries(FEELS).map(([k,label])=>`<div class="bj-rating-card"><label><span>${esc(label)}</span><select data-bj-feel="${k}">${choices(feel(draft.feels[k]),"feel")}</select></label>${scoreButtons(k,feel(draft.feels[k]),"feel")}</div>`).join("")}</div></section></div>`;
   }
   function thoughts() {
-    return `<section class="bj-thoughts"><h3>Between the pages</h3><p>Write freely or pick any of these prompts. Nothing is required. Distinct personal reflections count towards writing milestones; repeated passages and padding do not.</p><div class="bj-paper-grid">${PROMPTS.map(([key,label,hint])=>`<label class="bj-prompt ${key==="review"?"bj-wide":""}"><strong>${label}</strong><small>${hint}</small><textarea data-bj-prompt="${key}" rows="${key==="review"?7:5}" placeholder="Your thoughts…">${esc(draft.prompts[key]||"")}</textarea></label>`).join("")}</div></section>`;
+    return `<section class="bj-thoughts"><h3>Between the pages</h3><p>Write freely or pick any of these prompts. Nothing is required. Distinct personal reflections count towards writing milestones; repeated passages and padding do not.</p>${reflectionControls(draft,currentBook())}<div class="bj-paper-grid">${[...PROMPTS.slice(1),PROMPTS[0]].filter(p=>activePrompts(reflectionContext(draft,currentBook())).includes(p)||String(draft.prompts[p[0]]||"").trim()).map(([key,label,hint])=>`<label class="bj-prompt ${key==="review"?"bj-wide":""}"><strong>${label}</strong><small>${hint}${activePrompts(reflectionContext(draft,currentBook())).some(p=>p[0]===key)?"":" · Earlier answer retained"}</small><textarea data-bj-prompt="${key}" rows="${key==="review"?7:5}" placeholder="Your thoughts…">${esc(draft.prompts[key]||"")}</textarea></label>`).join("")}</div></section>`;
   }
   const CHARACTER_FIELDS = {
     personality: "Personality",
@@ -639,10 +678,11 @@
   const IMPORT_MAX=200000;
   function importPrompt(record,book) {
     return [
-      "Act as my reading journal interviewer for this entire book. FIRST wait for my free voice or text ramble. I may talk about the whole book, story, relationship, characters and reading experience in one go. Sort my thoughts into the actual fields below, including a natural general review in prompts.review. Retain all meaningful unmatched thoughts there. Keep my own tone, enthusiasm and language; personal reading experience in past tense where natural, character descriptions may use present tense. Do not duplicate prose across fields or invent details, opinions, ratings, quotes or tags. Ask only a small grouped set of meaningful unanswered questions, never ask again about what I already answered, and let me skip any question. No separate character interview or question-by-question workflow. For DNF ask why I stopped, never about the ending. For TBR (want), only tag if requested. Do not require ratings; existing manual ratings are preserved by the importer.",
-      "When I say EXPORT or that I am done, produce exactly one complete, valid JSON object, no commentary. If supported, provide the complete object as a downloadable .json file; otherwise return raw JSON only (not multiple objects or fragments). Escape line breaks and quotation marks correctly within JSON strings. Do not truncate long reviews. Omit unanswered fields, never fill placeholders.",
-      JSON.stringify({schema:"life-rpg-book-notes-v1",bookId:record.bookId,book:{title:book.title,author:book.author},ratings:{},feels:{},tagGroups:{character:[],relationship:[],setting:[],experience:[]},tags:[],prompts:{},notes:[],quotes:[],characters:[]},null,2),
-      "Keep bookId and schema exactly. Current reading status: "+(book.status||"unknown")+". Rating keys: "+ratingKeys(book).map(k=>k+" = "+TITLES[k]).join("; ")+" (0.5–5 in half-stars, only if explicitly given). Intensity keys (whole numbers 0–5): "+Object.entries(FEELS).map(([k,l])=>k+" = "+l).join("; ")+". Reflection keys: "+PROMPTS.map(([k,l,h])=>k+" = "+l+" ("+h+")").join("; ")+". Write general free review in prompts.review, not a top-level review. notes is the reading diary: only actual reading-session/chapter thoughts, each with text and optional position/date (YYYY-MM-DD if known). quotes contains only exact passages I supply, each with text and optional position/date/comment (my own margin note)/favorite. Character profiles: name (required), "+Object.entries(CHARACTER_FIELDS).map(([k,l])=>k+" = "+l).join("; ")+", tags, rating and favorite (only if explicitly stated). Use distinct, first-person character reflections. No receipts, XP, IDs for notes, or unrelated fields. Prefer existing tags. MMC/FMC qualifiers only if supported; otherwise neutral. Do not add a synonym when an existing tag fits. Maximum total JSON length: "+IMPORT_MAX.toLocaleString("en")+" characters.",
+      "Act as my reading journal interviewer for this entire book. FIRST wait for my free voice or text ramble. I may talk about the whole book, story, relationship, characters and reading experience in one go. Sort my thoughts into the actual fields below, Map each statement semantically to the listed structured reflection questions FIRST. Write natural first-person answers in the matching prompts field IDs, even when I give you a finished review as a single block. Only genuinely unmatched additional thoughts belong in prompts.review; omit it if none remain. Never copy or summarize the whole review into prompts.review. Keep my own tone, enthusiasm and language; personal reading experience in past tense where natural, character descriptions may use present tense. Do not duplicate prose across fields or invent details, opinions, ratings, quotes or tags. Use restrained Markdown where helpful (headings, emphasis, lists); do not add unsolicited emojis. Ask only a small grouped set of meaningful unanswered questions, never ask again about what I already answered, and let me skip any question. No separate character interview or question-by-question workflow. For a DNF reflection ask why I stopped, never about the ending. Use the reflection stage even when the current book status has changed. Do not require ratings; existing manual ratings are preserved by the importer.",
+      "When I say EXPORT or that I am done, produce exactly one complete, valid JSON object, no commentary. If supported, provide the complete object as a downloadable .json file; otherwise return raw JSON only (not multiple objects or fragments). Escape line breaks and quotation marks correctly within JSON strings. Do not truncate long reviews. Omit unanswered fields (the empty strings in the example show the allowed reflection keys only), never fill placeholders.",
+      JSON.stringify({schema:"life-rpg-book-notes-v1",bookId:record.bookId,book:{title:book.title,author:book.author},reflectionContext:reflectionContext(record,book),ratings:{},feels:{},tagGroups:{character:[],relationship:[],setting:[],experience:[]},tags:[],prompts:Object.fromEntries(activePrompts(reflectionContext(record,book)).map(([k])=>[k,""])),notes:[],quotes:[],characters:[]},null,2),
+      "Keep bookId and schema exactly. Current reading status: "+(book.status||"unknown")+". Rating keys: "+ratingKeys(book).map(k=>k+" = "+TITLES[k]).join("; ")+" (0.5–5 in half-stars, only if explicitly given). Intensity keys (whole numbers 0–5): "+Object.entries(FEELS).map(([k,l])=>k+" = "+l).join("; ")+". Reflection keys: "+activePrompts(reflectionContext(record,book)).map(([k,l,h])=>k+" = "+l+" ("+h+")").join("; ")+". Reflection stage: "+REFLECTION_STAGES[reflectionContext(record,book).stage]+"; reread: "+reflectionContext(record,book).reread+". Use this reflection context, not the current book status, for questions. Only unmatched thoughts go in prompts.review. Do not ask future plot theories for Finished or ending questions for DNF. If existing answers are supplied, do not repeat them. notes is the reading diary: only actual reading-session/chapter thoughts, each with text and optional position/date (YYYY-MM-DD if known). quotes contains only exact passages I supply, each with text and optional position/date/comment (my own margin note)/favorite. Character profiles: name (required), "+Object.entries(CHARACTER_FIELDS).map(([k,l])=>k+" = "+l).join("; ")+", tags, rating and favorite (only if explicitly stated). Use distinct, first-person character reflections. No receipts, XP, IDs for notes, or unrelated fields. Prefer existing tags. MMC/FMC qualifiers only if supported; otherwise neutral. Do not add a synonym when an existing tag fits. Maximum total JSON length: "+IMPORT_MAX.toLocaleString("en")+" characters.",
+       "Already answered structured fields (do not ask these again unless I explicitly want to revise them): "+activePrompts(reflectionContext(record,book)).filter(([k])=>k!=="review"&&String(record.prompts?.[k]||"").trim()).map(([k])=>k).join(", "),
       tagVocabulary()
     ].join("\n\n");
   }
@@ -702,7 +742,8 @@
     const tags=x=>Array.isArray(x)&&x.every(t=>text(t)&&t.trim()&&t.length<=100);
     const rating=x=>typeof x==="number"&&val(x)!==null;
     const intensity=x=>typeof x==="number"&&feel(x)!==null;
-    fields(data,["schema","bookId","book","ratings","feels","tagGroups","tags","prompts","notes","quotes","characters"],"export");
+    fields(data,["schema","bookId","book","reflectionContext","ratings","feels","tagGroups","tags","prompts","notes","quotes","characters"],"export");
+    if(data.reflectionContext!=null){fields(data.reflectionContext,["stage","reread"],"reflectionContext");if(!own(REFLECTION_STAGES,data.reflectionContext.stage)||typeof data.reflectionContext.reread!=="boolean")throw Error("Invalid reflectionContext.");}
     if(data.book!=null){fields(data.book,["title","author"],"book");for(const k of ["title","author"])optional(data.book[k],text,"book."+k);}
     if(data.schema==="life-rpg-book-characters-v1"){
       for(const k of ["ratings","feels","tagGroups","tags","prompts","notes","quotes"])if(data[k]!=null&&Object.keys(data[k]).length)throw Error("Use the whole-book schema to import "+k+".");
@@ -751,6 +792,10 @@
       if(present){if(previous!==value)skipped.push(label+" (existing value kept) — existing: "+previous+"\nIncoming (not applied): "+value);else unchanged.push(label+": "+value);return;}
       target[key]=value;changes.push(label+": "+value);
     };
+    if(data.reflectionContext){
+      if(!next.reflectionContext){next.reflectionContext=copy(data.reflectionContext);changes.push("Reflection context: "+REFLECTION_STAGES[data.reflectionContext.stage]+(data.reflectionContext.reread?" · Reread":""));}
+      else if(next.reflectionContext.stage!==data.reflectionContext.stage||next.reflectionContext.reread!==data.reflectionContext.reread)skipped.push("Reflection context (existing value kept) — choose a different context manually before importing.");
+    }
     for(const k of ratingKeys(book))if(typeof data.ratings?.[k]==="number")setMissing(next.ratings,k,val(data.ratings[k]),TITLES[k]+" ("+k+")");
     for(const k of Object.keys(FEELS))if(typeof data.feels?.[k]==="number")setMissing(next.feels,k,feel(data.feels[k]),FEELS[k]);
     for(const [k,l] of PROMPTS)setMissing(next.prompts,k,textValue(data.prompts?.[k]),l);
@@ -799,7 +844,7 @@
   }
   function importPage(){
     const items=rows=>rows.map(x=>`<p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(x)}</p>`).join("");
-    return `<section class="bj-thoughts"><h3>One conversation · whole book journal</h3><p>Copy the prompt into ChatGPT. Talk freely, answer optional follow-ups and say EXPORT when done. Choose the JSON file or paste it here. Existing ratings and text are kept; confirm the preview, then save your journal.</p><label class="bj-prompt"><strong>Copy this prompt</strong><textarea data-bj-copy-source readonly rows="4">${esc((importingCharacters ? characterPrompt : importPrompt)(draft,currentBook()))}</textarea></label><button type="button" data-bj-copy-prompt>Copy ChatGPT prompt</button><label class="bj-prompt"><strong>Choose JSON file (read locally)</strong><input type="file" accept=".json,application/json" data-bj-import-file></label><label class="bj-prompt"><strong>Or paste JSON</strong><textarea data-bj-import-text rows="6" placeholder="Paste the complete JSON…">${esc(importText)}</textarea></label><button type="button" data-bj-preview>Preview import</button><p role="status" data-bj-import-feedback>${esc(importError)}</p>${importPreview?`<div data-bj-import-results><div class="bj-paper-grid"><section><h3>New content</h3>${items(importPreview.changes)||"<p>No new content.</p>"}</section><section><h3>Conflicts · existing content kept</h3>${items(importPreview.skipped)||"<p>No conflicts.</p>"}${importPreview.warnings.length?`<h3>Not imported</h3>${items(importPreview.warnings)}`:""}</section></div>${importPreview.unchanged.length?`<details><summary>Already present (${importPreview.unchanged.length})</summary>${items(importPreview.unchanged)}</details>`:""}<button type="button" data-bj-apply ${importPreview.changes.length?"":"disabled"}>Add to journal draft</button></div>`:""}</section>`;
+    return `<section class="bj-thoughts"><h3>One conversation · whole book journal</h3><p>Copy the prompt into ChatGPT. Talk freely, answer optional follow-ups and say EXPORT when done. Choose the JSON file or paste it here. Existing ratings and text are kept; confirm the preview, then save your journal.</p>${reflectionControls(draft,currentBook())}<label class="bj-prompt"><strong>Copy this prompt</strong><textarea data-bj-copy-source readonly rows="4">${esc((importingCharacters ? characterPrompt : importPrompt)(draft,currentBook()))}</textarea></label><button type="button" data-bj-copy-prompt>Copy ChatGPT prompt</button><label class="bj-prompt"><strong>Choose JSON file (read locally)</strong><input type="file" accept=".json,application/json" data-bj-import-file></label><label class="bj-prompt"><strong>Or paste JSON</strong><textarea data-bj-import-text rows="6" placeholder="Paste the complete JSON…">${esc(importText)}</textarea></label><button type="button" data-bj-preview>Preview import</button><p role="status" data-bj-import-feedback>${esc(importError)}</p>${importPreview?`<div data-bj-import-results><div class="bj-paper-grid"><section><h3>New content</h3>${items(importPreview.changes)||"<p>No new content.</p>"}</section><section><h3>Conflicts · existing content kept</h3>${items(importPreview.skipped)||"<p>No conflicts.</p>"}${importPreview.warnings.length?`<h3>Not imported</h3>${items(importPreview.warnings)}`:""}</section></div>${importPreview.unchanged.length?`<details><summary>Already present (${importPreview.unchanged.length})</summary>${items(importPreview.unchanged)}</details>`:""}<button type="button" data-bj-apply ${importPreview.changes.length?"":"disabled"}>Add to journal draft</button></div>`:""}</section>`;
   }
   function position(book) {
     if(["fanfiction","manga","manhwa","webtoon"].includes(book?.kind))return book.progressUnit==="volumes"?`Volume ${book.currentVolume||""}`:`Chapter ${book.currentChapter||""}`;
@@ -1709,11 +1754,12 @@
     }
     if(d.bjRunNote!==undefined||d.bjRunRating!==undefined){const note=runAnnotation(d.bjRunNote??d.bjRunRating);if(!note)return;if(d.bjRunNote!==undefined)note.text=t.value;else note.rating=val(t.value);touch();return;}
     if(d.bjImportText!==undefined){importFileRequest++;importText=t.value;importPreview=null;importError="";dialog.querySelector("[data-bj-import-results]")?.remove();const status=dialog.querySelector("[data-bj-import-feedback]");if(status)status.textContent="";return;}
+    if(d.bjReflectionStage!==undefined||d.bjReflectionReread!==undefined){const context={...reflectionContext(draft,currentBook())};if(d.bjReflectionStage!==undefined&&own(REFLECTION_STAGES,t.value))context.stage=t.value;else if(d.bjReflectionReread!==undefined)context.reread=t.checked;draft.reflectionContext=context;importPreview=null;touch();render(false);return;}
     if(own(TITLES,d.bjRating)){const v=val(t.value);if(v===null)delete draft.ratings[d.bjRating];else draft.ratings[d.bjRating]=v;updateScoreButtons("rating",d.bjRating,v);}
     else if(own(FEELS,d.bjFeel)){const v=feel(t.value);if(v===null)delete draft.feels[d.bjFeel];else draft.feels[d.bjFeel]=v;updateScoreButtons("feel",d.bjFeel,v);}
     else if(d.bjTags!==undefined){const tags=t.value.split(",").map(x=>x.trim()).filter(Boolean);draft.tags=[...new Map(tags.map(x=>[x.toLowerCase(),x])).values()];}
     else if(own(TAG_GROUPS,d.bjTagGroup)){draft.tagGroups[d.bjTagGroup]=tagList(t.value.split(","));}
-    else if(PROMPTS.some(([k])=>k===d.bjPrompt))draft.prompts[d.bjPrompt]=t.value;
+    else if(PROMPTS.some(([k])=>k===d.bjPrompt)){if(!draft.reflectionContext&&!Object.values(draft.prompts).some(v=>typeof v==="string"&&v.trim())&&t.value.trim())draft.reflectionContext=suggestedReflection(currentBook());draft.prompts[d.bjPrompt]=t.value;}
     else if(d.bjEntry){const [type,index,key]=d.bjEntry.split(":");if(!["notes","quotes"].includes(type)||!draft[type][Number(index)])return;
       const row=draft[type][Number(index)];
       if(["date","position","text"].includes(key)||(type==="quotes"&&key==="comment"))row[key]=t.value;
@@ -1729,6 +1775,8 @@
   function click(e) {
     const b=e.target.closest("button");if(!b)return;
     const d=b.dataset;
+    if(dialog.querySelector(".bj-inline-editor")&&!b.closest(".bj-inline-editor")){dialog.querySelector("[data-bj-inline-source]").focus();return;}
+    if(d.bjInlineEdit!==undefined&&mode==="detail"&&tab==="memory")return openInlineEdit(d.bjInlineEdit,b);
     if(d.bjMoodBook!==undefined)return moodEnter(d.bjMoodBook);
     if(mode==="mood"&&Object.keys(d).some(k=>k.startsWith("bjMood")))return moodClick(d);
     if(d.bjFavoriteKind!==undefined)return toggleFavorite(d.bjFavoriteKind,d.bjFavoriteKey);
@@ -1753,6 +1801,7 @@
       if(["library","bookshelf"].includes(d.bjChapter)){close();app.showView?.("library");document.querySelector(d.bjChapter==="bookshelf"?'[data-library-view="shelf"]':'[data-library-view="grid"]')?.click();return;}
       return changeMode(d.bjChapter);
     }
+    if(d.bjReflectionConfirm!==undefined){draft.reflectionContext={...reflectionContext(draft,currentBook())};importPreview=null;touch();render(false);return;}
     if(d.bjSpread!==undefined&&mode==="detail"&&tab==="memory"){readingSpread=Number(d.bjSpread);drawReadingSpread();return;}
     if(d.bjClose!==undefined)return close();
     if(d.bjOpen!==undefined)return open(d.bjOpen,"memory");
@@ -1902,7 +1951,7 @@
       }catch(error){if(draft!==target||tab!=="quotes"||!dialog.open)return;clippingPreview=null;clippingGroup="";clippingMessage=error.message||"Unable to read text file.";}
       render(false);
     });
-    dialog.addEventListener("cancel",e=>{e.preventDefault();close();});
+    dialog.addEventListener("cancel",e=>{e.preventDefault();const inline=dialog.querySelector("[data-bj-inline-cancel]");if(inline)inline.click();else close();});
     dialog.addEventListener("pointerdown",pointerDown);dialog.addEventListener("pointermove",pointerMove);dialog.addEventListener("pointerup",pointerEnd);dialog.addEventListener("pointercancel",pointerEnd);dialog.addEventListener("keydown",e=>{if(e.key==="Enter"&&e.target.dataset.bjTagSearch!==undefined){e.preventDefault();createTag(e.target.dataset.bjTagSearch);return;}keyboard(e);});
     let readingFrame=0;
     const relayout=()=>{if(!dialog.open||mode!=="detail"||tab!=="memory")return;cancelAnimationFrame(readingFrame);readingFrame=requestAnimationFrame(layoutReadingBook);};

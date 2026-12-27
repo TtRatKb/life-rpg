@@ -101,6 +101,7 @@ class SeriesLibraryTests(unittest.TestCase):
                                '<script src="/data/quests.js"></script>'
                                '<script src="/app.js"></script>'
                                '<script src="/series-library.js"></script>'
+                               '<script src="/journal-markdown.js"></script>'
                                '<script src="/time.js"></script><script src="/my-week.js"></script>'
                                '<script src="/daily.js"></script><script src="/skills.js"></script>'
                                '<script type="module" src="/cloud-save.js"></script></body>')
