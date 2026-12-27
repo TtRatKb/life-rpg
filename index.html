@@ -47,7 +47,7 @@
   <link rel="stylesheet" href="bullet-journal-monthly.css?v=0.31.4-monthly-preview1" />
   <link rel="stylesheet" href="bullet-journal-collections.css?v=0.31.4-collection-shelves2" />
   <link rel="stylesheet" href="book-journal.css?v=15" />
-  <link rel="stylesheet" href="book-catalog.css?v=15" />
+  <link rel="stylesheet" href="book-catalog.css?v=16" />
   <link rel="stylesheet" href="creative-assets.css?v=1" />
   <link rel="stylesheet" href="bullet-journal-habit-tracker.css?v=0.31.4-journalux2b" />
   <link rel="stylesheet" href="bullet-journal-daily-tracker.css?v=0.31.4-atelier-preview1" />
@@ -565,18 +565,25 @@
             <button type="button" class="primary-button" id="libraryCoverApply" hidden>Save selected covers</button>
           </details>
           <details class="library-advanced-details-v16" id="libraryTasteFilters">
-            <summary>Trope &amp; mood filters <span id="libraryTasteCount"></span></summary>
+            <summary>Find my next read <span id="libraryTasteCount"></span></summary>
+            <div class="library-discovery-tools">
+              <button type="button" class="secondary-button" id="libraryNextRead">Owned &amp; unread books</button>
+              <label>Include matches<select id="libraryDiscoveryMode"><option value="all">All selected tags</option><option value="any">Any selected tag</option></select></label>
+            </div>
+            <div id="libraryDiscoveryGroups" class="library-discovery-groups"></div>
+            <div hidden>
+              <select id="libraryTagCharacter"><option value="">Any</option></select>
+              <select id="libraryTagRelationship"><option value="">Any</option></select>
+              <select id="libraryTagSetting"><option value="">Any</option></select>
+              <select id="libraryTagExperience"><option value="">Any</option></select>
+            </div>
             <div class="form-grid">
-              <label>Character type<select id="libraryTagCharacter"><option value="">Any</option></select></label>
-              <label>Relationship dynamic<select id="libraryTagRelationship"><option value="">Any</option></select></label>
-              <label>World &amp; setting<select id="libraryTagSetting"><option value="">Any</option></select></label>
-              <label>Reading mood<select id="libraryTagExperience"><option value="">Any</option></select></label>
               <label>Include tags<input id="libraryTagInclude" placeholder="e.g. Golden Retriever, Found Family"></label>
               <label>Exclude tags<input id="libraryTagExclude" placeholder="e.g. Cheating, Love Triangle"></label>
               <label>Length<select id="libraryLengthFilter"><option value="">Any length</option><option value="short">Up to 300 pages</option><option value="medium">301–449 pages</option><option value="long">450+ pages</option></select></label>
-              <label>Series<select id="librarySeriesFilter"><option value="">Any</option><option value="continue">Continue a started series</option><option value="new">Unstarted series</option><option value="standalone">Standalone / no series listed</option></select></label>
+              <label>Series<select id="librarySeriesFilter"><option value="">Any</option><option value="series">Any series</option><option value="continue">Continue a started series</option><option value="new">Unstarted series</option><option value="standalone">Standalone / no series listed</option></select></label>
             </div>
-            <p class="muted">Filters combine. Exclusions remove books with matching saved tags; missing tags are not a guarantee of content.</p>
+            <p class="muted">Ownership, status, length and format always combine. Exclusions remove matching saved tags even in Any mode; missing tags are not a guarantee of content.</p>
             <button type="button" class="secondary-button" id="libraryTasteReset">Clear trope &amp; mood filters</button>
           </details>
           <div id="libraryRoleFilters" class="library-role-filters-v16" aria-label="Filter books by purpose">
@@ -596,6 +603,7 @@
             <button type="button" data-library-kind="webtoon">📱 Webtoons</button>
           </div>
 
+          <div class="library-discovery-summary"><strong id="libraryResultCount" role="status" aria-live="polite"></strong><button type="button" class="text-button" id="libraryFiltersReset">Clear all filters</button><div id="libraryActiveFilters" aria-label="Active filters"></div></div>
           <p class="library-mark-legend muted" aria-label="Book sticker legend"><span class="library-book-sticker sticker-finished">✓</span> Finished <span class="library-book-sticker sticker-rated">★</span> Rated <span class="library-book-sticker sticker-journal">✎</span> Written journal <span class="library-book-sticker sticker-quotes">❞</span> Highlights</p>
           <div id="libraryOverviewSummary" class="library-overview-summary hidden"></div>
           <div id="shelfToolbar" class="shelf-toolbar" hidden></div>
@@ -2148,6 +2156,7 @@
       <div class="form-grid library-title-row-v16">
         <label>Title<input id="bookTitle" maxlength="180" placeholder="A Court of Thorns and Roses" required /></label>
         <label>Author <span class="optional-label-v16">optional</span><input id="bookAuthor" maxlength="120" placeholder="Sarah J. Maas" /></label>
+        <label>Short spoiler-free premise <span class="optional-label-v16">optional</span><textarea id="bookDescription" rows="3" maxlength="600" placeholder="What is this book about?"></textarea></label>
       </div>
       <section id="bookKindDetails" class="library-advanced-body-v16 hidden" aria-label="Chapter reading details">
         <label>Reading link <span class="optional-label-v16">optional</span>
@@ -3702,8 +3711,8 @@ League of Legends — PC" required></textarea></label>
     <footer><button type="button" class="secondary-button" id="shelfCancel">Cancel</button><button type="button" class="primary-button" id="shelfSave">Save</button></footer>
   </dialog>
   <script src="creative-assets.js?v=2"></script>
-  <script src="library.js?v=0.31.4-refocus-economy1"></script>
-  <script src="book-journal.js?v=22"></script>
+  <script src="library.js?v=0.31.4-reading-discovery1"></script>
+  <script src="book-journal.js?v=23"></script>
   <script src="games.js?v=0.31.4-refocus-economy1"></script>
   <script src="series-library.js?v=0.31.4-refocus-economy1"></script>
   <script src="time.js?v=0.31.4-refocus-economy1"></script>
@@ -3780,7 +3789,7 @@ League of Legends — PC" required></textarea></label>
   <script type="module" src="cloud-save.js?v=0.31.4-coin-reset1"></script>
   <script src="health-import-core.js?v=0.31.4-healthbatch1"></script>
   <script type="module" src="health-bridge-dz44.js?v=0.31.4-journalbook4"></script>
-  <script src="pwa.js?v=0.31.4-reading-reader1"></script>
+  <script src="pwa.js?v=0.31.4-reading-discovery1"></script>
   <script src="life-hub-v314dk.js?v=0.31.4-renewal-chapter1"></script>
   <script src="creative-hub-v314dl.js?v=0.31.4-refocus-data1"></script>
   <script src="knowledge-workshop.js?v=0.31.4do"></script>

@@ -20,6 +20,8 @@
   const TASTE_GROUPS = {character:"libraryTagCharacter",relationship:"libraryTagRelationship",setting:"libraryTagSetting",experience:"libraryTagExperience"};
   const TASTE_FIELDS = [...Object.values(TASTE_GROUPS), "libraryTagInclude", "libraryTagExclude", "libraryLengthFilter", "librarySeriesFilter"];
 
+  const DISCOVERY_GROUPS = {general:"Genres & tropes",character:"Character types",relationship:"Relationship dynamics",setting:"World & setting",experience:"Reading experience"};
+  let discoveryTags = [], discoveryMode = "all", discoveryVocabulary = {};
   const OWNERSHIP = { unknown: "Ownership unknown", owned: "Owned", unowned: "Not owned" };
   const bulkDecisions = new Map();
 
@@ -546,9 +548,12 @@
       sel("fontFamily",SHELF_FONTS.map(f=>[f,f]),"inherit","Font")+
       ["Title","Author","Volume"].map(k=>sel("show"+k,[["true","Show"],["false","Hide"]],"true",k)).join("");
   }
-  function shelfFilterSnapshot(){return {values:Object.fromEntries(["librarySearch","libraryStatusFilter","libraryOwnershipFilter",...TASTE_FIELDS].map(id=>[id,byId(id)?.value||""])),missing:!!byId("libraryMissingCovers")?.checked,role:selectedRole,kind:selectedKind};}
+  function shelfFilterSnapshot(){return {values:Object.fromEntries(["librarySearch","libraryStatusFilter","libraryOwnershipFilter",...TASTE_FIELDS].map(id=>[id,byId(id)?.value||""])),missing:!!byId("libraryMissingCovers")?.checked,role:selectedRole,kind:selectedKind,discoveryTags:discoveryTags.map(t=>({...t})),discoveryMode};}
   function shelfApplyFilters(f){
     if(!f)return;
+    discoveryTags=Array.isArray(f.discoveryTags)?f.discoveryTags.filter(t=>Object.hasOwn(DISCOVERY_GROUPS,t?.group)&&typeof t.tag==="string"&&t.tag.trim()).map(t=>({group:t.group,tag:t.tag,exclude:t.exclude===true})):[];
+    discoveryMode=f.discoveryMode==="any"?"any":"all";
+    if(byId("libraryDiscoveryMode"))byId("libraryDiscoveryMode").value=discoveryMode;
     for(const id of ["librarySearch","libraryStatusFilter","libraryOwnershipFilter",...TASTE_FIELDS]){const n=byId(id);if(n&&typeof f.values?.[id]==="string"){if(n.tagName==="SELECT"&&![...n.options].some(o=>o.value===f.values[id])){if(TASTE_FIELDS.includes(id)&&f.values[id]){const o=document.createElement("option");o.value=f.values[id];o.textContent=f.values[id];n.append(o);}else continue;}n.value=f.values[id];}}
     if(byId("libraryMissingCovers"))byId("libraryMissingCovers").checked=f.missing===true;
     selectedRole=Object.hasOwn(ROLES,f.role)?f.role:"all";selectedKind=Object.hasOwn(KINDS,f.kind)?f.kind:"all";
@@ -801,8 +806,43 @@
     els.status?.addEventListener("change", renderBoard);
     byId("libraryOwnershipFilter")?.addEventListener("change", renderBoard);
     for(const field of TASTE_FIELDS)byId(field)?.addEventListener(field==="libraryTagInclude"||field==="libraryTagExclude"?"input":"change",renderBoard);
-    byId("libraryTasteReset")?.addEventListener("click",()=>{
-      for(const field of TASTE_FIELDS){const control=byId(field);if(control)control.value="";}
+    byId("libraryNextRead")?.addEventListener("click",()=>{
+      if(els.status)els.status.value="want";if(byId("libraryOwnershipFilter"))byId("libraryOwnershipFilter").value="owned";
+      selectedRole="fun";selectedKind="book";
+      els.roleFilters?.querySelectorAll("[data-library-role]").forEach(n=>n.classList.toggle("active",n.dataset.libraryRole==="fun"));
+      els.kindFilters?.querySelectorAll("[data-library-kind]").forEach(n=>n.classList.toggle("active",n.dataset.libraryKind==="book"));
+      renderBoard();
+    });
+    byId("libraryTasteReset")?.addEventListener("click",()=>{clearDiscovery();renderBoard();});
+    byId("libraryFiltersReset")?.addEventListener("click",()=>{
+      clearDiscovery();
+      shelfApplyFilters({values:{librarySearch:"",libraryStatusFilter:"all",libraryOwnershipFilter:"all"},role:"all",kind:"all",missing:false});
+      renderBoard();
+    });
+    byId("libraryDiscoveryMode")?.addEventListener("change",event=>{discoveryMode=event.target.value==="any"?"any":"all";renderBoard();});
+    byId("libraryDiscoveryGroups")?.addEventListener("toggle",event=>{if(event.target.open){const group=event.target.querySelector("[data-discovery-search]")?.dataset.discoverySearch;if(group){discoveryVocabulary[group]=window.LifeRPGBookJournal?.tagPool?.(app.getState(),group)||[];renderDiscoveryGroup(group);}}},true);
+    byId("libraryDiscoveryGroups")?.addEventListener("input",event=>{
+      if(event.target.dataset.discoverySearch)renderDiscoveryGroup(event.target.dataset.discoverySearch);
+    });
+    byId("libraryDiscoveryGroups")?.addEventListener("click",event=>{
+      const btn=event.target.closest("[data-discovery-tag]");if(!btn)return;
+      const group=btn.dataset.discoveryGroup,tag=btn.dataset.discoveryTag,exclude=btn.dataset.discoveryExclude==="true";
+      const index=discoveryTags.findIndex(t=>t.group===group&&tasteKey(t.tag,group)===tasteKey(tag,group));
+      if(index<0)discoveryTags.push({group,tag,exclude});
+      else if(discoveryTags[index].exclude===exclude)discoveryTags.splice(index,1);
+      else discoveryTags[index]={group,tag,exclude};
+      renderBoard();
+    });
+    byId("libraryActiveFilters")?.addEventListener("click",event=>{
+      const btn=event.target.closest("[data-discovery-remove],[data-filter-clear]");if(!btn)return;
+      if(btn.hasAttribute("data-discovery-remove"))discoveryTags.splice(Number(btn.dataset.discoveryRemove),1);
+      else {
+        const field=btn.dataset.filterClear;
+        if(field==="role"||field==="kind"){
+          if(field==="role")selectedRole="all";else selectedKind="all";
+          (field==="role"?els.roleFilters:els.kindFilters)?.querySelectorAll("button").forEach(n=>n.classList.toggle("active",n.dataset.libraryRole==="all"||n.dataset.libraryKind==="all"));
+        }else {const control=byId(field);if(control){if(control.type==="checkbox")control.checked=false;else control.value=["libraryStatusFilter","libraryOwnershipFilter"].includes(field)?"all":"";}}
+      }
       renderBoard();
     });
     els.sort?.addEventListener("change", () => { selectedSort = els.sort.value || "smart"; safeStorageSet("life-rpg-library-sort-v291", selectedSort); renderBoard(); });
@@ -1123,50 +1163,87 @@
     if (byId("librarySummaryDnf")) byId("librarySummaryDnf").textContent = items.filter(book => book.status === "dnf").length;
   }
 
-  function tasteKey(value,group="general") { return String(window.LifeRPGBookJournal?.canonicalTag?.(value,group)||value||"").trim().normalize("NFKC").toLowerCase(); }
-  function tasteTokens(value) { return String(value || "").split(",").map(tasteKey).filter(Boolean); }
-
-  function applyTasteFilters(items, allBooks, journalById) {
-    for (const [group, field] of Object.entries(TASTE_GROUPS)) {
-      const select = byId(field);
-      if (!select) continue;
-      const selected = select.value;
-      const tags = new Map();
-      for (const book of allBooks) {
-        const values = journalById.get(String(book.id))?.tagGroups?.[group];
-        for (const tag of Array.isArray(values) ? values : []) {
-          if (typeof tag === "string" && tasteKey(tag,group)) tags.set(tasteKey(tag,group),window.LifeRPGBookJournal?.canonicalTag?.(tag,group)||tag);
-        }
+  function tasteKey(value,group="general") {
+    return String(window.LifeRPGBookJournal?.canonicalTag?.(value,group)||value||"").normalize("NFKC").toLowerCase().replace(/[-_]+/g," ").replace(/\s+/g," ").trim();
+  }
+  function tasteTokens(value) { return String(value || "").split(",").map(t=>tasteKey(t)).filter(Boolean); }
+  function clearDiscovery(){
+    discoveryTags=[];discoveryMode="all";
+    for(const field of TASTE_FIELDS){const control=byId(field);if(control)control.value="";}
+    if(byId("libraryDiscoveryMode"))byId("libraryDiscoveryMode").value="all";
+    byId("libraryDiscoveryGroups")?.querySelectorAll("[data-discovery-search]").forEach(n=>n.value="");
+  }
+  function renderDiscoveryGroup(group){
+    const container=byId("libraryDiscoveryGroups")?.querySelector('[data-discovery-options="'+group+'"]');
+    if(!container)return;
+    const search=byId("libraryDiscoveryGroups").querySelector('[data-discovery-search="'+group+'"]');
+    const query=tasteKey(search?.value,group);
+    const list=(discoveryVocabulary[group]||[]).filter(t=>tasteKey(t,group).includes(query));
+    const selected=new Map(discoveryTags.filter(t=>t.group===group).map(t=>[tasteKey(t.tag,group),t.exclude]));
+    const html=list.slice(0,12).map(tag=>{
+      const state=selected.get(tasteKey(tag,group));
+      const button=(exclude,label)=>'<button type="button" class="secondary-button" data-discovery-group="'+group+'" data-discovery-tag="'+escAttr(tag)+'" data-discovery-exclude="'+exclude+'" aria-label="'+escAttr(label+" "+tag)+'" aria-pressed="'+(state===exclude)+'">'+label+'</button>';
+      return '<div class="library-discovery-option"><span>'+esc(tag)+'</span>'+button(false,"Include")+button(true,"Exclude")+'</div>';
+    }).join("")+(list.length>12?'<small>'+list.length+' matching tags · type to narrow the list</small>':list.length?"":"<small>No matching tags</small>");
+    if(container.innerHTML!==html)container.innerHTML=html;
+  }
+  function renderDiscoveryControls(root){
+    // Use the journal's shared saved vocabulary plus starter tags.
+    const host=byId("libraryDiscoveryGroups");
+    if(host){
+      if(!host.children.length)host.innerHTML=Object.entries(DISCOVERY_GROUPS).map(([group,label])=>'<details class="library-discovery-group"><summary>'+esc(label)+'</summary><input type="search" data-discovery-search="'+group+'" aria-label="'+escAttr("Search "+label)+'" placeholder="Search tags…"><div data-discovery-options="'+group+'"></div></details>').join("");
+      for(const group of Object.keys(DISCOVERY_GROUPS))if(host.querySelector('[data-discovery-options="'+group+'"]')?.closest("details")?.open){
+        discoveryVocabulary[group]=window.LifeRPGBookJournal?.tagPool?.(root,group)||[];renderDiscoveryGroup(group);
       }
-      if (selected && !tags.has(selected)) tags.set(selected, selected);
-      const html = '<option value="">Any</option>' + [...tags].sort((a,b)=>a[1].localeCompare(b[1]))
-        .map(([key,label])=>`<option value="${escAttr(key)}">${esc(label)}</option>`).join("");
-      if (select.innerHTML !== html) { select.innerHTML = html; select.value = selected; }
     }
-    const groupFilters = Object.entries(TASTE_GROUPS).map(([group,field])=>[group,byId(field)?.value]).filter(([,value])=>value);
-    const include = tasteTokens(byId("libraryTagInclude")?.value);
-    const exclude = tasteTokens(byId("libraryTagExclude")?.value);
-    const length = byId("libraryLengthFilter")?.value;
-    const series = byId("librarySeriesFilter")?.value;
-    const count = TASTE_FIELDS.filter(field=>String(byId(field)?.value||"").trim()).length;
-    const countLabel = byId("libraryTasteCount");
-    if (countLabel) countLabel.textContent = count ? " · "+count+" active" : "";
-    if (!count) return items;
-    return items.filter(book=>{
-      const record = journalById.get(String(book.id));
-      const tags = (window.LifeRPGBookJournal?.allTags?.(record)||[]).map(tasteKey);
-      if (!include.every(tag=>tags.includes(tag)) || exclude.some(tag=>tags.includes(tag))) return false;
-      if (!groupFilters.every(([group,tag])=>Array.isArray(record?.tagGroups?.[group]) && record.tagGroups[group].some(value=>tasteKey(value,group)===tag))) return false;
-      const pages=Number(book.totalPages);
-      if (length && (!(pages>0) || (length==="short" && pages>300) || (length==="medium" && (pages<=300||pages>=450)) || (length==="long" && pages<450))) return false;
-      if (series==="standalone") return !String(book.series||"").trim();
-      if (series==="continue" || series==="new") {
-        if (!book.series) return false;
-        const started=allBooks.some(other=> (other.id===book.id||sameSeries(book,other)) && ["reading","paused","finished","dnf"].includes(other.status));
-        if (series==="continue") return started;
-        return !started;
+    const active=byId("libraryActiveFilters");
+    if(active){
+      const chips=discoveryTags.map((t,i)=>'<button type="button" class="secondary-button" data-discovery-remove="'+i+'" title="'+escAttr(DISCOVERY_GROUPS[t.group])+'">'+(t.exclude?"− ":"+ ")+esc(t.tag)+' ×</button>');
+      const fieldChip=(field,label)=>chips.push('<button type="button" class="secondary-button" data-filter-clear="'+field+'">'+esc(label)+' ×</button>');
+      for(const field of ["librarySearch","libraryStatusFilter","libraryOwnershipFilter",...TASTE_FIELDS]){
+        const n=byId(field),value=n?.value;
+        if(!value||value==="all"&&["libraryStatusFilter","libraryOwnershipFilter"].includes(field))continue;
+        const label=n.tagName==="SELECT"?n.selectedOptions[0]?.textContent:value;
+        fieldChip(field,(field==="libraryTagExclude"?"Exclude: ":field==="libraryTagInclude"?"Include: ":field==="librarySearch"?"Search: ":"")+(label||value));
       }
-      return true;
+      if(selectedKind!=="all")fieldChip("kind",KINDS[selectedKind]?.label||selectedKind);
+      if(selectedRole!=="all")fieldChip("role",ROLES[selectedRole]?.label||selectedRole);
+      if(byId("libraryMissingCovers")?.checked)fieldChip("libraryMissingCovers","Missing covers");
+      const html=chips.join("");if(active.innerHTML!==html)active.innerHTML=html;
+    }
+    const count=TASTE_FIELDS.filter(field=>String(byId(field)?.value||"").trim()).length+discoveryTags.length;
+    const countLabel=byId("libraryTasteCount");if(countLabel)countLabel.textContent=count?" · "+count+" active":"";
+  }
+  function applyTasteFilters(items, allBooks, journalById) {
+    const groupFilters=Object.entries(TASTE_GROUPS).map(([group,field])=>[group,byId(field)?.value]).filter(([,value])=>value);
+    const include=tasteTokens(byId("libraryTagInclude")?.value),exclude=tasteTokens(byId("libraryTagExclude")?.value);
+    const length=byId("libraryLengthFilter")?.value,series=byId("librarySeriesFilter")?.value;
+    const chosen=discoveryTags.map(t=>({...t,key:tasteKey(t.tag,t.group)}));
+    const positives=[...chosen.filter(t=>!t.exclude),...groupFilters.map(([group,tag])=>({group,key:tasteKey(tag,group)})),...include.map(key=>({group:null,key}))];
+    const negatives=[...chosen.filter(t=>t.exclude),...exclude.map(key=>({group:null,key}))];
+    const started=new Set();
+    if(series==="continue"||series==="new")for(const b of allBooks)if(b.series&&b.author&&["reading","paused","finished","dnf"].includes(b.status))started.add(JSON.stringify([seriesKey(b.series),catalogNorm(b.author)]));
+    if(!positives.length&&!negatives.length&&!length&&!series)return items;
+    return items.filter(book=>{
+      const pages=Number(book.totalPages);
+      if(length&&(!(pages>0)||(length==="short"&&pages>300)||(length==="medium"&&(pages<=300||pages>=450))||(length==="long"&&pages<450)))return false;
+      if(series==="standalone"&&String(book.series||"").trim())return false;
+      if(series==="series"&&!String(book.series||"").trim())return false;
+      if(series==="continue"||series==="new"){
+        if(!book.series)return false;
+        const hasStarted=["reading","paused","finished","dnf"].includes(book.status)||Boolean(book.author&&started.has(JSON.stringify([seriesKey(book.series),catalogNorm(book.author)])));
+        if((series==="continue")!==hasStarted)return false;
+      }
+      if(!positives.length&&!negatives.length)return true;
+      const record=journalById.get(String(book.id)),groups=new Map();
+      const keys=group=>{
+        if(!groups.has(group)){
+          const tags=group==="general"?record?.tags:record?.tagGroups?.[group];
+          groups.set(group,new Set((Array.isArray(tags)?tags:[]).map(t=>tasteKey(t,group)).filter(Boolean)));
+        }return groups.get(group);
+      };
+      const matches=t=>t.group?keys(t.group).has(t.key):Object.keys(DISCOVERY_GROUPS).some(g=>keys(g).has(t.key));
+      return !negatives.some(matches)&&(!positives.length||(discoveryMode==="any"?positives.some(matches):positives.every(matches)));
     });
   }
 
@@ -1186,11 +1263,13 @@
     const journalRows=app.getState().bookJournalV1?.entries;
     const journalById = new Map((Array.isArray(journalRows)?journalRows:[]).filter(record=>record?.bookId!=null).map(record=>[String(record.bookId),record]));
     items=applyTasteFilters(items,allBooks,journalById);
+    renderDiscoveryControls(app.getState());
     if (query) {
-      items = items.filter(book => [book.title, book.author, book.series, book.fandom, KINDS[book.kind || "book"]?.label, ROLES[book.role]?.label, SOURCES[book.source]?.label, ...(window.LifeRPGBookJournal?.allTags?.(journalById.get(String(book.id))) || [])]
+      items = items.filter(book => [book.title, book.author, book.series, book.fandom, book.description, KINDS[book.kind || "book"]?.label, ROLES[book.role]?.label, SOURCES[book.source]?.label, ...(window.LifeRPGBookJournal?.allTags?.(journalById.get(String(book.id))) || [])]
         .some(value => String(value || "").toLowerCase().includes(query)));
     }
 
+    const resultCount=byId("libraryResultCount");if(resultCount)resultCount.textContent=items.length+" of "+allBooks.length+" reads";
     const shelf = shelfState(model().shelfCustomization);
     spinePruneImages();
     shelfToolbar(shelf);
@@ -1225,7 +1304,7 @@
       const hasAny = model().items.length > 0;
       els.empty.querySelector("h3").textContent = hasAny ? "Nothing matches this shelf." : "Your Library is empty.";
       els.empty.querySelector("p").textContent = hasAny
-        ? "Try another status, role, or search. The books are still here."
+        ? "Try removing a filter or clearing all filters. Books without matching tags are still in your Library."
         : "Add a book, fanfiction, manga or manhwa in a few taps. Details can wait.";
     }
   }
@@ -1336,6 +1415,8 @@
       <span class="library-gallery-title">${title}</span>
       ${bookAwardBadges(book)}
       <small>${esc(book.author || "Author not added")}</small>
+      ${book.series?`<small>${esc(book.series)}${book.seriesNumber?" · #"+esc(book.seriesNumber):""}</small>`:""}
+      ${book.description?`<span class="library-discovery-premise">${esc(book.description)}</span>`:""}
       ${book.ownership && book.ownership !== "unknown" ? `<small class="library-ownership-label">${esc(ownershipLabel(book))}</small>` : ""}
       ${book.status === "reading" && progress !== null && book.totalPages ? `<span class="library-gallery-progress" aria-label="${progress}% read"><span style="width:${progress}%"></span></span>` : ""}
     </button>${coverEligible(book)?`<button type="button" class="secondary-button" data-quick-cover="${escAttr(book.id)}" ${quickCoverPending.has(String(book.id))?"disabled":""}>${esc(quickCoverPending.has(String(book.id))?"Searching…":quickCoverMessages.get(String(book.id))||"Find cover")}</button>`:""}</div>`;
@@ -1531,6 +1612,7 @@
             ${seriesText ? `<p class="library-series-v16">✦ ${seriesText}</p>` : ""}
             ${book.fandom ? `<p class="library-series-v16">♡ ${esc(book.fandom)}</p>` : ""}
             ${seriesInfo ? `<p class="library-series-progress-v291">${esc(seriesInfo)}</p>` : ""}
+            ${book.description?`<p class="library-discovery-premise">${esc(book.description)}</p>`:""}
             ${catalogBits ? `<p class="library-catalog-line-v161">${esc(catalogBits)}</p>` : ""}
           </div>
           ${progressMarkup(book, progress)}
@@ -1592,6 +1674,7 @@
           <div class="library-spread-title"><h2>${esc(book.title)}</h2><p>${esc(book.author || "Author not added")}</p>${book.fandom ? `<p>${esc(book.fandom)}</p>` : ""}</div></div>
         <label class="library-cover-upload"><span>${cover?"Replace cover":"Upload my cover"}</span><input type="file" accept="image/jpeg,image/png,image/webp" data-book-cover-upload="${escAttr(book.id)}"></label>${coverEligible(book)?`<button type="button" class="secondary-button" data-book-find-cover="${escAttr(book.id)}">Find this cover</button>`:""}${cover?`<button type="button" class="secondary-button" data-wrong-cover="${escAttr(book.id)}">Wrong cover</button>`:""}<p class="muted" id="libraryCoverUploadStatus" role="status"></p>
         <dl class="library-spread-meta">${meta.map(([k,v])=>`<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>
+        ${book.description?`<h3>Book premise</h3><p class="library-full-premise">${esc(book.description)}</p>`:""}
         ${seriesInfo ? `<p class="library-spread-series">${esc(seriesInfo)}</p>` : ""}
         ${progressMarkup(book,bookProgress(book))}
         ${bookActionsMarkup(book,{journal:false,viewEdit:false})}
@@ -2678,6 +2761,7 @@
     if (els.continueSeries) els.continueSeries.checked = Boolean(book?.continueSeries);
     if (els.preferredGoal) els.preferredGoal.value = book?.preferredGoal || "auto";
     if (els.notes) els.notes.value = book?.notes || "";
+    if(byId("bookDescription"))byId("bookDescription").value=typeof book?.description==="string"?book.description:"";
     lookupResults = [];
     lookupResultsCollapsed = false;
     lookupCleared = false;
@@ -2694,7 +2778,8 @@
     updateKindFields();
     renderQuickPreview();
     showLibraryDialog(els.dialog);
-    window.setTimeout(() => els.title?.focus(), 20);
+    const initialFocus=document.activeElement;
+    window.setTimeout(()=>{if(els.dialog?.open&&document.activeElement===initialFocus)els.title?.focus();},20);
   }
 
   function closeBookDialog() {
@@ -2741,6 +2826,7 @@
       continueSeries: Boolean(els.continueSeries?.checked),
       preferredGoal: ["auto", "pages", "chapter", "minutes"].includes(els.preferredGoal?.value) ? els.preferredGoal.value : "auto",
       notes: String(els.notes?.value || "").trim(),
+      description: byId("bookDescription")?byId("bookDescription").value.trim():existing?.description||"",
       ...catalogFieldsForSave(existing, totalPages),
       createdAt: existing?.createdAt || now,
       updatedAt: now,

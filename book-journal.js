@@ -41,7 +41,7 @@
   const ratingKeys = book => Object.keys(TITLES).filter(k=>k!=="art" || ["manga","manhwa","webtoon"].includes(book?.kind)).filter(k=>k!=="narration" || book?.source==="audio");
   const val = x => Number.isFinite(Number(x)) && Number(x)>=0.5 && Number(x)<=5 && Number(x)*2%1===0 ? Number(x) : null;
   const feel = x => x!==null && x!=="" && x!==undefined && Number.isInteger(Number(x)) && Number(x)>=0 && Number(x)<=5 ? Number(x) : null;
-  const snapshot = book => ({title:String(book?.title||"Untitled"),author:String(book?.author||""),kind:String(book?.kind||"book"),role:String(book?.role||""),source:String(book?.source||""),coverUrl:String(book?.coverUrl||""),status:String(book?.status||""),startedAt:book?.startedAt||null,finishedAt:book?.finishedAt||null,readingHistory:copy(arr(book?.readingHistory)),activeReread:book?.activeReread?copy(book.activeReread):null});
+  const snapshot = book => ({title:String(book?.title||"Untitled"),author:String(book?.author||""),description:String(book?.description||""),kind:String(book?.kind||"book"),role:String(book?.role||""),source:String(book?.source||""),coverUrl:String(book?.coverUrl||""),status:String(book?.status||""),startedAt:book?.startedAt||null,finishedAt:book?.finishedAt||null,readingHistory:copy(arr(book?.readingHistory)),activeReread:book?.activeReread?copy(book.activeReread):null});
   function blank(bookId,book) {
     return {bookId,book:snapshot(book),ratings:{},feels:{},prompts:{},tags:[],tagGroups:{},notes:[],quotes:[],characters:[],decorations:[],theme:"parchment",receipts:{},createdAt:Date.now()};
   }
@@ -324,8 +324,8 @@
     journalSpread=former;return false;
   }
   function shelfCards() {
-    const filtered=journalRows().filter(({book,record})=> (!tagFilter||allTags(record).includes(tagFilter)) && [book.title,book.author,book.kind,book.status,...allTags(record)].join(" ").toLowerCase().includes(query.toLowerCase()));
-    return filtered.length?filtered.map(({book,bookId,record})=>`<button type="button" class="bj-shelf-card" data-bj-open="${esc(bookId)}">${cover(book)}<span><strong>${esc(book.title)}</strong><small>${esc(book.author||book.kind||"")}</small><small>${val(record?.ratings?.overall)!==null?`★ ${val(record.ratings.overall)} / 5 · `:""}${record?(book.status==="archived"?"Archived journal":"Journal saved"):esc(book.status||"Start journal")}</small>${allTags(record).length?`<small>${esc(allTags(record).join(" · "))}</small>`:""}</span></button>`).join(""):"<p>No matching books. Add a read in your Library or try another search.</p>";
+    const filtered=journalRows().filter(({book,record})=> (!tagFilter||allTags(record).includes(tagFilter)) && [book.title,book.author,book.description,book.kind,book.status,...allTags(record)].join(" ").toLowerCase().includes(query.toLowerCase()));
+    return filtered.length?filtered.map(({book,bookId,record})=>`<button type="button" class="bj-shelf-card" data-bj-open="${esc(bookId)}">${cover(book)}<span><strong>${esc(book.title)}</strong><small>${esc(book.author||book.kind||"")}</small><small>${val(record?.ratings?.overall)!==null?`★ ${val(record.ratings.overall)} / 5 · `:""}${record?(book.status==="archived"?"Archived journal":"Journal saved"):esc(book.status||"Start journal")}</small>${book.description?`<small class="library-discovery-premise">${esc(book.description)}</small>`:""}${allTags(record).length?`<small>${esc(allTags(record).join(" · "))}</small>`:""}</span></button>`).join(""):"<p>No matching books. Add a read in your Library or try another search.</p>";
   }
   function shelf() {
     const tags=[...new Set(journalRows().flatMap(x=>allTags(x.record)))].sort();
@@ -475,6 +475,7 @@
     register("Overview");
     const overall=val(draft.ratings.overall);
     add('<h2>Book Review</h2><div class="bj-reading-portrait">'+cover(book)+'<div><h3>'+esc(book.title)+'</h3><p>'+esc(book.author||"")+'</p><p>'+esc(book.series||"")+'</p><p>'+esc(book.status||"")+'</p>'+dates+'</div></div><div class="bj-reading-overall"><h3>Overall enjoyment</h3><div>'+stars(overall)+'</div>'+link("ratings","Edit ratings")+'</div><div class="bj-reading-quick">'+link("thoughts","Edit reflection")+link("import","Import voice notes")+link("tags","Choose tags")+favoriteControls(book,draft.bookId)+'</div>');
+    if(book.description){register("Premise");add('<h2>Book premise</h2>'+body(book.description));}
     function ratingPages(title,label,rows){
       if(!rows.length)return;
       const wrap=(head,body)=>head+'<div class="bj-reading-section">'+body+'</div>';
