@@ -87,4 +87,55 @@ class RefocusDailyBrowser(unittest.TestCase):
         self.assertEqual(p.evaluate("LifeRPGApp.getState().integritySentinel.unlocks"),["keep"])
         self.assertEqual(p.evaluate("LifeRPGDaily.getToday().picks[0].sourceId"),third)
 
+    def test_checkin_optional_journal_and_private_voice(self):
+        p=self.browser.new_page(viewport={"width":1280,"height":900},timezone_id="Europe/Berlin")
+        self.addCleanup(p.close)
+        p.route("**/*",lambda r:r.continue_() if r.request.url.startswith(self.origin) or r.request.url.startswith("about:") else r.abort())
+        p.clock.set_fixed_time(datetime.fromisoformat("2026-12-27T09:00:00+00:00"))
+        p.goto(self.origin);p.wait_for_function("window.LifeRPGDaily")
+        def journal_scripts():
+            p.add_script_tag(url="/journal.js")
+            p.add_script_tag(url="/bullet-journal-book.js")
+            p.wait_for_function("window.LifeRPGBulletJournalBook")
+        journal_scripts()
+        p.evaluate("""() => {
+          const s=LifeRPGApp.getState();
+          s.flags={...(s.flags||{}),DYNARIOT_MOVE_IN_COMPLETE:true};
+          s.dailyPlanner.days['2026-12-27']={date:'2026-12-27',companion:{id:'bakugo',variant:1,phase:1}};
+          s.journal.entries['2026-12-27']={date:'2026-12-27',bookNote:'Existing private note'};
+          window.LifeRPGStoryUI={getPersonScheduleStatus:()=>({locationKey:'sharedApartment',unlocked:true,working:false,talkReachable:true,roomId:'living'})};
+          window.LifeRPGHealthStoryContext={get(){throw Error('Unexpected health read')},isEnabled(){throw Error('Unexpected consent read')}};
+          LifeRPGDaily.openBriefing();
+        }""")
+        def choose(name,value,advance=True):
+            p.locator(f'input[name="{name}"][value="{value}"]').check()
+            if advance:p.locator("#dailyConversationNext").click()
+        self.assertIn("Luca",p.locator("#dailyDialogCompanion").inner_text())
+        self.assertFalse(p.locator("#dailyConversationReflect").is_visible())
+        choose("dailyMood","rough");choose("dailySleep","bad");choose("dailyEnergy","low")
+        choose("dailyPhysicalImpact","none");choose("dailyStress","high")
+        self.assertIn("Bakugo",p.locator("#dailyDialogCompanion").inner_text())
+        choose("dailyTime","little");choose("dailyObligations","busy");choose("dailyGentleChoice","yes",False)
+        self.assertTrue(p.locator("#dailyConversationReflect").is_enabled())
+        p.locator("#dailyConversationReflect").click()
+        p.wait_for_function("document.querySelector('#view-bullet-journal').classList.contains('active')")
+        self.assertEqual("2026-12-27",p.evaluate("LifeRPGBulletJournalBook.getDate()"))
+        self.assertEqual("rough",p.evaluate("LifeRPGJournal.getEntry('2026-12-27').mood"))
+        self.assertEqual("Existing private note",p.locator("#bjBookText").input_value())
+        p.locator("#bjBookPrompt-smallWin").fill("Synthetic reflection")
+        p.evaluate("LifeRPGBulletJournalBook.save()")
+        p.wait_for_function("LifeRPGJournal.getEntry('2026-12-27').smallWin==='Synthetic reflection'")
+        p.locator("[data-bj-action=finish-edit]").click()
+        before=p.evaluate("LifeRPGApp.getState().rewardLedger.events.filter(e=>e.source==='daily-checkin').length")
+        self.assertEqual(1,before)
+        p.reload();p.wait_for_function("window.LifeRPGDaily");journal_scripts()
+        p.evaluate("LifeRPGDaily.editBriefing()")
+        # No repeated journal input: simply save the pre-filled answers.
+        for _ in range(7):p.locator("#dailyConversationNext").click()
+        p.locator("#dailyConversationNext").click()
+        self.assertFalse(p.locator("#dailyBriefingDialog").is_visible())
+        self.assertEqual(before,p.evaluate("LifeRPGApp.getState().rewardLedger.events.filter(e=>e.source==='daily-checkin').length"))
+        self.assertEqual("Synthetic reflection",p.evaluate("LifeRPGJournal.getEntry('2026-12-27').smallWin"))
+        self.assertEqual("Existing private note",p.evaluate("LifeRPGJournal.getEntry('2026-12-27').bookNote"))
+
 if __name__=="__main__":unittest.main()

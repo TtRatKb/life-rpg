@@ -11,7 +11,7 @@ const localStorage={getItem(){return null;},removeItem(){}};
 const document={getElementById(){return null;},querySelectorAll(){return [];},addEventListener(){}};
 const window={LifeRPGApp:app,LifeRPGWeekV2:{isHoliday:()=>holiday},LifeRPGTime:{getTodaySummary:()=>({workMinutes})},LifeRPGSeries:{eligibleItems:()=>series,find:id=>series.find(s=>s.id===id),nextEpisode:item=>item.episode,completion:()=>({done:false})},addEventListener(){},setInterval(){}};
 const ctx=vm.createContext({window,document,localStorage,console,Date:FixedDate,Math,JSON,Set,Map,Intl,requestAnimationFrame:()=>{},structuredClone});
-vm.runInContext(fs.readFileSync(path.join(__dirname,'..','daily.js'),'utf8'),ctx);
+vm.runInContext(fs.readFileSync(path.join(__dirname,'..','daily.js'),'utf8').replace(/\}\)\(\);\s*$/, 'window.checkInTest={companionPhase,companionPresent,companionForSavedDay,companionForDate,companionById,dialogueVariant,dialogueSpeaker,conversationReaction,conversationQuestion,companionDoneLine};})();'),ctx);
 const api=window.LifeRPGDaily;
 const open={mood:'good',sleep:'great',energy:'lots',stress:'calm',time:'plenty',obligations:'open'};
 const low={mood:'rough',sleep:'bad',energy:'fumes',stress:'high',gentle:true,time:'none',obligations:'busy'};
@@ -48,3 +48,38 @@ for(let i=0;i<4;i++)state.completionLog.push({questId:'q'+i,units:1,at:NOW});
 api.render();assert.equal(awards,3);assert.equal(state.coins,29);
 api.render();assert.equal(awards,3);
 console.log('P3a Daily Plan: capacity, holiday, current media, exact project step and bonus dedupe.');
+
+// P3c: story-phase gates, schedule and privacy. No private health or relationship bridge may be read.
+const ci=window.checkInTest;
+state.flags={};
+let schedule={locationKey:"sharedApartment",unlocked:true,working:false,talkReachable:true,roomId:"living"};
+window.LifeRPGStoryUI={getPersonScheduleStatus:()=>schedule};
+window.LifeRPGHealthStoryContext={get(){throw Error("private health bridge must not be read");},isEnabled(){throw Error("consent must not be repurposed");}};
+window.LifeRPGRelationshipEngine={getHiddenLevel(){throw Error("do not use affection scores");}};
+assert.equal(ci.companionPhase("bakugo"),0);
+assert.equal(ci.companionForSavedDay({companion:{id:"bakugo"}}).id,"luca");
+state.flags.DYNARIOT_MOVE_IN_COMPLETE=true;
+assert.equal(ci.companionPhase("bakugo"),1);
+assert.equal(ci.companionPhase("kirishima"),1);
+state.flags.SHARED_APARTMENT_EMOTIONAL_HOME_STARTED=true;
+assert.equal(ci.companionPhase("kirishima"),3);
+const speaker=ci.companionById("bakugo");
+for(const key of ["mood","sleep","energy","stress","physicalImpact","symptoms","illness","sickLeave","sickLeaveWhy"]){
+  assert.equal(ci.dialogueSpeaker(speaker,key).id,"luca");
+  assert.equal(ci.conversationQuestion(speaker,key),ci.conversationQuestion(ci.companionById("luca"),key));
+  assert.equal(ci.conversationReaction(speaker,key,"yes"),ci.conversationReaction(ci.companionById("luca"),key,"yes"));
+}
+assert.equal(ci.dialogueSpeaker(speaker,"time").id,"bakugo");
+schedule={...schedule,working:true};assert.equal(ci.dialogueSpeaker(speaker,"time").id,"luca");assert.equal(ci.companionForDate().id,"luca");
+schedule={...schedule,working:false};
+state.dailyPlanner.days={"2026-12-25":{date:"2026-12-25",companion:{id:"bakugo",variant:1,phase:1}}};
+const variant=ci.dialogueVariant("bakugo",DAY);assert.equal(variant,2);assert.equal(ci.dialogueVariant("bakugo",DAY),variant);
+const phase1={date:DAY,companion:{id:"bakugo",variant,phase:1},checkIn:{gentle:true,health:{symptoms:["periodCramps"]},stress:"high",mood:"rough",loadNote:"SYNTHETIC PRIVATE"}};
+state.dailyPlanner.days[DAY]=phase1;
+const line=ci.companionDoneLine(speaker,phase1);
+assert.equal(line,ci.companionDoneLine(speaker,{...phase1,checkIn:{gentle:true,health:{illness:"no"},stress:"calm",mood:"great"}}));
+assert(!line.includes("SYNTHETIC"));assert(!line.includes("cramps"));
+assert.notEqual(line,ci.companionDoneLine(speaker,{...phase1,checkIn:{gentle:false}}));
+assert.notEqual(line,ci.companionDoneLine(speaker,{...phase1,companion:{...phase1.companion,phase:3}}));
+assert.equal(awards,3,"dialogue is read-only");
+console.log("P3c privacy: phase/schedule gates, stable rotating variants, sensitive answers only in self voice, no health/relationship access or rewards.");
