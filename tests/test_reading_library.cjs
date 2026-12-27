@@ -35,7 +35,7 @@ const document = { getElementById() { return null; }, addEventListener() {} };
 const storage = { getItem: () => null, setItem() {}, removeItem() {} };
 const injected = librarySource.replace(/\n\}\)\(\);\s*$/, `
   window.__readingTest = { spineTemplate,spineLayer,spineTemplateRef,spineDesignMarkup,spineResolvedText,spineImage,spineBackground,shelfState,shelfDefault,shelfOrder,shelfAllocate,shelfLook,shelfContext,shelfMove,shelfColors,shelfReadColor,shelfSeriesId,shelfContrast, beginReread, archiveReread, logBook, validReadingLogDate, bookProgress, progressUnitFor, safeExternalUrl, bookCardMarkup, epubMetadata,
-    captureAo3Bookmarklet, makeAo3BookmarkletUrl, parseAo3ImportHash, ao3WorkId, mapMangaResult, mapGoogleBook, mapLookupDoc, mergeCatalogResults, mapSeriesMembers, exactPageMatch, normalizeIsbn, safeCoverUrl, exactCoverMatch, coverReviewMatch, coverCounts, coverKey, sameCatalogWork, authorMatches, relevance:relevantMatch, extractBookSeries, parseBulkText, applyClassification, classificationGroups, fillMissingBookDetails, shelfMarkup, galleryMarkup, duplicateCandidates, importOwnership, dnfSeries, groupedDnfMarkup, compareBooks, overviewBookMarkup, overviewSummaryMarkup, bookSpreadMarkup, shelfSpineSpec, editionCoverCandidate, applyReadingDates };
+    captureAo3Bookmarklet, makeAo3BookmarkletUrl, parseAo3ImportHash, ao3WorkId, mapMangaResult, mapGoogleBook, mapLookupDoc, mergeCatalogResults, mapSeriesMembers, exactPageMatch, normalizeIsbn, safeCoverUrl, exactCoverMatch, coverReviewMatch, coverCounts, coverKey, sameCatalogWork, authorMatches, relevance:relevantMatch, extractBookSeries, parseBulkText, applyClassification, classificationGroups, fillMissingBookDetails, shelfMarkup, galleryMarkup, duplicateCandidates, importOwnership, dnfSeries, groupedDnfMarkup, compareBooks, overviewBookMarkup, overviewSummaryMarkup, bookSpreadMarkup, shelfSpineSpec, editionCoverCandidate, applyReadingDates, metadataCandidates,metadataApplyPatch,metadataEdition,metadataIdentity,metadataEligible,metadataAIResults };
 })();`);
 assert.notEqual(injected, librarySource, "test-only exports inserted");
 class FakeXmlParser {
@@ -207,6 +207,29 @@ assert.equal(merged[0].totalPages,320);
 assert.equal(merged[0].series,"Moon Cycle");
 assert.equal(merged[0].seriesNumber,"2");
 assert.equal(api.normalizeIsbn("a book 1234567890"),"");
+// Bulk metadata is additive, edition-safe, and works on large synthetic libraries.
+const metadataBook={id:"target",kind:"book",title:"A Glass Forest",author:"Writer",currentPage:120,totalPages:0,description:"Manual premise",series:"Saga"};
+const candidate={provider:"googlebooks",title:metadataBook.title,author:"Writer",isbn:"9781234567890",totalPages:300,description:"Provider premise",series:"Saga",seriesNumber:"2",publisher:"Publisher"};
+let metadata=api.metadataCandidates(metadataBook,[candidate]);
+assert.equal(metadata.status,"ready");
+assert.equal(metadata.options[0].patch.seriesNumber,"2");
+assert.equal(metadata.options[0].patch.totalPages,undefined,"no known edition");
+assert.equal(metadata.options[0].patch.description,undefined,"manual premise preserved");
+assert.equal(metadata.options[1].patch.totalPages,300,"explicit edition review");
+assert.equal(api.metadataCandidates({...metadataBook,isbn:candidate.isbn},[candidate]).options[0].patch.totalPages,300);
+assert.equal(api.metadataCandidates(metadataBook,[{...candidate,author:"Different"}]).status,"review");
+assert.equal(api.metadataCandidates(metadataBook,[]).status,"unmatched");
+const conflicting=api.metadataCandidates({...metadataBook,isbn:candidate.isbn},[candidate,{...candidate,totalPages:350}]);
+assert.equal(conflicting.status,"review");assert.equal(conflicting.selected,false);
+const bookCopy={...metadataBook,ratings:{overall:5},readingHistory:[{id:"old"}]};
+assert.equal(api.metadataApplyPatch(bookCopy,{description:"New",totalPages:100,seriesNumber:"2",rating:0}),true);
+assert.equal(bookCopy.description,"Manual premise");assert.equal(bookCopy.totalPages,0);assert.equal(bookCopy.ratings.overall,5);
+assert.equal(bookCopy.readingHistory[0].id,"old");
+assert.equal(api.metadataEligible({...metadataBook,kind:"manga"}),false);
+assert.equal(api.metadataEligible({...metadataBook,kind:"fanfiction"}),false);
+assert.equal(Array.from({length:1016},(_,i)=>api.metadataCandidates({...metadataBook,id:"m"+i},[candidate])).filter(r=>r.status==="ready").length,1016);
+const ao3Metadata=api.parseAo3ImportHash("#lr-ao3-import="+encodeURIComponent(JSON.stringify({version:1,source:"ao3",externalUrl:"https://archiveofourown.org/works/123",title:"Fic",description:"A <b>summary</b>",sourceTags:["Tag","Tag","Other"]})));
+assert.equal(ao3Metadata.description,"A summary");assert.deepEqual(Array.from(ao3Metadata.sourceTags),["Tag","Other"]);
 assert.equal(api.safeCoverUrl("https://books.google.com.evil.example/a"),"");
 assert.equal(api.sameCatalogWork({title:"Café Moon",author:"A Writer"},{title:"Cafe Moon",author:"A. Writer"}),true);
 assert.equal(api.exactPageMatch({title:"Cafe Moon",author:"Different Writer"},[google]),null);
@@ -220,7 +243,7 @@ assert.equal(members[0].title,"First");
 assert.equal(members[0].totalPages,null,"conflicting metadata stays unknown");
 assert.equal(members[1].seriesNumber,"2");
 assert.match(html,/id="bookCatalogEnrich"/);
-assert.ok(worker.includes("book-catalog.css?v=16"));
+assert.ok(worker.includes("book-catalog.css?v=17"));
 
 assert.ok(api.authorMatches("Kathryn Moon","Catherine Moon"));
 assert.ok(!api.authorMatches("Kathryn Jones","Catherine Moon"));
