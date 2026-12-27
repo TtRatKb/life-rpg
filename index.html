@@ -47,7 +47,7 @@
   <link rel="stylesheet" href="bullet-journal-monthly.css?v=0.31.4-monthly-preview1" />
   <link rel="stylesheet" href="bullet-journal-collections.css?v=0.31.4-collection-shelves2" />
   <link rel="stylesheet" href="book-journal.css?v=16" />
-  <link rel="stylesheet" href="book-catalog.css?v=18" />
+  <link rel="stylesheet" href="book-catalog.css?v=19" />
   <link rel="stylesheet" href="creative-assets.css?v=1" />
   <link rel="stylesheet" href="bullet-journal-habit-tracker.css?v=0.31.4-journalux2b" />
   <link rel="stylesheet" href="bullet-journal-daily-tracker.css?v=0.31.4-atelier-preview1" />
@@ -566,7 +566,7 @@
           </details>
           <details class="library-advanced-details-v16" id="libraryMetadataEnrichment">
             <summary>Fill missing book details &amp; tags</summary>
-            <p class="muted">Only books (not manga or fanfiction). Search public catalogs at a limited rate; review proposals before saving. Existing fields, journal entries and progress are untouched.</p>
+            <p class="muted">Catalog search uses public providers at a limited rate. External research is independent; review every proposed change before saving. Reading progress and rewards remain untouched.</p>
             <div class="library-discovery-tools">
               <button type="button" class="secondary-button" id="libraryMetadataStart">Scan remaining books</button>
               <button type="button" class="secondary-button" id="libraryMetadataRetry">Retry / refresh incomplete</button>
@@ -575,13 +575,22 @@
             <p id="libraryMetadataCounts" role="status"></p>
             <div class="library-discovery-tools">
               <label>Review mode<select id="libraryMetadataMode"><option value="catalog">Catalog results</option><option value="ai">ChatGPT batch import</option></select></label>
-              <label>Results<select id="libraryMetadataFilter"><option value="all">All results</option><option value="ready">Ready</option><option value="review">Needs review</option><option value="unmatched">Unmatched</option><option value="failed">Unavailable</option><option value="done">Applied</option></select></label>
+              <label>Results<select id="libraryMetadataFilter"><option value="all">All results</option><option value="ready">Ready</option><option value="review">Needs review</option><option value="unmatched">Unmatched</option><option value="missing-fields">Match without fields</option><option value="failed">Unavailable</option><option value="done">Applied</option></select></label>
             </div>
             <div id="libraryMetadataAI" hidden>
-              <p>Prepare up to 40 unread books with their exact IDs and existing tag vocabulary. Paste the researched JSON back here; unknown values are left blank. No automatic AI API calls.</p>
-              <div class="library-discovery-tools"><button type="button" class="secondary-button" id="libraryMetadataPrepare">Prepare batch</button><button type="button" class="secondary-button" id="libraryMetadataNextAI">Next batch</button><button type="button" class="text-button" id="libraryMetadataRetryAI">Retry reviewed batches</button><button type="button" class="secondary-button" id="libraryMetadataCopy">Copy prompt</button></div>
-              <label>Research prompt<textarea id="libraryMetadataPrompt" rows="4" readonly></textarea></label>
-              <label>Paste JSON results<textarea id="libraryMetadataAIInput" rows="5"></textarea></label>
+              <p>Export book identities and selected metadata only. Research externally, then import verified results. No private journal text, ratings, ownership or reading progress is exported.</p>
+              <div class="library-discovery-tools">
+                <label>Scope<select id="libraryResearchScope"><option value="missing">Missing selected fields</option><option value="all">Entire library</option><option value="failed">Failed provider requests</option><option value="unread">Unread books</option><option value="selection">Selected books</option></select></label>
+                <label>Media<select id="libraryResearchMedia"><option value="books">Books only</option><option value="comics">Books + manga / comics</option><option value="fanfiction">Fanfiction only</option></select></label>
+                <label>Batch size<select id="libraryResearchSize"><option value="25">25</option><option value="50">50</option><option value="100">100</option><option value="all">All</option></select></label>
+              </div>
+              <label hidden>Select books (multiple)<select id="libraryResearchSelection" multiple size="7"></select></label>
+              <label><input id="libraryResearchReviewed" type="checkbox"> Include previously reviewed books</label>
+              <fieldset><legend>Research fields</legend><div class="library-discovery-tools" id="libraryResearchFields"></div></fieldset>
+              <div class="library-discovery-tools"><button type="button" class="secondary-button" id="libraryMetadataPrepare">Prepare batch</button><button type="button" class="secondary-button" id="libraryMetadataNextAI">Next batch</button><button type="button" class="text-button" id="libraryMetadataRetryAI">Retry reviewed batches</button><button type="button" class="secondary-button" id="libraryResearchDownload">Download JSON</button><button type="button" class="secondary-button" id="libraryMetadataCopy">Copy prompt</button></div>
+              <label>Research prompt<textarea id="libraryMetadataPrompt" rows="5" readonly></textarea></label>
+              <label>Import research JSON file<input type="file" id="libraryResearchFile" accept=".json,application/json"></label>
+              <label>Or paste JSON results<textarea id="libraryMetadataAIInput" rows="5"></textarea></label>
               <button type="button" class="secondary-button" id="libraryMetadataPreviewAI">Preview changes</button>
             </div>
             <p id="libraryMetadataStatus" role="status"></p>
@@ -3738,7 +3747,7 @@ League of Legends — PC" required></textarea></label>
   </dialog>
   <script src="creative-assets.js?v=3"></script>
   <script src="library-duplicates.js?v=1"></script>
-  <script src="library.js?v=0.31.4-reading-duplicates1"></script>
+  <script src="library.js?v=0.31.4-reading-research1"></script>
   <script src="journal-markdown.js?v=1"></script>
   <script src="library-duplicate-ui.js?v=1"></script>
   <script src="book-journal.js?v=26"></script>
@@ -3818,7 +3827,7 @@ League of Legends — PC" required></textarea></label>
   <script type="module" src="cloud-save.js?v=0.31.4-reading-duplicates1"></script>
   <script src="health-import-core.js?v=0.31.4-healthbatch1"></script>
   <script type="module" src="health-bridge-dz44.js?v=0.31.4-journalbook4"></script>
-  <script src="pwa.js?v=0.31.4-reading-duplicates1"></script>
+  <script src="pwa.js?v=0.31.4-reading-research1"></script>
   <script src="life-hub-v314dk.js?v=0.31.4-renewal-chapter1"></script>
   <script src="creative-hub-v314dl.js?v=0.31.4-refocus-data1"></script>
   <script src="knowledge-workshop.js?v=0.31.4do"></script>

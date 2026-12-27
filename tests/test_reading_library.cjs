@@ -35,7 +35,7 @@ const document = { getElementById() { return null; }, addEventListener() {} };
 const storage = { getItem: () => null, setItem() {}, removeItem() {} };
 const injected = librarySource.replace(/\n\}\)\(\);\s*$/, `
   window.__readingTest = { spineTemplate,spineLayer,spineTemplateRef,spineDesignMarkup,spineResolvedText,spineImage,spineBackground,shelfState,shelfDefault,shelfOrder,shelfAllocate,shelfLook,shelfContext,shelfMove,shelfColors,shelfReadColor,shelfSeriesId,shelfContrast, beginReread, archiveReread, logBook, validReadingLogDate, bookProgress, progressUnitFor, safeExternalUrl, bookCardMarkup, epubMetadata,
-    captureAo3Bookmarklet, makeAo3BookmarkletUrl, parseAo3ImportHash, ao3WorkId, mapMangaResult, mapGoogleBook, mapLookupDoc, mergeCatalogResults, mapSeriesMembers, exactPageMatch, normalizeIsbn, safeCoverUrl, exactCoverMatch, coverReviewMatch, coverCounts, coverKey, sameCatalogWork, authorMatches, relevance:relevantMatch, extractBookSeries, parseBulkText, applyClassification, classificationGroups, fillMissingBookDetails, shelfMarkup, galleryMarkup, duplicateCandidates, importOwnership, dnfSeries, groupedDnfMarkup, compareBooks, overviewBookMarkup, overviewSummaryMarkup, bookSpreadMarkup, shelfSpineSpec, editionCoverCandidate, applyReadingDates, metadataCandidates,metadataApplyPatch,metadataEdition,metadataIdentity,metadataEligible,metadataAIResults };
+    captureAo3Bookmarklet, makeAo3BookmarkletUrl, parseAo3ImportHash, ao3WorkId, mapMangaResult, mapGoogleBook, mapLookupDoc, mergeCatalogResults, mapSeriesMembers, exactPageMatch, normalizeIsbn, safeCoverUrl, exactCoverMatch, coverReviewMatch, coverCounts, coverKey, sameCatalogWork, authorMatches, relevance:relevantMatch, extractBookSeries, parseBulkText, applyClassification, classificationGroups, fillMissingBookDetails, shelfMarkup, galleryMarkup, duplicateCandidates, importOwnership, dnfSeries, groupedDnfMarkup, compareBooks, overviewBookMarkup, overviewSummaryMarkup, bookSpreadMarkup, shelfSpineSpec, editionCoverCandidate, applyReadingDates, metadataCandidates,metadataApplyPatch,metadataEdition,metadataIdentity,metadataEligible,metadataAIResults,researchBatch,applyResearchRow,providerFailure,providerSummary,verifiedResearchIsbn,safeResearchPageCount };
 })();`);
 assert.notEqual(injected, librarySource, "test-only exports inserted");
 class FakeXmlParser {
@@ -243,7 +243,7 @@ assert.equal(members[0].title,"First");
 assert.equal(members[0].totalPages,null,"conflicting metadata stays unknown");
 assert.equal(members[1].seriesNumber,"2");
 assert.match(html,/id="bookCatalogEnrich"/);
-assert.ok(worker.includes("book-catalog.css?v=18"));
+assert.ok(worker.includes("book-catalog.css?v=19"));
 
 assert.ok(api.authorMatches("Kathryn Moon","Catherine Moon"));
 assert.ok(!api.authorMatches("Kathryn Jones","Catherine Moon"));
@@ -439,7 +439,7 @@ for (const id of ["bookKind", "libraryKindFilters", "bookCurrentChapter", "bookT
   assert.match(html, new RegExp(`id="${id}"`));
 }
 for (const name of ["library.js", "daily.js", "shop.js"]) {
-  const version = "0.31.4-reading-duplicates1";
+  const version = name==="library.js"?"0.31.4-reading-research1":"0.31.4-reading-duplicates1";
   assert.ok(html.includes(`${name}?v=${version}`));
   assert.ok(worker.includes(`${name}?v=${version}`));
 }
@@ -615,4 +615,58 @@ assert.throws(()=>api.applyReadingDates(completed,"2025-02-03","2025-02-01",new 
   data.bookLibrary.items[0].title="Changed";assert.throws(()=>c.undo(data,api2),/changed/);
   c.commit(data,c.restore(data,"b"),"restore",api2);assert.equal(c.active(data,"b").id,"b");
   console.log("C3 synthetic merge, receipts, failed save, undo and recoverable trash passed.");
+}
+
+// C4: exact-ID external research is independent of provider availability.
+{
+  const prior=window.LifeRPGBookJournal;
+  const vocabulary={general:["Romance"],character:["Golden Retriever"],relationship:["Forced Proximity"],setting:["Academy"],experience:["Cozy"]};
+  window.LifeRPGBookJournal={tagPool:(_r,k)=>vocabulary[k],mergeCatalogTags:(root,book,incoming)=>{
+    let record=root.bookJournalV1.entries.find(r=>r.bookId===book.id);
+    if(!record){record={bookId:book.id,tags:[],tagGroups:{}};root.bookJournalV1.entries.push(record);}
+    record.tags=[...new Set([...record.tags,...incoming.tags])];for(const [k,v] of Object.entries(incoming.tagGroups))record.tagGroups[k]=[...new Set([...(record.tagGroups[k]||[]),...v])];return true;
+  }};
+  const books=Array.from({length:110},(_,i)=>({id:"r"+i,title:"Title "+i,author:"Author",kind:"book",status:i%2?"want":"finished",description:i===0?"Manual":""}));
+  books.push({id:"m",title:"Manga",kind:"manga",status:"want"},{id:"f",title:"Fic",kind:"fanfiction",status:"want",externalUrl:"https://archiveofourown.org/works/123"});
+  const root={bookLibrary:{items:books,metadataEnrichmentV1:{rows:{"book:r1":{status:"failed"}}}},bookJournalV1:{entries:[{bookId:"r0",tags:[],tagGroups:{},notes:[{text:"PRIVATE"}],ratings:{overall:5}}]},coins:500,rewardLedger:{events:[{id:"old"}]}};
+  assert.equal(api.researchBatch(root,{scope:"all",limit:25}).batch.length,25);
+  assert.equal(api.researchBatch(root,{scope:"all",limit:50}).batch.length,50);
+  assert.equal(api.researchBatch(root,{scope:"all",limit:100}).batch.length,100);
+  assert.equal(api.researchBatch(root,{scope:"all",limit:"all"}).batch.length,110);
+  assert.equal(api.researchBatch(root,{scope:"all",media:"fanfiction",limit:"all"}).batch[0].id,"f");
+  assert.equal(api.researchBatch(root,{scope:"unread",limit:"all"}).batch.length,55);
+  assert.equal(api.researchBatch(root,{scope:"failed"}).batch[0].id,"r1");
+  const selection=api.researchBatch(root,{scope:"selection",selected:["r0","r1"],limit:25}).batch;
+  assert.equal(selection.length,2);assert.ok(!JSON.stringify(selection).includes("PRIVATE"));assert.ok(!JSON.stringify(selection).includes("ratings"));
+  const source="https://publisher.example/book";
+  const row={id:"r0",title:"Title 0",author:"Author",description:"Unwanted change",source,tags:["Romance","Unknown"],tagGroups:{character:["Golden Retriever"],relationship:["Forced Proximity"],setting:["Academy"],experience:["Cozy"]},totalPages:300,isbn:"9780306406157",edition:{isbn:"9780306406157",source},status:"want"};
+  let out=api.metadataAIResults(JSON.stringify([row,{...row,id:"unknown"}]),selection,root);
+  assert.equal(out.rows.length,1);assert.match(out.error,/1 unknown/);
+  const review=out.rows[0];assert.equal(review.fields.find(f=>f.key==="description").selected,false);
+  assert.equal(review.fields.find(f=>f.key==="totalPages").selected,false);
+  assert.ok(api.applyResearchRow(root,books[0],review));
+  assert.equal(books[0].description,"Manual");assert.equal(books[0].totalPages,undefined);
+  assert.equal(root.bookJournalV1.entries[0].notes[0].text,"PRIVATE");assert.equal(root.bookJournalV1.entries[0].ratings.overall,5);
+  assert.equal(root.bookJournalV1.entries[0].tagGroups.experience[0],"Cozy");
+  assert.equal(root.coins,500);assert.equal(root.rewardLedger.events.length,1);assert.equal(books.length,112);
+  const second={...row,id:"r1",title:"Title 1",description:"New premise",isbn:"",totalPages:null,edition:{}};
+  out=api.metadataAIResults(JSON.stringify([second]),[],root);assert.ok(api.applyResearchRow(root,books[1],out.rows[0]));assert.equal(books[1].description,"New premise");
+  assert.equal(api.metadataAIResults(JSON.stringify([second,second]),[],root).rows.length,0);
+  assert.equal(api.metadataAIResults("{",[],root).rows.length,0);
+  const repeat=api.metadataAIResults(JSON.stringify([second]),[],root).rows[0];assert.ok(!repeat.fields.some(f=>f.key==="description"||f.key==="general"));
+  books[1].isbn="9780306406157";
+  const wrong=api.metadataAIResults(JSON.stringify([{...second,isbn:"9780140328721",totalPages:250,edition:{isbn:"9780140328721",source}}]),[],root).rows[0];
+  assert.ok(!wrong.fields.some(f=>["isbn","totalPages"].includes(f.key)));assert.match(wrong.warning,/different edition/);
+  assert.equal(api.verifiedResearchIsbn("9780306406157"),"9780306406157");
+  assert.equal(api.safeResearchPageCount({currentPage:120,status:"reading"},120),false);
+  assert.equal(api.safeResearchPageCount({currentPage:120,status:"reading"},121),true);
+  const stale={id:"r-stale",title:"Stale",author:"Author",kind:"book",isbn:"9780306406157",currentPage:10,status:"reading"};books.push(stale);
+  const preview=api.metadataAIResults(JSON.stringify([{id:stale.id,title:stale.title,author:stale.author,totalPages:20,edition:{isbn:stale.isbn,source}}]),[],root).rows[0];
+  stale.currentPage=30;
+  assert.equal(api.applyResearchRow(root,stale,preview),false);assert.equal(stale.totalPages,undefined);assert.equal(api.verifiedResearchIsbn("9780306406158"),"");
+  assert.equal(api.providerFailure({httpStatus:429}),"quota");assert.equal(api.providerFailure({httpStatus:403}),"auth");assert.equal(api.providerFailure({httpStatus:502}),"server");assert.equal(api.providerFailure(new TypeError()),"network");assert.equal(api.providerFailure({code:"parsing"}),"parsing");
+  assert.equal(api.metadataCandidates({title:"Known",author:"Author"},[{title:"Known",author:"Author",provider:"googlebooks"}]).status,"missing-fields");
+  assert.equal(api.metadataCandidates({title:"Known",author:"Author"},[]).status,"unmatched");
+  window.LifeRPGBookJournal=prior;
+  console.log("C4 research export filters, protected fields, exact-ID roundtrip, edition safety and diagnostics passed.");
 }

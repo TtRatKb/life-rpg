@@ -1,5 +1,7 @@
 """Browser smoke test with synthetic empty state and no external services."""
 import functools
+import json
+from urllib.parse import unquote
 import http.server
 import pathlib
 import os
@@ -93,6 +95,95 @@ class ReadingLibraryBrowserTests(unittest.TestCase):
         self.assertEqual(p.evaluate("LifeRPGApp.getState().bookLibrary.removedBooks.find(r=>r.book.id==='c3-b').kind"),"deleted")
         p.locator('[data-lm-action="restore"][data-lm-id="c3-b"]').click()
         self.assertTrue(p.evaluate("LifeRPGApp.getState().bookLibrary.items.some(b=>b.id==='c3-b')"))
+
+    def test_c4_provider_diagnosis_and_resume(self):
+        p=self.page
+        def ol(route):
+            url=unquote(route.request.url).lower()
+            if "quota" in url:
+                route.fulfill(status=403,json={},headers={"Access-Control-Allow-Origin":"*"})
+            elif "network" in url:
+                route.abort()
+            elif "missing" in url:
+                route.fulfill(json={"docs":[{"key":"/works/OL123W","title":"Missing Metadata","author_name":["Writer"]}]},headers={"Access-Control-Allow-Origin":"*"})
+            else:
+                route.fulfill(json={"docs":[]},headers={"Access-Control-Allow-Origin":"*"})
+        def google(route):
+            if "Quota" in unquote(route.request.url):
+                route.fulfill(status=429,json={},headers={"Access-Control-Allow-Origin":"*"})
+            else:
+                route.fulfill(json={"totalItems":0},headers={"Access-Control-Allow-Origin":"*"})
+        self.context.route("https://openlibrary.org/search.json?**",ol)
+        self.context.route("https://openlibrary.org/works/OL123W.json",lambda r:r.fulfill(json={"key":"/works/OL123W"},headers={"Access-Control-Allow-Origin":"*"}))
+        self.context.route("https://www.googleapis.com/books/v1/volumes?**",google)
+        p.evaluate("""() => {
+          const s=LifeRPGApp.getState();s.bookLibrary.items=[];
+          for (const [id,title] of [['no','No Hit'],['missing','Missing Metadata'],['network','Network Failure'],['quota','Quota Access']])s.bookLibrary.items.push({id,title,author:'Writer',kind:'book',status:'want'});
+          LifeRPGLibrary.refreshMaintenance();LifeRPGApp.saveState({source:'fixture'});
+          document.getElementById('libraryMetadataEnrichment').open=true;
+        }""")
+        p.locator("#libraryMetadataStart").click()
+        p.wait_for_function("document.getElementById('libraryMetadataStop').hidden",timeout=45000)
+        results=p.evaluate("LifeRPGApp.getState().bookLibrary.metadataEnrichmentV1.rows")
+        self.assertEqual(results["book:no"]["status"],"unmatched")
+        self.assertEqual(results["book:missing"]["status"],"missing-fields")
+        self.assertEqual(results["book:network"]["status"],"failed")
+        self.assertIn("network",results["book:network"]["warning"])
+        self.assertEqual(results["book:quota"]["status"],"failed")
+        self.assertIn("quota",results["book:quota"]["warning"])
+        self.assertIn("access denied",results["book:quota"]["warning"])
+        p.reload(wait_until="domcontentloaded")
+        p.wait_for_function("window.LifeRPGLibrary")
+        self.assertEqual(p.evaluate("LifeRPGApp.getState().bookLibrary.metadataEnrichmentV1.rows['book:quota'].status"),"failed")
+        self.context.route("https://openlibrary.org/search.json?**",lambda r:r.fulfill(json={"docs":[]},headers={"Access-Control-Allow-Origin":"*"}))
+        self.context.route("https://www.googleapis.com/books/v1/volumes?**",lambda r:r.fulfill(json={"totalItems":0},headers={"Access-Control-Allow-Origin":"*"}))
+        p.evaluate("LifeRPGApp.showView('library');document.getElementById('libraryMetadataEnrichment').open=true")
+        p.locator("#libraryMetadataRetry").click()
+        p.wait_for_function("document.getElementById('libraryMetadataStop').hidden",timeout=45000)
+        self.assertEqual(p.evaluate("LifeRPGApp.getState().bookLibrary.metadataEnrichmentV1.rows['book:quota'].status"),"unmatched")
+
+    def test_c4_external_research_file_roundtrip(self):
+        p=self.page
+        p.add_script_tag(url=f"http://127.0.0.1:{self.server.server_port}/book-journal.js")
+        p.evaluate("""() => {
+          const s=LifeRPGApp.getState();s.bookLibrary.items=[
+            {id:'r-a',title:'Research Book',author:'Writer',kind:'book',status:'finished',description:'Original description',currentPage:120,totalPages:120,ownership:'owned'},
+            {id:'r-b',title:'Missing Book',author:'Writer',kind:'book',status:'want'},
+            {id:'r-m',title:'Manga',kind:'manga',status:'want'}];
+          s.bookJournalV1={entries:[{bookId:'r-a',ratings:{overall:5},notes:[{id:'note',text:'PRIVATE NOTE'}],tags:[],tagGroups:{},receipts:{}}]};
+          LifeRPGLibrary.refreshMaintenance();LifeRPGApp.saveState({source:'fixture'});
+          document.getElementById('libraryMetadataEnrichment').open=true;
+        }""")
+        coins=p.evaluate("LifeRPGApp.getState().coins")
+        p.locator("#libraryMetadataMode").select_option("ai")
+        p.locator("#libraryResearchScope").select_option("all")
+        p.locator("#libraryMetadataPrepare").click()
+        prompt=p.locator("#libraryMetadataPrompt").input_value()
+        self.assertIn("r-a",prompt)
+        self.assertNotIn("r-m",prompt)
+        self.assertNotIn("PRIVATE NOTE",prompt)
+        with p.expect_download() as downloaded:
+            p.locator("#libraryResearchDownload").click()
+        with open(downloaded.value.path(),encoding="utf-8") as f:
+            data=json.load(f)
+        self.assertEqual([b["id"] for b in data["books"]],["r-a","r-b"])
+        rows=[{"id":"r-a","title":"Research Book","author":"Writer","description":"Do not overwrite","source":"https://publisher.example/book","tags":["Romance"],"tagGroups":{"character":["Golden Retriever"],"relationship":["Forced Proximity"],"setting":["Academy"],"experience":["Cozy"]}},
+              {"id":"r-b","title":"Missing Book","author":"Writer","description":"New premise","source":"https://publisher.example/book"}]
+        p.locator("#libraryResearchFile").set_input_files({"name":"research.json","mimeType":"application/json","buffer":json.dumps(rows).encode()})
+        p.locator('#libraryMetadataRows [data-meta-field="r-a"]').first.wait_for()
+        self.assertFalse(p.locator('#libraryMetadataRows [data-meta-field="r-a"]').first.is_checked())
+        p.locator("#libraryMetadataApply").click()
+        result=p.evaluate("""() => {const s=LifeRPGApp.getState();return {books:s.bookLibrary.items,journal:s.bookJournalV1.entries.find(r=>r.bookId==='r-a'),coins:s.coins};}""")
+        self.assertEqual(result["books"][0]["description"],"Original description")
+        self.assertEqual(result["books"][1]["description"],"New premise")
+        self.assertEqual(result["books"][0]["currentPage"],120)
+        self.assertEqual(result["journal"]["ratings"]["overall"],5)
+        self.assertEqual(result["journal"]["notes"][0]["text"],"PRIVATE NOTE")
+        self.assertEqual(result["journal"]["tagGroups"]["experience"],["Cozy"])
+        self.assertEqual(result["coins"],coins)
+        p.reload(wait_until="domcontentloaded")
+        p.wait_for_function("window.LifeRPGLibrary")
+        self.assertEqual(p.evaluate("LifeRPGApp.getState().bookLibrary.items.find(b=>b.id==='r-b').description"),"New premise")
 
     def test_bookshelf_theme_and_arrangement_roundtrip(self):
         p = self.page
