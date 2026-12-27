@@ -180,6 +180,7 @@ class ReadingLibraryBrowserTests(unittest.TestCase):
         p.locator("#shelfSave").click()
         self.assertEqual(asset_id,p.evaluate("LifeRPGApp.getState().bookLibrary.shelfCustomization.templates[0].layers.find(l=>l.type==='image').assetId"))
         self.assertFalse(p.evaluate("!!LifeRPGApp.getState().bookLibrary.shelfCustomization.templates[0].layers.find(l=>l.type==='image').image"))
+        p.add_script_tag(url=f"http://127.0.0.1:{self.server.server_port}/journal-markdown.js")
         p.add_script_tag(url=f"http://127.0.0.1:{self.server.server_port}/book-journal.js")
         p.evaluate("LifeRPGBookJournal.open('asset-book','scrapbook')")
         p.locator("[data-bj-shared-deco]").click()
@@ -198,7 +199,7 @@ class ReadingLibraryBrowserTests(unittest.TestCase):
         self.assertEqual(asset_id,p.evaluate("LifeRPGApp.getState().bookJournalV1.moodBoards[0].items[0].assetId"))
         p.locator("[data-bj-mood-mirror]").click()
         p.locator("[data-bj-close]").click()
-        for module in ("journal.js","bullet-journal-book.js","bullet-journal-atelier.js"):
+        for module in ("journal.js","journal-markdown.js","bullet-journal-book.js","bullet-journal-atelier.js"):
             p.add_script_tag(url=f"http://127.0.0.1:{self.server.server_port}/{module}")
         p.evaluate("LifeRPGBulletJournalBook.open()")
         p.locator("[data-bj-atelier-toggle]").click()
@@ -458,6 +459,7 @@ class ReadingLibraryBrowserTests(unittest.TestCase):
         p.add_style_tag(path=str(ROOT/"book-catalog.css"))
         p.add_style_tag(path=str(ROOT/"book-journal.css"))
         p.add_script_tag(path=str(ROOT/"modal-manager.js"))
+        p.add_script_tag(path=str(ROOT/"journal-markdown.js"))
         p.add_script_tag(path=str(ROOT/"book-journal.js"))
         p.evaluate("""() => {
           const s=LifeRPGApp.getState(), now=Date.now();

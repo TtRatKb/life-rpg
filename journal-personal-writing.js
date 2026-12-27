@@ -27,15 +27,15 @@
     if(!validDate(raw.date))throw Error("Invalid date. Use a real YYYY-MM-DD calendar date.");
     const warnings=[],out={schema:SCHEMA,date:raw.date};
     const unknown=(obj,allowed,path)=>{for(const key of Object.keys(obj))if(!allowed.includes(key))warnings.push("Ignored "+path+key);};
-    const string=(v,path,max=4000)=>{if(typeof v!=="string")throw Error(path+" must be text.");if(v.length>max)throw Error(path+" is too long (max "+max+").");return clean(v);};
+    const string=(v,path,max=4000,preserve=false)=>{if(typeof v!=="string")throw Error(path+" must be text.");if(v.length>max)throw Error(path+" is too long (max "+max+").");return preserve?v:clean(v);};
     const array=(v,path)=>{if(!Array.isArray(v)||v.length>50)throw Error(path+" must be an array of at most 50 items.");return v;};
     unknown(raw,["schema","date","reflection","sections","promptAnswers","taskSuggestions"],"");
-    if(own(raw,"reflection")){const v=string(raw.reflection,"reflection",60000);if(v)out.reflection=v;}
+    if(own(raw,"reflection")){const v=string(raw.reflection,"reflection",60000,true);if(nonempty(v))out.reflection=v;}
     if(own(raw,"sections")){
       if(!record(raw.sections))throw Error("sections must be an object.");
       unknown(raw.sections,Object.keys(SECTIONS),"sections.");
       for(const key of Object.keys(SECTIONS))if(own(raw.sections,key)){
-        const items=array(raw.sections[key],"sections."+key).map((v,i)=>string(v,key+"["+i+"]")).filter(Boolean);
+        const items=array(raw.sections[key],"sections."+key).map((v,i)=>string(v,key+"["+i+"]",4000,true)).filter(nonempty);
         if(items.length)(out.sections||={})[key]=items;
       }
     }
@@ -43,12 +43,12 @@
       const items=array(raw.promptAnswers,"promptAnswers").map((v,i)=>{
         const path="promptAnswers["+i+"]";if(!record(v))throw Error(path+" must be an object.");
         unknown(v,["question","answer","promptId"],path+".");
-        const question=string(v.question,path+".question",500),answer=string(v.answer,path+".answer",12000);
+        const question=string(v.question,path+".question",500),answer=string(v.answer,path+".answer",12000,true);
         const item={question,answer};if(own(v,"promptId")){
           const id=string(v.promptId,path+".promptId",160);
           if(knownIds.has(id))item.promptId=id;else warnings.push("Ignored unknown prompt ID in "+path);
         }
-        if(!question&&answer)throw Error(path+" needs a question.");return answer?item:null;
+        if(!question&&nonempty(answer))throw Error(path+" needs a question.");return nonempty(answer)?item:null;
       }).filter(Boolean);if(items.length)out.promptAnswers=items;
     }
     if(own(raw,"taskSuggestions")){
@@ -160,7 +160,7 @@
   const formatted=v=>Array.isArray(v)?v.map(formatItem).join("\n\n"):record(v)?formatItem(v):String(v??"");
   function copyPrompt(day,root){
     const contract={schema:SCHEMA,date:day,reflection:"...",sections:Object.fromEntries(Object.keys(SECTIONS).map(k=>[k,["..."]])),promptAnswers:[{question:"...",answer:"..."}],taskSuggestions:[{title:"...",action:"create",dueDate:"YYYY-MM-DD",durationMinutes:20,project:"..."}]};
-    return "Ich diktiere meinen Tagesabschluss. Verwende nur meine eigenen Aussagen, nicht deine bisherigen Ratschläge. Formuliere eine natürliche persönliche Reflexion in meiner Sprache und Ich-Perspektive. Extrahiere nur ausdrücklich genannte Erfolge, schöne Momente, offene Gedanken, Erkenntnisse, Ideen und konkrete neue oder erledigte Aufgaben. Keine Erfindungen, keine künstliche Positivität, keine Wiederholung zur künstlichen Verlängerung. Ideen sind keine Aufgaben. Unbekannte oder leere Felder weglassen; keine Fristen, Dauern oder IDs erfinden. action ist create oder complete. promptId nur bei tatsächlich vorgegebener stabiler ID verwenden. Gib ausschließlich ein gültiges JSON-Objekt für "+day+" nach diesem Vertrag aus:\n"+JSON.stringify(contract,null,2)+"\nBekannte Prompt-IDs (optional):\n"+allCollections(root).flatMap(c=>list(c.questions).map(q=>q.id+": "+q.question)).join("\n");
+    return "Ich diktiere meinen Tagesabschluss. Verwende nur meine eigenen Aussagen, nicht deine bisherigen Ratschläge. Formuliere eine natürliche persönliche Reflexion in meiner Sprache und Ich-Perspektive. Extrahiere nur ausdrücklich genannte Erfolge, schöne Momente, offene Gedanken, Erkenntnisse, Ideen und konkrete neue oder erledigte Aufgaben. Dezente Markdown-Formatierung ist erlaubt (Überschriften, Hervorhebungen, Listen); keine ungefragten Emojis. Keine Erfindungen, keine künstliche Positivität, keine Wiederholung zur künstlichen Verlängerung. Ideen sind keine Aufgaben. Unbekannte oder leere Felder weglassen; keine Fristen, Dauern oder IDs erfinden. action ist create oder complete. promptId nur bei tatsächlich vorgegebener stabiler ID verwenden. Gib ausschließlich ein gültiges JSON-Objekt für "+day+" nach diesem Vertrag aus:\n"+JSON.stringify(contract,null,2)+"\nBekannte Prompt-IDs (optional):\n"+allCollections(root).flatMap(c=>list(c.questions).map(q=>q.id+": "+q.question)).join("\n");
   }
   // Dialog UI: native controls, no HTML from imported content.
   function el(tag,text,attrs={}){

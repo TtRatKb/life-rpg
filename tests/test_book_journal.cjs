@@ -13,7 +13,7 @@ const state={bookLibrary:{items:[
 ]},rewardLedger:{events:[]},characterXP:0,coins:0};
 const app={getState:()=>state,awardActivity(spec){const event={...spec,id:"e-"+(state.characterXP+1),duplicate:false};state.rewardLedger.events.push(event);state.characterXP+=spec.xp;state.coins+=spec.coins;return {eventId:event.id,xp:spec.xp,coins:spec.coins};}};
 const window={LifeRPGApp:app};const document={addEventListener(){}};
-const injected=source.replace(/\n\}\)\(\);\s*$/,"\nwindow.__bookJournalTest={blank,normalized,awardMilestones,ratingKeys,cover,sourceId,milestoneDisplay};\n})();");
+const injected=source.replace(/\n\}\)\(\);\s*$/,"\nwindow.__bookJournalTest={blank,normalized,awardMilestones,ratingKeys,cover,sourceId,milestoneDisplay,importPrompt,activePrompts,suggestedReflection};\n})();");
 assert.notEqual(injected,source);
 vm.runInNewContext(injected,{window,document,console,Date,JSON,Math});
 const api=window.LifeRPGBookJournal,t=window.__bookJournalTest,b=state.bookLibrary.items[0];
@@ -243,8 +243,8 @@ assert.equal(api.readingStats(historical,2026,6).completedReads,1);
 assert.equal(api.awardCandidates(historical,2026,"book").length,1);
 assert.equal(api.wrap(historical,2025).finished.length,1);
 const html=read("index.html"),sw=read("service-worker.js");
-for(const asset of ["book-journal.js?v=24","book-journal.css?v=15","skills.js?v=0.31.4-refocus-economy1","library.js?v=0.31.4-reading-enrichment1","cloud-save.js?v=0.31.4-coin-reset1","activity-log.js?v=0.31.4-book-journal1"]) {assert.ok(html.includes(asset),asset);assert.ok(sw.includes(asset),asset);}
-assert.ok(html.indexOf("book-journal.js?v=24")<html.indexOf("skills.js?v="));
+for(const asset of ["book-journal.js?v=25","book-journal.css?v=16","skills.js?v=0.31.4-refocus-economy1","library.js?v=0.31.4-reading-enrichment1","cloud-save.js?v=0.31.4-coin-reset1","activity-log.js?v=0.31.4-book-journal1"]) {assert.ok(html.includes(asset),asset);assert.ok(sw.includes(asset),asset);}
+assert.ok(html.indexOf("book-journal.js?v=25")<html.indexOf("skills.js?v="));
 assert.ok(read("skills.js").includes("bookJournalRewardIds.has(reward.id)"));
 assert.ok(read("bullet-journal-collections.js").includes("data-open-book-journal"));
 console.log("Book Journal: 12 milestones, 75 XP/coins, 31 distinct Skill XP, receipt recovery, no repeat awards, no quote rewards, Wrapped and PWA wiring passed.");
@@ -332,3 +332,31 @@ assert.deepEqual(Array.from(unified.next.tagGroups.character),["Grumpy (MMC)","G
 assert.equal(api.prepareImport(JSON.stringify(combined),unified.next,b).changes.length,0);
 assert.equal(api.canonicalTag("MMC Grumpy","character"),"Grumpy (MMC)");
 assert.equal(api.canonicalTag("slow-burn","relationship"),"Slow Burn");
+
+// C1/C2: explicit context independent of catalogue status and safe Markdown.
+const completed={...b,status:"finished",readingHistory:[{id:"reread",reread:true}]};
+const ctx={stage:"finished",reread:true}, fresh=t.blank(b.id,completed);
+const generated=t.importPrompt({...fresh,reflectionContext:ctx},completed);
+assert.ok(generated.includes('"reread": true'));
+assert.ok(generated.includes('"first": ""'));
+assert.ok(!generated.includes('"theories": ""'));
+assert.ok(generated.includes('"rereadDiscoveries": ""'));
+assert.ok(t.importPrompt({...fresh,reflectionContext:{stage:"reading",reread:false}},completed).includes('"theories": ""'));
+const dnfPrompt=t.importPrompt({...fresh,reflectionContext:{stage:"dnf",reread:false}},completed);
+assert.ok(dnfPrompt.includes('"stopped": ""'));assert.ok(!dnfPrompt.includes('"final": ""'));
+const structured={schema:"life-rpg-book-notes-v1",bookId:b.id,reflectionContext:ctx,prompts:{first:"Expected a slow beginning.",thoughts:"I enjoyed the growth.",characters:"The caring lead stayed with me.",moments:"A funny scene.",review:"An unrelated observation.",rereadReason:"I wanted to revisit this story."}};
+const previewC=api.prepareImport(JSON.stringify(structured),fresh,completed);
+assert.equal(JSON.stringify(previewC.next.reflectionContext),JSON.stringify(ctx));
+for(const [k,v] of Object.entries(structured.prompts))assert.equal(previewC.next.prompts[k],v);
+assert.equal(api.prepareImport(JSON.stringify(structured),JSON.parse(JSON.stringify(previewC.next)),{...completed,status:"reading"}).changes.length,0);
+assert.equal(fresh.reflectionContext,undefined);
+assert.throws(()=>api.prepareImport(JSON.stringify({...structured,reflectionContext:{stage:"bad",reread:true}}),fresh,completed),/Invalid reflectionContext/);
+const mdWindow={};vm.runInNewContext(read("journal-markdown.js"),{window:mdWindow});
+const md=mdWindow.LifeRPGJournalMarkdown,markdown="# Heading\n**bold** and *italic* and ~~old~~\n> quote\n---\n1. item\n- bullet\n- [x] done\n<script>alert(1)</script>";
+const marked=md.render(markdown);
+for(const tag of ["h1","strong","em","del","blockquote","hr","ol","ul","input"])assert.ok(marked.includes("<"+tag),tag);
+assert.ok(marked.includes("&lt;script&gt;"));assert.ok(!marked.includes("<script>"));
+const block=md.blocks("**abcdef**")[0];
+assert.ok(md.fragment(block,0,3).includes("<strong>abc</strong>"));
+assert.ok(md.fragment(block,3,6).includes("<strong>def</strong>"));
+assert.equal(md.blocks("old plain text\nsecond line")[0].chars.join(""),"old plain text\nsecond line");

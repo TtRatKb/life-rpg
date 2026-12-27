@@ -29,7 +29,7 @@ class BookJournalBrowserTests(unittest.TestCase):
             '<link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/book-journal.css"><link rel="stylesheet" href="/book-catalog.css">'
             '<style>.view:not(.active),.hidden{display:none!important}.life-rpg-hydrating body{visibility:visible!important}</style>'
             '<script src="/data/quests.js"></script><script src="/pako.min.js"></script>'
-            '<script src="/app.js"></script><script src="/library.js"></script><script src="/book-journal.js"></script>'
+            '<script src="/app.js"></script><script src="/library.js"></script><script src="/journal-markdown.js"></script><script src="/book-journal.js"></script>'
             '<script src="/skills.js"></script><script src="/activity-log.js"></script></body>')
 
     @classmethod
@@ -400,6 +400,44 @@ class BookJournalBrowserTests(unittest.TestCase):
         self.assertEqual(1,p.locator('[data-library-detail="m"]').count())
         p.locator("#librarySearch").fill("black cat")
         self.assertEqual(0,p.locator('[data-library-detail="m"]').count())
+
+    def test_finished_reread_context_structured_import_and_inline_edit(self):
+        p=self.page
+        p.locator("[data-bj-close]").click()
+        p.evaluate("LifeRPGBookJournal.open('audio','import')")
+        p.locator("[data-bj-reflection-stage]").select_option("finished")
+        p.locator("[data-bj-reflection-reread]").check()
+        prompt=p.locator("[data-bj-copy-source]").input_value()
+        self.assertIn('"stage": "finished"',prompt)
+        self.assertIn('"reread": true',prompt)
+        self.assertNotIn('"theories":',prompt)
+        self.assertIn('"rereadDiscoveries":',prompt)
+        source="**A thoughtful second read.**\n"+("A long personal thought about the story. "*100)
+        payload={"schema":"life-rpg-book-notes-v1","bookId":"audio","reflectionContext":{"stage":"finished","reread":True},"prompts":{"first":"I expected a different story.","thoughts":"I appreciated the slow development.","characters":"The caring main character stayed with me.","moments":"The quiet kitchen scene.","review":source,"rereadReason":"I wanted to revisit the characters."}}
+        p.locator("[data-bj-import-text]").fill(json.dumps(payload))
+        p.locator("[data-bj-preview]").click()
+        p.locator("[data-bj-apply]").click()
+        p.locator("[data-bj-save]").click()
+        p.locator("[data-bj-nav] [data-bj-tab=memory]").click()
+        p.locator(".bj-reading-register").get_by_role("button",name="Review",exact=True).click()
+        edit=p.locator('[data-bj-inline-edit="prompts:review"]').first
+        edit.click()
+        self.assertEqual(source,p.locator("[data-bj-inline-source]").input_value())
+        p.locator("[data-bj-inline-source]").fill("Discard this")
+        p.locator("[data-bj-inline-cancel]").click()
+        self.assertEqual(source,p.evaluate("LifeRPGApp.getState().bookJournalV1.entries[0].prompts.review"))
+        edit.click()
+        p.locator("[data-bj-inline-source]").fill("**Edited** safely <img src=x onerror=alert(1)>")
+        p.locator("[data-bj-inline-save]").click()
+        self.assertTrue(p.locator(".bj-reading-book strong",has_text="Edited").is_visible())
+        self.assertEqual(0,p.locator(".bj-reading-book img[src=x]").count())
+        p.reload(wait_until="domcontentloaded")
+        p.evaluate("LifeRPGBookJournal.open('audio','thoughts')")
+        self.assertEqual("finished",p.locator("[data-bj-reflection-stage]").input_value())
+        self.assertTrue(p.locator("[data-bj-reflection-reread]").is_checked())
+        self.assertEqual(0,p.locator("[data-bj-prompt=theories]").count())
+        self.assertEqual(payload["prompts"]["first"],p.locator("[data-bj-prompt=first]").input_value())
+        self.assertEqual("**Edited** safely <img src=x onerror=alert(1)>",p.locator("[data-bj-prompt=review]").input_value())
 
     def test_local_json_file_long_review_roundtrip(self):
         p=self.page

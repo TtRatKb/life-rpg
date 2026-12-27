@@ -39,6 +39,7 @@ class JournalBookBrowserTests(unittest.TestCase):
             '<script src="/app.js"></script>'
             '<script src="/journal.js"></script>'
             '<script src="/journal-personal-writing.js"></script>'
+            '<script src="/journal-markdown.js"></script>'
             '<script src="/bullet-journal-book.js"></script>'
             '<script src="/journal-art-editable.js"></script>'
             '</body>')
@@ -111,6 +112,25 @@ class JournalBookBrowserTests(unittest.TestCase):
         p.wait_for_function("document.querySelector('#bjPersonalReader.bj-single-page .bj-reading-page h2')?.textContent==='My day'")
         p.locator("[data-bj-action=read-next]").click()
         p.wait_for_function("document.querySelector('#bjPersonalReader').textContent.includes('A saved edit')")
+
+    def test_personal_markdown_source_and_safe_rendering(self):
+        p=self.page
+        source="# Heading\n**Bold** and *italic*\n~~old~~\n> Quote\n---\n1. Ordered\n- Item\n- [x] Done\n<img src=x onerror=alert(1)>"
+        p.evaluate("(source)=>{let s=LifeRPGApp.getState();s.journal.entries['2020-04-17']={date:'2020-04-17',bookNote:source};LifeRPGApp.saveState();}",source)
+        p.evaluate("LifeRPGBulletJournalBook.open('2020-04-17')")
+        p.wait_for_selector("#bjPersonalReader .bj-reading-page")
+        seen=set()
+        for _ in range(20):
+            for selector in ("h1.journal-markdown","strong","em","del","blockquote","hr","ol","ul","input[type=checkbox]:checked"):
+                if p.locator("#bjPersonalReader .bj-reading-page "+selector).count(): seen.add(selector)
+            self.assertEqual(0,p.locator("#bjPersonalReader img[src=x]").count())
+            btn=p.locator("[data-bj-action=read-next]")
+            if btn.is_disabled():break
+            btn.click()
+        self.assertEqual(9,len(seen))
+        self.assertEqual(source,p.evaluate("LifeRPGApp.getState().journal.entries['2020-04-17'].bookNote"))
+        p.locator("[data-bj-action=edit]").click()
+        self.assertEqual(source,p.locator("#bjBookText").input_value())
 
     def test_p5a_module_cards_and_mobile_page_turns(self):
         p=self.page
