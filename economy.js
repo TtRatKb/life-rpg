@@ -1,4 +1,4 @@
-/* P4a: marginal rewards for new, verified activity; no balance migration. */
+/* P4a/P4b: marginal rewards and permanent Mastery; no balance migration. */
 (function(root,factory){const api=factory();if(typeof module==="object"&&module.exports)module.exports=api;else root.LifeRPGEconomy=api;})(typeof window!=="undefined"?window:globalThis,function(){
   "use strict";
   const n=v=>Math.max(0,Number(v)||0);
@@ -19,6 +19,30 @@
       if(e.metadata?.economyActivity===key)return sum+n(e.metadata.economyUnits);
       return sum+(e.source===source&&!e.metadata?.economyActivity&&legacyUnits?n(legacyUnits(e.metadata||{})):0);
     },0);
+  }
+  const realms=["Work","Knowledge","Japanese","Health","Recovery","Home","Hobbies"];
+  function masteryRank(state,realm){
+    const rank=state.talentTreeExpansion?.masteryRanksV1?.[realm];
+    return realms.includes(realm)&&Number.isSafeInteger(rank)&&rank>0?rank:0;
+  }
+  // 5%, 8%, 10%, 12.5% at ranks 1, 2, 3, 5; asymptotic 20%.
+  // Each rank costs two Realm points; neither XP nor points are generated here.
+  const masteryRate=rank=>rank>0?.2*rank/(rank+3):0;
+  function masteryBonus(state,realm,baseCoins,at){
+    const rank=masteryRank(state,realm);
+    if(!rank||!Number.isFinite(baseCoins)||baseCoins<=0)return null;
+    const day=localDay(at);
+    const exact=baseCoins*masteryRate(rank);
+    // Daily fractional carry prevents extra rounding gains by splitting logs.
+    // Undo removes the same receipt. A negative carry after undo compensates
+    // previously rounded payouts on the next eligible action, never claws back.
+    const carry=(state.rewardLedger?.events||[]).reduce((sum,e)=>{
+      const m=e.metadata;
+      return !e.duplicate&&e.realm===realm&&localDay(e.at)===day&&
+        Number.isFinite(m?.masteryExactV1)&&Number.isFinite(m?.masteryCoinsV1)
+        ?sum+m.masteryExactV1-m.masteryCoinsV1:sum;
+    },0);
+    return {rank,exact,coins:Math.max(0,Math.floor(exact+carry+1e-9))};
   }
   function apply(state,spec,at){
     if(spec.metadata?.economyVersion||spec.economyLegacy)return spec;
@@ -56,9 +80,21 @@
       const count=(state.rewardLedger?.events||[]).filter(e=>e.source===source&&!e.duplicate&&localDay(e.at)===localDay(at)).length;
       meta.skillXP=count===0?5:count<4?3:1;
     }
+    // Only the canonical base coins for genuine, NEW realm activity qualify.
+    // Exclude non-progression payments, derivative bonuses and opted-out hooks.
+    if(real&&spec.progressionRelevant!==false&&!spec.skipAddOnRewards){
+      const base=Math.max(0,Math.round(Number(out.coins)||0));
+      const bonus=masteryBonus(state,spec.realm,base,at);
+      if(bonus){
+        out.coins=base+bonus.coins;
+        meta.masteryRankV1=bonus.rank;
+        meta.masteryExactV1=bonus.exact;
+        meta.masteryCoinsV1=bonus.coins;
+      }
+    }
     meta.economyVersion=1;
     return out;
   }
   const chapterCost=cost=>cost>0?Math.max(4,Math.min(12,Math.round(cost*.75))):0;
-  return {apply,weighted,marginal,chapterCost};
+  return {apply,weighted,marginal,chapterCost,masteryRank,masteryRate,masteryBonus};
 });

@@ -12,7 +12,7 @@
     return;
   }
 
-  const VERSION = "0.31.4-collections1";
+  const VERSION = "0.31.4-refocus-mastery1";
   const SCHEMA = 7;
   const REALMS = ["Work", "Knowledge", "Japanese", "Health", "Recovery", "Home", "Hobbies"];
 
@@ -304,6 +304,51 @@
   };
 
   let renderTimer = null;
+  let masteryBuying = false;
+  const MASTERY_COST = 2;
+  const MASTERY_TITLES = {Work:"Craft Mastery",Knowledge:"Insight Mastery",Japanese:"Language Mastery",Health:"Care Mastery",Recovery:"Rest Mastery",Home:"Hearth Mastery",Hobbies:"Joy Mastery"};
+  const economy = window.LifeRPGEconomy;
+  const masteryRank = realm => economy?.masteryRank(app.getState(),realm) || 0;
+  const masteryRate = rank => economy?.masteryRate(rank) || 0;
+  const masteryPercent = rank => (masteryRate(rank)*100).toFixed(2).replace(/\.?0+$/,"") + "%";
+  const isCollection = item => !item.planned && (item.id.startsWith("color-card-") || item.id==="journal-reading-media-collection" || (item.rankable&&item.maxRank>1));
+  function masterySaveBlocked(){
+    const cloud=window.LifeRPGCloudStatus?.snapshot?.();
+    return masteryBuying||app.hasPendingLocalSave?.()||Boolean(cloud?.uid&&!cloud.ready);
+  }
+  function purchaseMastery(realm, expectedRank){
+    if(!economy||!META[realm]||masterySaveBlocked())return false;
+    const rank=masteryRank(realm);
+    // The rank shown on the clicked button is the transaction identity.
+    // A replay, stale button or repeated click cannot buy another rank.
+    if(!Number.isSafeInteger(expectedRank)||expectedRank!==rank+1)return false;
+    if(!(Number(skills.getRealmPoints(realm).available)>=MASTERY_COST))return false;
+    masteryBuying=true;
+    const model=state(),previous=model.masteryRanksV1;
+    try{
+      model.masteryRanksV1={...(previous||{}),[realm]:expectedRank};
+      if(app.saveState({source:"mastery-"+realm.toLowerCase()+"-"+expectedRank,suppressUiRefresh:true,recoverOnFailure:false})===false){
+        if(previous===undefined)delete model.masteryRanksV1;else model.masteryRanksV1=previous;
+        return false;
+      }
+      emitChange(realm,"mastery");
+      app.showToast?.("✦ "+MASTERY_TITLES[realm]+" "+expectedRank+" · +"+masteryPercent(expectedRank)+" base Coins");
+      scheduleRender(20);
+      return true;
+    }finally{masteryBuying=false;}
+  }
+  function masteryNode(realm,points){
+    const rank=masteryRank(realm),next=rank+1;
+    const blocked=masterySaveBlocked()||!economy;
+    const earned=(app.getState().rewardLedger?.events||[]).reduce((sum,e)=>sum+(!e.duplicate&&e.realm===realm?Math.max(0,Number(e.metadata?.masteryCoinsV1)||0):0),0);
+    return `<section class="talent-v3-node talent-v3-content-node ${rank?"is-owned":"is-ready"}" aria-label="${escAttr(MASTERY_TITLES[realm])}">
+      <div class="talent-v3-node-top"><span class="talent-v3-node-icon">✦</span><div><small>MASTERY · PERMANENT · REPEATABLE</small><h3>${esc(MASTERY_TITLES[realm])} · Rank ${rank}</h3></div></div>
+      <p>Extra Coins on eligible new ${esc(realm)} activities, after normal diminishing rewards. No extra XP or Talent Points. Each rank gives a smaller improvement; no final rank.</p>
+      <p><strong>+${masteryPercent(rank)} now → +${masteryPercent(next)} next</strong> · For 1,000 base Coins: +${Math.floor(1000*masteryRate(rank)+1e-9)} → +${Math.floor(1000*masteryRate(next)+1e-9)} Coins.</p>
+      <div class="talent-v3-node-foot"><em>${earned} bonus Coins in retained activity history · ${MASTERY_COST} ${esc(realm)} points per rank</em>
+      <button type="button" class="primary-button" data-talent-v3-mastery="${escAttr(realm)}|${next}" ${blocked||Number(points.available||0)<MASTERY_COST?"disabled":""}>${blocked?"Wait for save sync":Number(points.available||0)<MASTERY_COST?"Need 2 points":"Unlock Rank "+next+" · 2 points"}</button></div>
+    </section>`;
+  }
 
   init();
 
@@ -335,6 +380,7 @@
     window.addEventListener("life-rpg:state-saved", () => scheduleRender(90));
     window.addEventListener("life-rpg:talent-v2-change", () => scheduleRender(70));
     window.addEventListener("life-rpg:talent-content-v2-change", () => scheduleRender(30));
+    document.addEventListener("life-rpg:cloud-status", () => scheduleRender(60));
   }
 
   function ensureState() {
@@ -462,7 +508,7 @@
       return sum + (item.rankable ? rank * Number(item.cost || 1) : rank ? Number(item.cost || 0) : 0);
     }, 0);
     const dreamSpent = getDreamThreadRank(realm) * 2;
-    return contentSpent + dreamSpent;
+    return contentSpent + dreamSpent + masteryRank(realm) * MASTERY_COST;
   }
 
 
@@ -660,6 +706,8 @@
       ...(v2.getActiveEffects?.(realm) || []),
       ...customContentDefs(realm).filter(item => isOwned(realm, item)).map(item => `${item.icon} ${item.title}${item.rankable ? ` ${roman(getContentRank(realm, item))}/${item.maxRank}` : ""} · permanently unlocked`)
     ];
+    const mastery = masteryRank(realm);
+    if(mastery)effects.push(`✦ ${MASTERY_TITLES[realm]} ${mastery} · +${masteryPercent(mastery)} eligible Coins`);
     const dreamRank = getDreamThreadRank(realm);
     if (dreamRank) effects.push(`🌙 Dream Thread ${dreamRank}/2 · ${meta.dream.title} pool · global cadence every ${dreamCadenceDays()} day${dreamCadenceDays() === 1 ? "" : "s"}`);
 
@@ -706,7 +754,7 @@
       copy: specialCopy(realm)
     });
 
-    const contentNodes = meta.content.map((item, index) => {
+    const renderContents = items => items.map((item, index) => {
       if (realm !== "Japanese") return contentNode(realm, item, index);
       const group = item.group || "extras";
       const titles = { extras:"CHARACTER READING", kanji:"KANJI & RECALL",grammar:"GRAMMAR",reading:"READING",listening:"LISTENING",speaking:"SPEAKING / PRODUCTION",future:"FUTURE AUDIO",story:"COMPANION STORIES" };
@@ -715,6 +763,10 @@
       // chain. Individual prerequisites are still enforced by prereqStatus.
       return `<div class="ja-talent-tile-dz48">${heading}${contentNode(realm,item,0)}</div>`;
     }).join("");
+    const permanentItems=meta.content.filter(item=>!isCollection(item));
+    const collectionItems=meta.content.filter(isCollection);
+    const contentNodes=renderContents(permanentItems);
+    const collectionNodes=collectionItems.length?`<div class="talent-v3-content-origin"><span>❖</span><strong>Collections · ${collectionItems.filter(item=>isOwned(realm,item)).length}/${collectionItems.length} entries owned</strong></div>${renderContents(collectionItems)}`:"";
     const dreamNodes = dreamBranchNodes(realm);
 
     section.innerHTML = `
@@ -738,6 +790,7 @@
         </div>
       </section>
 
+      ${masteryNode(realm,points)}
       <div class="talent-v3-tree">
         <div class="talent-v3-root">
           <span>${meta.icon}</span>
@@ -763,9 +816,10 @@
           </section>
 
           <section class="talent-v3-branch is-content">
-            <header><span>🔓</span><div><small>BRANCH C</small><strong>Content</strong><p>New things to actually use.</p></div></header>
+            <header><span>🔓</span><div><small>BRANCH C</small><strong>Permanent unlocks &amp; collections</strong><p>Unlock a feature once; expand real collections individually.</p></div></header>
             <div class="talent-v3-content-origin"><span>↳</span><strong>Starter content is available immediately · 1 point</strong></div>
             ${contentNodes}
+            ${collectionNodes}
           </section>
 
           <section class="talent-v3-branch is-dream">
@@ -777,7 +831,7 @@
       </div>
 
       <footer class="talent-v3-footer">
-        <span>Passive ranks can still be respecced for free. Reward Cache claims and Content Unlocks remain permanent.</span>
+        <span>Passive ranks can still be respecced for free. Reward Cache claims, content, collections and Mastery remain permanent.</span>
         <button class="text-button" type="button" data-talent-v3-reset="${escAttr(realm)}">Reset passive build</button>
       </footer>`;
   }
@@ -942,6 +996,13 @@
 
   function bind() {
     document.addEventListener("click", event => {
+      const mastery = event.target.closest?.("[data-talent-v3-mastery]");
+      if(mastery){
+        event.preventDefault();
+        const [realm,rank]=String(mastery.dataset.talentV3Mastery||"").split("|");
+        purchaseMastery(realm,Number(rank));
+        return;
+      }
       const core = event.target.closest?.("[data-talent-v3-core]");
       if (core) {
         event.preventDefault();
@@ -1031,6 +1092,8 @@
     openContent,
     previewContent,
     extraSpent,
+    getMasteryRank: masteryRank,
+    purchaseMastery,
     getDreamThreadRank,
     getTotalDreamThreads: totalDreamThreads,
     getDreamCadenceDays: dreamCadenceDays,
