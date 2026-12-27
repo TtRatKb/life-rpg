@@ -674,6 +674,78 @@ class BookJournalBrowserTests(unittest.TestCase):
         p.wait_for_function("window.LifeRPGLibrary")
         self.assertEqual("A quiet town hides an unexpected secret.",p.evaluate("LifeRPGLibrary.findBook('single').description"))
 
+    def test_bulk_metadata_cancel_resume_and_ai_preview(self):
+        p=self.page
+        p.locator("[data-bj-close]").click()
+        p.evaluate("""() => {
+          const s=LifeRPGApp.getState(), now=Date.now();
+          const book=(id,extra={})=>({id,title:"Read "+id,author:"Writer",kind:"book",role:"fun",source:"kindle",status:"want",createdAt:now,updatedAt:now,...extra});
+          s.bookLibrary.items.push(book("enrich"),book("unavailable",{description:"Manual premise",currentPage:22,totalPages:300}),book("fic",{kind:"fanfiction"}));
+          LifeRPGBookJournal.mergeCatalogTags(s,s.bookLibrary.items.find(b=>b.id==="unavailable"),{tags:["Why Choose"]});
+          const r=s.bookJournalV1.entries.find(e=>e.bookId==="unavailable");r.tags=["why-choose"];r.ratings={overall:4.5};r.prompts={review:"Original reflection"};
+          LifeRPGApp.saveState();LifeRPGApp.renderAll();
+        }""")
+        def catalog(route):
+            from urllib.parse import unquote
+            url=unquote(route.request.url)
+            if "unavailable" in url:
+                route.fulfill(status=503,content_type="application/json",body="{}")
+            elif "googleapis" in url:
+                route.fulfill(json={"items":[{"id":"g","volumeInfo":{"title":"Read enrich","authors":["Writer"],"description":"A catalog premise.","pageCount":240,"industryIdentifiers":[{"type":"ISBN_13","identifier":"9781234567890"}]}}]})
+            else:
+                route.fulfill(json={"docs":[]})
+        p.route("https://openlibrary.org/**",catalog)
+        p.route("https://www.googleapis.com/books/**",catalog)
+        p.locator("#libraryMetadataEnrichment > summary").click()
+        p.locator("#libraryMetadataStart").click()
+        p.wait_for_function("LifeRPGApp.getState().bookLibrary.metadataEnrichmentV1.rows['book:enrich']?.status==='ready'")
+        p.locator("#libraryMetadataStop").click()
+        p.wait_for_function("document.getElementById('libraryMetadataStop').hidden")
+        self.assertIsNone(p.evaluate("LifeRPGLibrary.findBook('enrich').description ?? null"))
+        p.locator("#libraryMetadataClear").click()
+        p.reload(wait_until="domcontentloaded")
+        p.wait_for_function("window.LifeRPGLibrary && window.LifeRPGBookJournal")
+        p.evaluate("LifeRPGApp.showView('library')")
+        p.wait_for_function("LifeRPGApp.getState().bookLibrary.metadataEnrichmentV1?.rows['book:enrich']?.status==='ready'")
+        if not p.locator("#libraryMetadataEnrichment").evaluate("el=>el.open"):
+            p.locator("#libraryMetadataEnrichment > summary").click()
+        p.locator('[data-meta-select="enrich"]').wait_for()
+        self.assertFalse(p.locator('[data-meta-select="enrich"]').is_checked())
+        self.assertIn("ready",p.locator("#libraryMetadataRows").inner_text())
+        p.locator("#libraryMetadataSelect").click()
+        p.locator("#libraryMetadataStart").click()
+        p.wait_for_function("document.getElementById('libraryMetadataStop').hidden")
+        self.assertIn("1 unavailable",p.locator("#libraryMetadataCounts").inner_text())
+        p.locator("#libraryMetadataApply").click()
+        self.assertEqual("A catalog premise.",p.evaluate("LifeRPGLibrary.findBook('enrich').description"))
+        self.assertFalse(p.evaluate("Boolean(LifeRPGLibrary.findBook('enrich').totalPages)"))
+        self.assertFalse(p.evaluate("Boolean(LifeRPGLibrary.findBook('enrich').isbn)"))
+        self.assertEqual("Manual premise",p.evaluate("LifeRPGLibrary.findBook('unavailable').description"))
+        p.locator("#libraryMetadataMode").select_option("ai")
+        p.locator("#libraryMetadataPrepare").click()
+        prompt=p.locator("#libraryMetadataPrompt").input_value()
+        self.assertIn('"id":"enrich"',prompt)
+        self.assertNotIn('"id":"fic"',prompt)
+        rows=[{"id":"unavailable","title":"Read unavailable","author":"Writer","description":"Do not overwrite","source":"https://example.test/book","tags":["Why Choose","Fantasy"],"tagGroups":{"relationship":["Slow Burn","Invented tag"]}},
+              {"id":"enrich","title":"Read enrich","author":"Writer","description":"Do not replace","source":"https://example.test/book","tags":["Fantasy"]}]
+        p.locator("#libraryMetadataAIInput").fill(json.dumps(rows+[rows[1]]))
+        p.locator("#libraryMetadataPreviewAI").click()
+        self.assertIn("2 invalid / duplicate rows",p.locator("#libraryMetadataStatus").inner_text())
+        self.assertIn("Fantasy",p.locator("#libraryMetadataRows").inner_text())
+        p.locator("#libraryMetadataApply").click()
+        self.assertEqual("Manual premise",p.evaluate("LifeRPGLibrary.findBook('unavailable').description"))
+        record=p.evaluate("LifeRPGApp.getState().bookJournalV1.entries.find(e=>e.bookId==='unavailable')")
+        self.assertEqual(["why-choose","Fantasy"],record["tags"])
+        self.assertEqual(["Slow Burn"],record["tagGroups"]["relationship"])
+        self.assertEqual(4.5,record["ratings"]["overall"])
+        self.assertEqual("Original reflection",record["prompts"]["review"])
+        self.assertEqual(22,p.evaluate("LifeRPGLibrary.findBook('unavailable').currentPage"))
+        self.assertEqual(0,self.count())
+        p.reload(wait_until="domcontentloaded")
+        p.wait_for_function("window.LifeRPGLibrary")
+        self.assertEqual("A catalog premise.",p.evaluate("LifeRPGLibrary.findBook('enrich').description"))
+        self.assertTrue(p.evaluate("Boolean(LifeRPGApp.getState().bookLibrary.metadataEnrichmentV1.aiDone['book:unavailable'])"))
+
     def test_kindle_clippings_and_annotated_highlights(self):
         p=self.page
         p.locator("[data-bj-tab=quotes]").click()

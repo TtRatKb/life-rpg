@@ -364,3 +364,8 @@
 #libraryActiveFilters button{font-size:.8rem;white-space:normal;overflow-wrap:anywhere;max-width:100%;padding:.3rem .6rem}
 .library-discovery-premise{display:-webkit-box!important;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;white-space:normal!important;overflow-wrap:anywhere;font-size:.8rem;line-height:1.4}
 .library-full-premise{white-space:pre-wrap;overflow-wrap:anywhere}
+.library-metadata-rows{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:.6rem}
+.library-metadata-row{min-width:0;border:1px solid #bca29b66;border-radius:10px;padding:.65rem;overflow-wrap:anywhere;display:grid;gap:.3rem}
+.library-metadata-row label,.library-metadata-row select,#libraryMetadataAI textarea{min-width:0;max-width:100%}
+.library-metadata-row p{margin:0;font-size:.85rem;line-height:1.45}
+#libraryMetadataAI textarea{width:100%}
