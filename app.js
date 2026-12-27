@@ -1013,6 +1013,87 @@
   }
 
 
+  // World rendering can run during startup with an already-unlocked location.
+  const WORLD_ROOM_ART = {
+    sharedApartment: {
+      living: "assets/story/backgrounds/shared_apartment_living_room.webp",
+      kitchen: "assets/story/backgrounds/shared_apartment_kitchen.webp"
+    }
+  };
+
+  const WORLD_ROOM_TIME_ART = {
+    sharedApartment: {
+      living: {
+        dawn: "assets/story/backgrounds/time/shared_apartment_dawn.webp",
+        day: "assets/story/backgrounds/time/shared_apartment_day.webp",
+        sunset: "assets/story/backgrounds/time/shared_apartment_sunset.webp",
+        night: "assets/story/backgrounds/time/shared_apartment_night.webp"
+      },
+      kitchen: {
+        dawn: "assets/story/backgrounds/time/shared_apartment_kitchen_dawn.webp",
+        day: "assets/story/backgrounds/time/shared_apartment_kitchen_day.webp",
+        sunset: "assets/story/backgrounds/time/shared_apartment_kitchen_sunset.webp",
+        night: "assets/story/backgrounds/time/shared_apartment_kitchen_night.webp"
+      }
+    }
+  };
+
+  const WORLD_LOCATION_TIME_ART = {
+    currentHome: {
+      dawn: "assets/story/backgrounds/home_morning.png",
+      day: "assets/story/backgrounds/home_morning.png",
+      sunset: "assets/story/backgrounds/home_morning.png",
+      night: "assets/story/backgrounds/home_morning.png"
+    },
+    school: {
+      dawn: "assets/story/backgrounds/time/school_dawn.webp",
+      sunset: "assets/story/backgrounds/time/school_sunset.webp",
+      night: "assets/story/backgrounds/time/school_night.webp"
+    },
+    station: {
+      dawn: "assets/story/backgrounds/time/station_dawn.webp",
+      day: "assets/story/backgrounds/station_evening.png",
+      sunset: "assets/story/backgrounds/time/station_sunset.webp",
+      night: "assets/story/backgrounds/time/station_night.webp"
+    },
+    agency: {
+      dawn: "assets/story/backgrounds/time/dynariot_agency_dawn.webp",
+      sunset: "assets/story/backgrounds/time/dynariot_agency_sunset.webp",
+      night: "assets/story/backgrounds/time/dynariot_agency_night.webp"
+    },
+    gym: {
+      dawn: "assets/story/backgrounds/time/gym_dawn.webp",
+      sunset: "assets/story/backgrounds/time/gym_sunset.webp",
+      night: "assets/story/backgrounds/time/gym_night.webp"
+    },
+    konbini: {
+      dawn: "assets/story/backgrounds/time/konbini_dawn.webp",
+      sunset: "assets/story/backgrounds/time/konbini_sunset.webp",
+      night: "assets/story/backgrounds/time/konbini_night.webp"
+    },
+    park: {
+      dawn: "assets/story/backgrounds/time/riverside_park_dawn.webp",
+      sunset: "assets/story/backgrounds/time/riverside_park_sunset.webp",
+      night: "assets/story/backgrounds/time/riverside_park_night.webp"
+    },
+    cafe: {
+      dawn: "assets/story/backgrounds/time/koharu_cafe_dawn.webp",
+      day: "assets/story/backgrounds/koharu_cafe.webp",
+      sunset: "assets/story/backgrounds/time/koharu_cafe_sunset.webp",
+      night: "assets/story/backgrounds/time/koharu_cafe_night.webp"
+    },
+    district: {
+      dawn: "assets/story/backgrounds/time/city_dawn.webp",
+      day: "assets/story/backgrounds/time/city_dawn.webp",
+      sunset: "assets/story/backgrounds/time/city_sunset.webp",
+      night: "assets/story/backgrounds/time/city_night.webp"
+    }
+  };
+
+  const SOLAR_TIMEZONE_FALLBACKS = {
+    "Europe/Berlin": { lat: 52.52, lon: 13.405, label: "Europe/Berlin solar fallback" }
+  };
+
   let state = loadState();
   let activeRealmFilter = "All";
   let activeQuestSearch = "";
@@ -2981,86 +3062,6 @@
     `;
     els.clearOverlay.classList.remove("hidden");
   }
-
-  const WORLD_ROOM_ART = {
-    sharedApartment: {
-      living: "assets/story/backgrounds/shared_apartment_living_room.webp",
-      kitchen: "assets/story/backgrounds/shared_apartment_kitchen.webp"
-    }
-  };
-
-  const WORLD_ROOM_TIME_ART = {
-    sharedApartment: {
-      living: {
-        dawn: "assets/story/backgrounds/time/shared_apartment_dawn.webp",
-        day: "assets/story/backgrounds/time/shared_apartment_day.webp",
-        sunset: "assets/story/backgrounds/time/shared_apartment_sunset.webp",
-        night: "assets/story/backgrounds/time/shared_apartment_night.webp"
-      },
-      kitchen: {
-        dawn: "assets/story/backgrounds/time/shared_apartment_kitchen_dawn.webp",
-        day: "assets/story/backgrounds/time/shared_apartment_kitchen_day.webp",
-        sunset: "assets/story/backgrounds/time/shared_apartment_kitchen_sunset.webp",
-        night: "assets/story/backgrounds/time/shared_apartment_kitchen_night.webp"
-      }
-    }
-  };
-
-  const WORLD_LOCATION_TIME_ART = {
-    currentHome: {
-      dawn: "assets/story/backgrounds/home_morning.png",
-      day: "assets/story/backgrounds/home_morning.png",
-      sunset: "assets/story/backgrounds/home_morning.png",
-      night: "assets/story/backgrounds/home_morning.png"
-    },
-    school: {
-      dawn: "assets/story/backgrounds/time/school_dawn.webp",
-      sunset: "assets/story/backgrounds/time/school_sunset.webp",
-      night: "assets/story/backgrounds/time/school_night.webp"
-    },
-    station: {
-      dawn: "assets/story/backgrounds/time/station_dawn.webp",
-      day: "assets/story/backgrounds/station_evening.png",
-      sunset: "assets/story/backgrounds/time/station_sunset.webp",
-      night: "assets/story/backgrounds/time/station_night.webp"
-    },
-    agency: {
-      dawn: "assets/story/backgrounds/time/dynariot_agency_dawn.webp",
-      sunset: "assets/story/backgrounds/time/dynariot_agency_sunset.webp",
-      night: "assets/story/backgrounds/time/dynariot_agency_night.webp"
-    },
-    gym: {
-      dawn: "assets/story/backgrounds/time/gym_dawn.webp",
-      sunset: "assets/story/backgrounds/time/gym_sunset.webp",
-      night: "assets/story/backgrounds/time/gym_night.webp"
-    },
-    konbini: {
-      dawn: "assets/story/backgrounds/time/konbini_dawn.webp",
-      sunset: "assets/story/backgrounds/time/konbini_sunset.webp",
-      night: "assets/story/backgrounds/time/konbini_night.webp"
-    },
-    park: {
-      dawn: "assets/story/backgrounds/time/riverside_park_dawn.webp",
-      sunset: "assets/story/backgrounds/time/riverside_park_sunset.webp",
-      night: "assets/story/backgrounds/time/riverside_park_night.webp"
-    },
-    cafe: {
-      dawn: "assets/story/backgrounds/time/koharu_cafe_dawn.webp",
-      day: "assets/story/backgrounds/koharu_cafe.webp",
-      sunset: "assets/story/backgrounds/time/koharu_cafe_sunset.webp",
-      night: "assets/story/backgrounds/time/koharu_cafe_night.webp"
-    },
-    district: {
-      dawn: "assets/story/backgrounds/time/city_dawn.webp",
-      day: "assets/story/backgrounds/time/city_dawn.webp",
-      sunset: "assets/story/backgrounds/time/city_sunset.webp",
-      night: "assets/story/backgrounds/time/city_night.webp"
-    }
-  };
-
-  const SOLAR_TIMEZONE_FALLBACKS = {
-    "Europe/Berlin": { lat: 52.52, lon: 13.405, label: "Europe/Berlin solar fallback" }
-  };
 
   function normalizedDegrees(value) {
     return ((value % 360) + 360) % 360;

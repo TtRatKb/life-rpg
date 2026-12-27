@@ -1775,7 +1775,7 @@
     if (SHARED_PLANNING_KEYS.has(key)) {
       const context = key === "gentle" ? (value === "yes" ? "gentle" : "regular")
         : ["none","little","help","busy"].includes(value) ? "limited" : "room";
-      return PLANNING_REACTIONS[id][context][dialogueVariant(id)];
+      return PLANNING_REACTIONS[id][context][(dialogueVariant(id) + (key === "obligations" ? 1 : 0)) % 3];
     }
     return CHECKIN_COPY.luca?.[key]?.reactions?.[value] || CHECKIN_HEALTH_COPY.luca?.[key]?.reactions?.[value] || HEALTH_COPY[key]?.reactions?.[value] || "Okay. Noted.";
   }
