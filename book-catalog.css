@@ -381,3 +381,7 @@
 .library-maintenance-dialog pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:12rem;overflow:auto;font:inherit;font-size:.85rem}
 .library-maintenance-dialog select{display:block;width:100%;max-width:100%}
 .library-maintenance-dialog [data-lm-status]{min-height:1em}
+.library-research-field{display:flex;align-items:flex-start;gap:.45rem;padding:.4rem;border-top:1px solid #bca29b66}
+.library-research-field span{min-width:0;overflow-wrap:anywhere}
+#libraryResearchFields label{display:flex;align-items:center;gap:.3rem}
+#libraryResearchSelection{width:100%;max-width:100%}

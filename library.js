@@ -24,9 +24,9 @@
   let discoveryTags = [], discoveryMode = "all", discoveryVocabulary = {};
   const METADATA_FIELDS=["description","author","series","seriesNumber","isbn","totalPages","publisher","publishYear","language"];
   const METADATA_GROUPS=["general","character","relationship","setting","experience"];
-  const METADATA_AI_SIZE=40, METADATA_PAGE=20;
-  let metadataController=null, metadataPage=0, metadataAIBatch=[], metadataAIPreview=[], metadataMode="catalog", metadataAIroot=null;
-  const metadataScan={blocked:new Set(),last:{},errors:{},reasons:{}};
+  const METADATA_AI_SIZE=25, METADATA_PAGE=20;
+  let metadataController=null, metadataPage=0, metadataAIBatch=[], metadataAIPreview=[], metadataMode="catalog", metadataAIroot=null,metadataAISeen=new Set();
+  let metadataScan=newProviderScan();
   const OWNERSHIP = { unknown: "Ownership unknown", owned: "Owned", unowned: "Not owned" };
   const bulkDecisions = new Map();
 
@@ -1928,20 +1928,84 @@
     return (await searchBookCatalogs(query, signal)).items;
   }
 
-  // Bounded requests; one catalog's outage must not suppress the other.
+  // Bounded requests; distinguish transport, quota, authorization, server and
+  // malformed responses without recording request URLs, headers or response bodies.
+  function providerError(code,status,retryAfter=0){
+    const error=new Error(code);error.code=code;error.httpStatus=status;error.retryAfter=retryAfter;return error;
+  }
+  function providerFailure(error){
+    if(error?.code)return error.code;
+    const status=error?.httpStatus;
+    return status===429?"quota":status===401||status===403?"auth":status>=500?"server":status?"http":"network";
+  }
+  const providerLabels={quota:"HTTP 429 / quota",auth:"HTTP 401/403 / access denied",server:"server error",network:"network / CORS (browser cannot distinguish)",timeout:"request timed out",parsing:"invalid response / parsing",http:"HTTP error",paused:"provider paused",canceled:"canceled"};
+  function providerSummary(details=[]){
+    return [...new Set(details.filter(d=>d.code!=="success"&&d.code!=="no-hit").map(d=>d.provider+" "+d.stage+": "+(providerLabels[d.code]||d.code)+(d.status?" ("+d.status+")":"")))].join(" · ");
+  }
   async function catalogJson(url, signal, timeout = 12000) {
     const controller = new AbortController();
     const abort = () => controller.abort();
     if (signal?.aborted) abort();
     signal?.addEventListener("abort", abort, { once: true });
-    const timer = setTimeout(abort, timeout);
+    let expired=false;
+    const timer = setTimeout(()=>{expired=true;abort();}, timeout);
     try {
-      const response = await fetch(url, { signal: controller.signal, headers: { Accept: "application/json" } });
-      if (!response.ok) {const error=new Error("Catalog request failed ("+response.status+")");error.httpStatus=response.status;throw error;}
-      return await response.json();
+      let response;
+      try{response=await fetch(url, { signal: controller.signal, headers: { Accept: "application/json" } });}
+      catch{throw providerError(signal?.aborted?"canceled":expired?"timeout":"network");}
+      if(!response.ok){
+        const header=response.headers?.get?.("Retry-After"),seconds=header==null?0:Number(header);
+        const retryAfter=header==null?0:Number.isFinite(seconds)?Math.max(0,seconds*1000):Math.max(0,Date.parse(header)-Date.now())||0;
+        throw providerError(providerFailure({httpStatus:response.status}),response.status,retryAfter);
+      }
+      try{return await response.json();}catch{throw providerError(signal?.aborted?"canceled":expired?"timeout":"parsing");}
     } finally {
       clearTimeout(timer);
       signal?.removeEventListener("abort", abort);
+    }
+  }
+  function newProviderScan(){return {blocked:new Set(),last:{},errors:{},reasons:{},details:[]};}
+  const scanResponseCache=new Map(),providerCooldown=new Map();
+  function waitForProvider(ms,signal){
+    if(signal?.aborted)return Promise.reject(providerError("canceled"));
+    if(!ms)return Promise.resolve();
+    return new Promise((resolve,reject)=>{
+      const abort=()=>{clearTimeout(timer);signal?.removeEventListener("abort",abort);reject(providerError("canceled"));};
+      const timer=setTimeout(()=>{signal?.removeEventListener("abort",abort);resolve();},ms);
+      signal?.addEventListener("abort",abort,{once:true});
+    });
+  }
+  async function scanRequest(scan,provider,stage,url,signal,validate,allow404=false){
+    scan.details||=[];const note=(code,status)=>scan.details.push({provider,stage,code,...(status?{status}:{})});
+    if(signal?.aborted)throw providerError("canceled");
+    const now=Date.now(),cached=scanResponseCache.get(url);
+    if(cached&&now-cached.at<10*60*1000){note(cached.value===null?"no-hit":"success");return JSON.parse(JSON.stringify(cached.value));}
+    if(scan.blocked.has(provider)||now<(providerCooldown.get(provider)||0)){
+      scan.blocked.add(provider);note("paused");throw providerError("paused");
+    }
+    for(let attempt=0;attempt<2;attempt++){
+      try{
+        await waitForProvider(Math.max(0,1200-(Date.now()-(scan.last[provider]||0))),signal);
+        scan.last[provider]=Date.now();
+        let data,notFound=false;
+        try{data=await catalogJson(url,signal,8000);}
+        catch(error){if(allow404&&error.httpStatus===404){data=null;notFound=true;}else throw error;}
+        if(!notFound&&!validate(data))throw providerError("parsing");
+        scan.errors[provider]=0;note(data===null?"no-hit":"success");
+        if(scanResponseCache.size>=96)scanResponseCache.delete(scanResponseCache.keys().next().value);
+        scanResponseCache.set(url,{at:Date.now(),value:JSON.parse(JSON.stringify(data))});return data;
+      }catch(error){
+        const code=providerFailure(error);if(code==="canceled"||signal?.aborted)throw error;
+        note(code,error.httpStatus);scan.reasons[provider]=(providerLabels[code]||code)+(error.httpStatus?" ("+error.httpStatus+")":"");
+        if(attempt===0&&(["network","timeout","server"].includes(code)||code==="quota"&&error.retryAfter>0&&error.retryAfter<=2000)){
+          await waitForProvider(Math.max(1200,error.retryAfter||0),signal);continue;
+        }
+        scan.errors[provider]=(scan.errors[provider]||0)+1;
+        if(["quota","auth"].includes(code)||scan.errors[provider]>=3){
+          scan.blocked.add(provider);providerCooldown.set(provider,Date.now()+Math.max(60000,error.retryAfter||0));
+        }
+        throw error;
+      }
     }
   }
 
@@ -2006,25 +2070,22 @@
       }
       try {
         const scan=detail?.coverScan||detail?.metadataScan;
-        if(scan?.blocked.has(provider)){if(Date.now()-(scan.last[provider]||0)<60000){failed.add(provider);return [];}scan.blocked.delete(provider);scan.errors[provider]=0;}
-        if(scan){const delay=Math.max(0,1200-(Date.now()-(scan.last[provider]||0)));if(delay)await new Promise(r=>setTimeout(r,delay));if(signal?.aborted)return [];scan.last[provider]=Date.now();}
-        let data,editionSearch=provider==="Open Library"&&isbn&&scan;
+        // A cover ISBN endpoint returns an edition, not the work/author data
+        // needed for enrichment. Metadata always searches the work index first.
+        const editionSearch=provider==="Open Library"&&isbn&&detail?.coverScan;
+        let data;
         if(editionSearch){
-          try{data=await catalogJson("https://openlibrary.org/isbn/"+encodeURIComponent(isbn)+".json",signal);}
-          catch(error){if(error.httpStatus===404)data={};else throw error;}
+          data=await scanRequest(scan,provider,"ISBN cover","https://openlibrary.org/isbn/"+encodeURIComponent(isbn)+".json",signal,d=>!!d&&typeof d==="object"&&!Array.isArray(d),true);
+        }else if(scan){
+          data=await scanRequest(scan,provider,"search",url,signal,d=>provider==="Open Library"?Array.isArray(d?.docs):Array.isArray(d?.items)||d?.totalItems===0);
         }else data=await catalogJson(url,signal);
+        data||={};
         succeeded.add(provider);
-        if(scan)scan.errors[provider]=0;
-        const items=editionSearch?editionCoverCandidate(data,isbn):provider==="Open Library"?(Array.isArray(data.docs)?data.docs:[]).map(doc=>mapLookupDoc(doc,isbn)):(Array.isArray(data.items)?data.items:[]).map(mapGoogleBook);
+        const items=editionSearch?(editionCoverCandidate(data,isbn).length?editionCoverCandidate(data,isbn):[...(Array.isArray(data.isbn_10)?data.isbn_10:[]),...(Array.isArray(data.isbn_13)?data.isbn_13:[])].some(id=>isbnEqual(id,isbn))?[{title:data.title||"",author:"",isbn,coverUrl:"",provider:"openlibrary"}]:[]):provider==="Open Library"?(Array.isArray(data.docs)?data.docs:[]).map(doc=>mapLookupDoc(doc,isbn)):(Array.isArray(data.items)?data.items:[]).map(mapGoogleBook);
         collected.push(...items);
         return items;
       } catch(error) {
         failed.add(provider);
-        if((detail?.coverScan||detail?.metadataScan)&&!signal?.aborted){
-          const scan=detail.coverScan||detail.metadataScan;scan.errors[provider]=(scan.errors[provider]||0)+1;
-          if([403,429].includes(error.httpStatus)||scan.errors[provider]>=3)scan.blocked.add(provider);
-          scan.reasons[provider]=error.httpStatus?"HTTP "+error.httpStatus:"network / timeout";
-        }
         return [];
       }
     }
@@ -2050,7 +2111,7 @@
       await Promise.all(tasks);
     }
     if(signal?.aborted) throw new Error("Search canceled.");
-    if(!succeeded.size) throw new Error("Book catalogs are unavailable right now. Use Paste a list for a researched import.");
+    if(!succeeded.size){const scan=detail?.coverScan||detail?.metadataScan;throw new Error(scan?providerSummary(scan.details)||"Providers unavailable":"Book catalogs are unavailable right now. Use Paste a list for a researched import.");}
     const relevant=collected.filter(item=>detail?.metadataScan?true:isbn&&detail?.coverScan?isbnEqual(item.isbn,isbn)||!author||authorMatches(item.author,author):!author||authorMatches(item.author,author));
     const items = (detail?.coverScan||detail?.metadataScan?relevant:mergeCatalogResults(relevant,query)).slice(0, BOOK_SEARCH_LIMIT* (detail?.coverScan||detail?.metadataScan?4:1));
     if (!detail?.coverScan&&!detail?.metadataScan&&!failed.size && items.length) writeLookupCache(cacheKey, items);
@@ -2595,7 +2656,10 @@
   }
   function syncRecoveryRoot(){
     const root=app.getState();
-    if(root!==recoveryRoot){recoveryController?.abort();recoveryRoot=root;recoveryRows=[];}
+    if(root!==recoveryRoot){
+      recoveryController?.abort();recoveryRoot=root;
+      recoveryRows=(root.bookLibrary?.items||[]).filter(b=>coverEligible(b)&&coverOutcome(b)==="pending"&&safeCoverUrl(b.coverLookup?.candidate?.url)).map(b=>({id:b.id,key:coverKey(b),title:b.title,author:b.author,url:safeCoverUrl(b.coverLookup.candidate.url),review:!!b.coverLookup.candidate.review,warning:b.coverLookup.warning||""}));
+    }
     return root;
   }
   function coverCounts(items,rows=[]){
@@ -2606,36 +2670,40 @@
       untried:eligible.filter(b=>!coverOutcome(b)&&!pending.has(coverKey(b))).length,
       noMatch:eligible.filter(b=>coverOutcome(b)==="no-match").length,
       unavailable:eligible.filter(b=>coverOutcome(b)==="unavailable").length,partial:eligible.filter(b=>coverOutcome(b)==="partial").length,
+      missingField:eligible.filter(b=>coverOutcome(b)==="missing-field").length,matching:eligible.filter(b=>coverOutcome(b)==="matching").length,
       declined:eligible.filter(b=>coverOutcome(b)==="declined").length,pending:eligible.filter(b=>pending.has(coverKey(b))).length};
   }
   function renderRecoveryCounts(){
     const target=byId("libraryCoverCounts");if(!target)return;
-    if(recoveryRoot!==app.getState()){syncRecoveryRoot();byId("libraryCoverResults").innerHTML="";byId("libraryCoverApply").hidden=true;}
+    if(recoveryRoot!==app.getState()){syncRecoveryRoot();renderRecovery();return;}
     const c=coverCounts(model().items,recoveryRows);
-    target.innerHTML=`<div class="library-cover-counts"><strong>${c.covered} / ${c.total} with covers</strong><progress max="${Math.max(c.total,1)}" value="${c.covered}"></progress><span>${c.untried} not searched · ${c.noMatch} no match · ${c.unavailable} provider unavailable · ${c.partial} partial search · ${c.declined} skipped by you · ${c.unknown} missing title/author or ISBN${c.pending?" · "+c.pending+" ready to review":""}</span>${c.untried===0&&!c.pending&&!recoveryController?'<b>Scan complete. Unmatched books can be retried separately.</b>':""}</div>`;
+    const details=model().items.filter(b=>coverEligible(b)&&coverOutcome(b)).flatMap(b=>b.coverLookup?.diagnostics||[]);
+    target.innerHTML=`<div class="library-cover-counts"><strong>${c.covered} / ${c.total} with covers</strong><progress max="${Math.max(c.total,1)}" value="${c.covered}"></progress><span>${c.untried} not searched · ${c.noMatch} no hit · ${c.matching} uncertain match · ${c.missingField} match without cover · ${c.unavailable} provider unavailable · ${c.partial} partial search · ${c.declined} skipped by you · ${c.unknown} missing title/author or ISBN${c.pending?" · "+c.pending+" ready to review":""}</span>${c.untried===0&&!c.pending&&!recoveryController?'<b>Scan complete. Unmatched books can be retried separately.</b>':""}</div>${details.length?'<small>Provider diagnostics: '+esc(providerSummary(details)||"No provider failures recorded")+'</small>':""}`;
     for(const id of ["libraryCoverFind","libraryCoverAll"])byId(id).disabled=!!recoveryController||c.untried===0||!!recoveryRows.length;
-    byId("libraryCoverRetry").disabled=!!recoveryController||!!recoveryRows.length||!(c.noMatch+c.unavailable+c.partial);
+    byId("libraryCoverRetry").disabled=!!recoveryController||!!recoveryRows.length||!(c.noMatch+c.matching+c.missingField+c.unavailable+c.partial);
   }
   function renderRecovery(){
     const target=byId("libraryCoverResults");if(!target)return;
-    target.innerHTML=recoveryRows.map((r,i)=>`<label class="library-cover-option"><input type="checkbox" data-cover-row="${i}" ${r.review?"":"checked"}><img src="${escAttr(r.url)}" alt="" loading="lazy" decoding="async"><span><strong>${esc(r.title)}</strong><small>${esc(r.author)}</small>${r.review?'<small>Possible edition / subtitle match — check first</small>':""}</span></label>`).join("");
+    target.innerHTML=recoveryRows.map((r,i)=>`<label class="library-cover-option"><input type="checkbox" data-cover-row="${i}" ${r.review?"":"checked"}><img src="${escAttr(r.url)}" alt="" loading="lazy" decoding="async"><span><strong>${esc(r.title)}</strong><small>${esc(r.author)}</small>${r.review?'<small>Possible edition / subtitle match — check first</small>':""}${r.warning?'<small>'+esc(r.warning)+'</small>':""}</span></label>`).join("");
     byId("libraryCoverApply").hidden=!recoveryRows.length;
     renderRecoveryCounts();
   }
   function recoveryStatus(message){byId("libraryCoverStatus").textContent=message;}
   
   let quickCoverChain=Promise.resolve();
-  const quickCoverScan={blocked:new Set(),last:{},errors:{},reasons:{}};
+  const quickCoverScan=newProviderScan();
   async function lookupCover(book,signal,scan){
+    scan.details=[];
     const detail={title:book.title,author:book.author,bypassCache:true,coverScan:scan};
     let failed=false,anySuccess=false,items=[];
     for(const query of [...new Set([normalizeIsbn(book.isbn),book.title].filter(Boolean))]){
       try{const result=await searchBookCatalogs(query,signal,detail);anySuccess=true;failed=failed||!!result.failed?.length;items.push(...result.items);}catch{failed=true;}
-      const eligible=items.filter(c=>safeCoverUrl(c.coverUrl)!==book.rejectedCoverUrl);
-      const exact=exactCoverMatch(book,eligible);if(exact)return {candidate:exact,review:false,failed,anySuccess};
+      const eligible=items.filter(c=>!book.rejectedCoverUrl||safeCoverUrl(c.coverUrl)!==book.rejectedCoverUrl);
+      const exact=exactCoverMatch(book,eligible);if(exact)return {candidate:exact,review:false,failed,anySuccess,diagnostics:scan.details.slice()};
     }
-    const candidate=coverReviewMatch(book,items.filter(c=>safeCoverUrl(c.coverUrl)!==book.rejectedCoverUrl));
-    return {candidate,review:!!candidate,failed,anySuccess};
+    const candidate=coverReviewMatch(book,items.filter(c=>!book.rejectedCoverUrl||safeCoverUrl(c.coverUrl)!==book.rejectedCoverUrl));
+    const matching=items.some(c=>isbnEqual(c.isbn,book.isbn)||catalogNorm(c.title)===catalogNorm(book.title)&&catalogNorm(c.author)===catalogNorm(book.author));
+    return {candidate,review:!!candidate,failed,anySuccess,outcome:matching?"missing-field":items.length?"matching":"no-match",diagnostics:scan.details.slice()};
   }
   function queueQuickCover(id){
     id=String(id);if(quickCoverPending.has(id)||recoveryController||metadataController)return;
@@ -2644,13 +2712,15 @@
     quickCoverChain=quickCoverChain.catch(()=>{}).then(async()=>{
       try{
         if(root!==app.getState())return;
+        quickCoverScan.blocked.clear();
         const found=await lookupCover(snapshot,new AbortController().signal,quickCoverScan);
         const live=findBook(id);
         if(root!==app.getState()||!live||!coverEligible(live)||coverKey(live)!==coverKey(snapshot))return;
         if(found.candidate && found.review){
           syncRecoveryRoot();
           if(!recoveryRows.some(row=>String(row.id)===id)) recoveryRows.push({id:live.id,key:coverKey(live),title:live.title,author:live.author,url:safeCoverUrl(found.candidate.coverUrl),review:true});
-          renderRecovery();
+          live.coverLookup={key:coverKey(live),status:"pending",checkedAt:Date.now(),candidate:{url:safeCoverUrl(found.candidate.coverUrl),review:true},diagnostics:found.diagnostics||[],warning:providerSummary(found.diagnostics)};
+          persist("book-cover-quick-review",{render:false});renderRecovery();
           recoveryStatus("Possible cover found. Check and select it below before saving.");
           quickCoverMessages.set(id,"Review in cover search");
           byId("libraryCoverResults")?.scrollIntoView({behavior:"smooth",block:"center"});
@@ -2658,33 +2728,37 @@
           live.coverUrl=safeCoverUrl(found.candidate.coverUrl);delete live.coverLookup;
           const saved=persist("book-cover-quick",{render:false});quickCoverMessages.delete(id);
           if(saved===false) alert("Cover applied in memory, but saving failed. Resolve the save issue before reloading.");
-        }else quickCoverMessages.set(id,found.failed?"Retry cover":"No match · retry");
+        }else {live.coverLookup={key:coverKey(live),status:found.failed?(found.anySuccess?"partial":"unavailable"):found.outcome,diagnostics:found.diagnostics||[],checkedAt:Date.now()};persist("book-cover-quick-diagnostic",{render:false});quickCoverMessages.set(id,found.failed?"Retry cover":found.outcome==="missing-field"?"Match without cover":"No match · retry");}
       }catch{quickCoverMessages.set(id,"Retry cover");}
       finally{quickCoverPending.delete(id);renderBoard();}
     });
   }
   async function findMissingCovers(all=false,retry=false,onlyId=""){
     const root=syncRecoveryRoot();if(recoveryController||recoveryRows.length||quickCoverPending.size||metadataController)return;
-    const candidates=model().items.filter(b=>coverEligible(b)&&(onlyId?String(b.id)===onlyId:retry?["no-match","unavailable","partial"].includes(coverOutcome(b)):!coverOutcome(b))).sort((a,b)=>retry?(Number(a.coverLookup?.checkedAt)||0)-(Number(b.coverLookup?.checkedAt)||0):0);
+    const candidates=model().items.filter(b=>coverEligible(b)&&(onlyId?String(b.id)===onlyId:retry?["no-match","missing-field","matching","unavailable","partial"].includes(coverOutcome(b)):!coverOutcome(b))).sort((a,b)=>retry?(Number(a.coverLookup?.checkedAt)||0)-(Number(b.coverLookup?.checkedAt)||0):0);
     const batch=(all?candidates:candidates.slice(0,12)).map(b=>({...b}));
     if(!batch.length){recoveryStatus("No untried books remaining.");renderRecoveryCounts();return;}
     const controller=new AbortController();recoveryController=controller;
     byId("libraryCoverCancel").hidden=false;renderRecoveryCounts();
-    let done=0,miss=0,unavailable=0,partial=0;const scan={blocked:new Set(),last:{},errors:{},reasons:{}};
+    let done=0,miss=0,unavailable=0,partial=0;const scan=newProviderScan();
     recoveryStatus("Searching 0/"+batch.length+" books…");
     try{
       for(let i=0;i<batch.length&&!controller.signal.aborted&&scan.blocked.size<2;i++){
         await Promise.all(batch.slice(i,i+1).map(async book=>{
-          let candidate=null,review=false,failed=false,anySuccess=false;
+          let candidate=null,review=false,failed=false,anySuccess=false,outcome="no-match",diagnostics=[];
           try{
             const found=await lookupCover(book,controller.signal,scan);
-            ({candidate,review,failed,anySuccess}=found);
+            ({candidate,review,failed,anySuccess,outcome,diagnostics}=found);
           }catch{failed=true;}
           if(controller.signal.aborted||root!==app.getState())return;
           const live=findBook(book.id);
           if(!live||!coverEligible(live)||coverKey(live)!==coverKey(book))return;
-          if(candidate)recoveryRows.push({id:book.id,key:coverKey(book),title:book.title,author:book.author,url:safeCoverUrl(candidate.coverUrl),review});
-          else{const status=failed?(anySuccess?"partial":"unavailable"):"no-match";live.coverLookup={key:coverKey(book),status,checkedAt:Date.now()};if(status==="unavailable")unavailable++;else if(status==="partial")partial++;else miss++;}
+          if(candidate){
+            const url=safeCoverUrl(candidate.coverUrl),warning=providerSummary(diagnostics);
+            recoveryRows.push({id:book.id,key:coverKey(book),title:book.title,author:book.author,url,review,warning});
+            live.coverLookup={key:coverKey(book),status:"pending",checkedAt:Date.now(),candidate:{url,review},diagnostics,warning};
+          }
+          else{const status=failed?(anySuccess?"partial":"unavailable"):outcome;live.coverLookup={key:coverKey(book),status,checkedAt:Date.now(),diagnostics,warning:providerSummary(diagnostics)};if(status==="unavailable")unavailable++;else if(status==="partial")partial++;else miss++;}
           done++;recoveryStatus("Searching "+done+"/"+batch.length+" books…");
         }));
         if(root===app.getState()){renderRecoveryCounts();if((i+1)%12===0)persist("book-library-cover-scan",{render:false});}
@@ -3194,7 +3268,7 @@
     return patch;
   }
   function metadataCandidates(book,candidates){
-    const exact=[], review=[];
+    const exact=[], review=[];let matched=false;
     for(const c of candidates){
       const title=Boolean(book.title&&catalogNorm(book.title)===catalogNorm(c.title)), author=Boolean(book.author&&catalogNorm(book.author)===catalogNorm(c.author));
       const isbn=Boolean(book.isbn&&isbnEqual(book.isbn,c.isbn));
@@ -3204,6 +3278,7 @@
       const source=c.provider==="googlebooks"?"Google Books":"Open Library";
       const label=[source,c.title,c.author,c.isbn?"ISBN "+c.isbn:"",c.totalPages&&!c.pageCountApprox?c.totalPages+" pages":""].filter(Boolean).join(" · ");
       if(workMatch){
+        matched=true;
         const patch=metadataPatch(book,c,editionMatch);
         if(Object.keys(patch).length)exact.push({label,patch});
         // Without an identified edition, page count/ISBN/publisher require an
@@ -3226,21 +3301,10 @@
     }
     if(options.length&&!conflicts.size)return {status:"ready",choice:0,selected:true,options:[{label:"Verified work / edition match ("+[...new Set(options.map(o=>o.label.split(" · ")[0]))].join(", ")+")",patch:consensus},...alternatives.slice(0,4)]};
     if(options.length||alternatives.length)return {status:"review",choice:-1,selected:false,options:unique([...options,...alternatives]).slice(0,8)};
-    return {status:"unmatched",choice:-1,selected:false,options:[]};
+    return {status:matched?"missing-fields":"unmatched",outcome:matched?"Matched work; requested fields not listed":candidates.length?"Results found but no reliable match":"No catalog hit",choice:-1,selected:false,options:[]};
   }
   async function metadataOpenLibraryJson(path,signal){
-    const provider="Open Library";
-    if(metadataScan.blocked.has(provider))return null;
-    const delay=Math.max(0,1200-(Date.now()-(metadataScan.last[provider]||0)));
-    if(delay)await new Promise(r=>setTimeout(r,delay));
-    if(signal.aborted)return null;
-    metadataScan.last[provider]=Date.now();
-    try{return await catalogJson("https://openlibrary.org"+path,signal,8000);}
-    catch(error){
-      if(!signal.aborted){metadataScan.errors[provider]=(metadataScan.errors[provider]||0)+1;
-        if([403,429].includes(error.httpStatus)||metadataScan.errors[provider]>=3){metadataScan.blocked.add(provider);metadataScan.reasons[provider]="metadata unavailable";}}
-      throw error;
-    }
+    return scanRequest(metadataScan,"Open Library",path.startsWith("/isbn/")?"edition":"work description","https://openlibrary.org"+path,signal,d=>!!d&&typeof d==="object"&&!Array.isArray(d),true);
   }
   async function metadataWorkDescription(candidate,signal){
     if(candidate.provider!=="openlibrary"||!/^\/works\/OL\d+W$/.test(candidate.key))return "";
@@ -3248,8 +3312,8 @@
     return metadataDescription(typeof data?.description==="string"?data.description:data?.description?.value);
   }
   function metadataEdition(book,work,data){
-    if(!data||!book.isbn||!isbnEqual(book.isbn,work.isbn)||!work.key||!data.works?.some(w=>w.key===work.key))return null;
-    if(![...(data.isbn_10||[]),...(data.isbn_13||[])].some(id=>isbnEqual(id,book.isbn)))return null;
+    if(!data||!book.isbn||!isbnEqual(book.isbn,work.isbn)||!work.key||!Array.isArray(data.works)||!data.works.some(w=>w.key===work.key))return null;
+    if(![...(Array.isArray(data.isbn_10)?data.isbn_10:[]),...(Array.isArray(data.isbn_13)?data.isbn_13:[])].some(id=>isbnEqual(id,book.isbn)))return null;
     const series=extractBookSeries(data.title,data.subtitle,Array.isArray(data.series)?data.series[0]:data.series);
     if(catalogNorm(series.title)!==catalogNorm(book.title))return null;
     return {...work,verifiedEdition:true,pageCountApprox:false,totalPages:safePositive(data.number_of_pages),
@@ -3258,9 +3322,13 @@
       series:series.name||work.series,seriesNumber:series.number||work.seriesNumber};
   }
   async function lookupMetadata(book,signal){
-    const query=normalizeIsbn(book.isbn)||book.title;
-    const result=await searchBookCatalogs(query,signal,{title:book.title,author:book.author,metadataScan,bypassCache:true});
-    const candidates=result.items.filter(c=>catalogNorm(c.title)===catalogNorm(book.title)||isbnEqual(book.isbn,c.isbn));
+    metadataScan.details=[];
+    const query=normalizeIsbn(book.isbn)||book.title,detail={title:book.title,author:book.author,metadataScan,bypassCache:true};
+    let result=await searchBookCatalogs(query,signal,detail);
+    if(normalizeIsbn(book.isbn)&&!result.items.some(c=>catalogNorm(c.title)===catalogNorm(book.title)&&isbnEqual(book.isbn,c.isbn))&&!signal.aborted){
+      try{const fallback=await searchBookCatalogs(book.title,signal,detail);result={items:[...result.items,...fallback.items],failed:[...new Set([...result.failed,...fallback.failed])]};}catch{result.failed.push("title fallback");}
+    }
+    const candidates=result.items.filter(c=>catalogNorm(c.title)===catalogNorm(book.title)||isbnEqual(book.isbn,c.isbn)||window.LifeRPGLibraryDuplicates?.match(book,c));
     const ol=candidates.find(c=>c.provider==="openlibrary"&&catalogNorm(c.title)===catalogNorm(book.title)&&((book.author&&catalogNorm(c.author)===catalogNorm(book.author))||!book.author&&isbnEqual(book.isbn,c.isbn)));
     if(ol){
       if(!book.description&&!candidates.some(c=>c.description&&catalogNorm(c.author)===catalogNorm(book.author)&&catalogNorm(c.title)===catalogNorm(book.title))){
@@ -3273,8 +3341,9 @@
       }
     }
     const row=metadataCandidates(book,candidates);
-    if(row.status==="unmatched"&&result.failed.length)row.status="failed";
-    return {...row,identity:metadataIdentity(book),warning:result.failed.join(", ")};
+    if(["unmatched","missing-fields"].includes(row.status)&&result.failed.length){row.status="failed";row.outcome="Incomplete provider search; missing information not established";}
+    const diagnostics=metadataScan.details.slice();
+    return {...row,identity:metadataIdentity(book),diagnostics,failedProviders:result.failed.length>0,warning:providerSummary(diagnostics)};
   }
   function metadataStatus(message){const n=byId("libraryMetadataStatus");if(n)n.textContent=message;}
   function metadataSave(source="book-metadata-checkpoint"){return app.saveState({source,suppressUiRefresh:true})!==false;}
@@ -3286,10 +3355,10 @@
     const host=byId("libraryMetadataRows");if(!host)return;
     const root=app.getState(),m=metadataState(root),items=root.bookLibrary.items;
     const all=metadataRows(root),pending=items.filter(b=>metadataEligible(b)&&(!m.rows[metadataKey(b.id)]||m.rows[metadataKey(b.id)].identity!==metadataIdentity(b))).length;
-    const counts=Object.fromEntries(["ready","review","unmatched","failed","done"].map(k=>[k,all.filter(x=>x.row.status===k).length]));
-    byId("libraryMetadataCounts").textContent=pending+" unscanned · "+counts.ready+" ready · "+counts.review+" review · "+counts.unmatched+" unmatched · "+counts.failed+" unavailable · "+counts.done+" applied";
+    const counts=Object.fromEntries(["ready","review","unmatched","missing-fields","failed","done"].map(k=>[k,all.filter(x=>x.row.status===k).length]));
+    byId("libraryMetadataCounts").textContent=pending+" unscanned · "+counts.ready+" ready · "+counts.review+" review · "+counts.unmatched+" unmatched · "+counts["missing-fields"]+" match without fields · "+counts.failed+" unavailable · "+counts.done+" applied";
     const busy=Boolean(metadataController);
-    byId("libraryMetadataStart").disabled=busy||!pending;byId("libraryMetadataRetry").disabled=busy||!all.some(x=>["failed","unmatched","review","done"].includes(x.row.status)&&metadataEligible(x.book));
+    byId("libraryMetadataStart").disabled=busy||!pending;byId("libraryMetadataRetry").disabled=busy||!all.some(x=>(["failed","unmatched","missing-fields","review","done"].includes(x.row.status)||x.row.failedProviders)&&metadataEligible(x.book));
     byId("libraryMetadataStop").hidden=!busy;
     const filter=byId("libraryMetadataFilter").value;
     const rows=metadataMode==="ai"?metadataAIPreview.map(row=>({book:items.find(b=>String(b.id)===row.id),row})).filter(x=>x.book):all.filter(x=>filter==="all"||x.row.status===filter);
@@ -3299,9 +3368,9 @@
     const html=rows.slice(metadataPage*METADATA_PAGE,(metadataPage+1)*METADATA_PAGE).map(({book,row})=>{
       const choice=row.options?.[row.choice],patch=choice?.patch||{};
       const tags=choice?.tags;
-      const fields=Object.entries(patch).map(([k,v])=>'<p><b>'+esc(k)+'</b>: '+esc(v)+'</p>').join("");
+      const fields=metadataMode==="ai"?(row.fields||[]).map((f,i)=>'<label class="library-research-field"><input type="checkbox" data-meta-field="'+escAttr(book.id)+'" data-meta-field-index="'+i+'" '+(f.selected?"checked ":"")+(row.status==="done"?"disabled":"")+'> <span><b>'+esc(RESEARCH_LABELS[f.key]||f.key)+'</b>'+ (f.conflict?" · explicit confirmation":"")+'<br>Existing: '+esc(Array.isArray(f.before)?f.before.join(", "):f.before||"—")+'<br>Proposed: '+esc(Array.isArray(f.value)?f.value.join(", "):f.value)+'<br><small>'+esc(f.source)+'</small></span></label>').join(""):Object.entries(patch).map(([k,v])=>'<p><b>'+esc(k)+'</b>: '+esc(v)+'</p>').join("");
       const tagText=tags?Object.entries(tags).filter(([,v])=>v.length).map(([k,v])=>'<p><b>'+esc(k)+'</b>: '+esc(v.join(", "))+'</p>').join(""):"";
-      return '<article class="library-metadata-row"><label><input type="checkbox" data-meta-select="'+escAttr(book.id)+'" '+(row.selected?"checked ":"")+(busy||!choice||row.status==="done"?"disabled":"")+'> <strong>'+esc(book.title)+'</strong> · '+esc(book.author||"")+'</label><small>'+esc(row.status+(row.warning?" · "+row.warning:""))+'</small>'+
+      return '<article class="library-metadata-row"><label><input type="checkbox" data-meta-select="'+escAttr(book.id)+'" '+(row.selected?"checked ":"")+(busy||!choice||row.status==="done"?"disabled":"")+'> <strong>'+esc(book.title)+'</strong> · '+esc(book.author||"")+'</label><small>'+esc(row.status+(row.outcome?" · "+row.outcome:"")+(row.warning?" · "+row.warning:""))+'</small>'+
       (row.options?.length>1||row.status==="review"?'<label>Match<select data-meta-choice="'+escAttr(book.id)+'" '+(busy||row.status==="done"?"disabled":"")+'><option value="-1">Choose after verifying</option>'+row.options.map((o,i)=>'<option value="'+i+'" '+(i===row.choice?"selected":"")+'>'+esc(o.label)+'</option>').join("")+'</select></label>':choice?'<small>'+esc(choice.label)+'</small>':"")+fields+tagText+'</article>';
     }).join("");
     if(host.dataset.markup!==html){host.innerHTML=html;host.dataset.markup=html;}
@@ -3316,10 +3385,10 @@
   async function scanMetadata(retry=false){
     if(metadataController||recoveryController||quickCoverPending.size||bulkController){metadataStatus("Wait for the other catalog operation to finish.");return;}
     const root=app.getState(),m=metadataState(root);
-    const queue=root.bookLibrary.items.filter(b=>metadataEligible(b)&&(retry?["failed","unmatched","review","done"].includes(m.rows[metadataKey(b.id)]?.status):!m.rows[metadataKey(b.id)]||m.rows[metadataKey(b.id)].identity!==metadataIdentity(b))).map(b=>({...b}));
+    const queue=root.bookLibrary.items.filter(b=>metadataEligible(b)&&(retry?(["failed","unmatched","missing-fields","review","done"].includes(m.rows[metadataKey(b.id)]?.status)||m.rows[metadataKey(b.id)]?.failedProviders):!m.rows[metadataKey(b.id)]||m.rows[metadataKey(b.id)].identity!==metadataIdentity(b))).map(b=>({...b}));
     if(!queue.length)return;
     const ctrl=new AbortController();metadataController=ctrl;metadataMode="catalog";metadataPage=0;
-    let completed=0,failures=0;
+    let completed=0,failures=0;metadataScan=newProviderScan();
     renderMetadataEnrichment();
     try{
       for(const book of queue){
@@ -3328,7 +3397,7 @@
         if(!live||metadataIdentity(live)!==metadataIdentity(book))continue;
         let row;
         try{row=await lookupMetadata(book,ctrl.signal);}
-        catch(error){row={status:"failed",identity:metadataIdentity(book),selected:false,choice:-1,options:[],warning:String(error.message||"Provider unavailable")};}
+        catch(error){row={status:"failed",identity:metadataIdentity(book),selected:false,choice:-1,options:[],diagnostics:metadataScan.details.slice(),failedProviders:true,warning:providerSummary(metadataScan.details)||"Provider unavailable"};}
         if(ctrl.signal.aborted||app.getState()!==root)break;
         m.rows[metadataKey(book.id)]=row;completed++;if(row.status==="failed")failures++;
         metadataStatus(completed+" / "+queue.length+" checked · "+failures+" unavailable");
@@ -3357,68 +3426,192 @@
     const root=app.getState(),m=metadataState(root);
     if(metadataMode==="ai"&&metadataAIroot!==root){metadataStatus("Save changed; prepare a new AI batch.");return;}
     const rows=metadataMode==="ai"?metadataAIPreview.map(row=>({book:root.bookLibrary.items.find(b=>String(b.id)===row.id),row})):metadataRows(root);
+    if(metadataMode==="ai"){
+      const beforeBooks=JSON.parse(JSON.stringify(root.bookLibrary)),beforeJournal=root.bookJournalV1===undefined?undefined:JSON.parse(JSON.stringify(root.bookJournalV1));
+      let applied=0,skipped=0;const done=[];
+      for(const {book,row} of rows){
+        if(!row.selected||row.status==="done")continue;
+        if(applyResearchRow(root,book,row)){applied++;done.push(row);}else{row.warning=row.warning||"Book or field changed since preview; prepare again.";skipped++;}
+      }
+      let saved=false;try{saved=app.saveState({source:"book-research-apply",suppressUiRefresh:true,recoverOnFailure:false})!==false;}catch{}
+      if(!saved){
+        root.bookLibrary=beforeBooks;if(beforeJournal===undefined)delete root.bookJournalV1;else root.bookJournalV1=beforeJournal;
+        metadataStatus("Save failed; original data restored. Retry when saving works.");renderMetadataEnrichment();return;
+      }
+      for(const row of done){row.status="done";row.selected=false;}
+      renderBoard();renderMetadataEnrichment();metadataStatus(applied+" updated / reviewed · "+skipped+" stale or incomplete. Saved without reading rewards.");dispatchChange("book-research-apply");return;
+    }
     let applied=0,skipped=0;
     for(const {book,row} of rows){
       const option=row.options?.[row.choice];
       if(!row.selected||!option||row.status==="done")continue;
-      if(!book||metadataIdentity(book)!==row.identity||!metadataBook(book)||metadataMode==="ai"&&!metadataUnread(book)){row.selected=false;row.warning="Book changed; retry";row.status="failed";skipped++;continue;}
+      if(!book||metadataIdentity(book)!==row.identity||!metadataBook(book)){row.selected=false;row.warning="Book changed; retry";row.status="failed";skipped++;continue;}
       const changed=metadataApplyPatch(book,option.patch);
-      let tagged=false;
-      if(metadataMode==="ai"&&option.tags){
-        const {general,...tagGroups}=option.tags;
-        tagged=window.LifeRPGBookJournal?.mergeCatalogTags?.(root,book,{tags:general,tagGroups},true)||false;
-      }
-      if(metadataMode==="ai")m.aiDone[metadataKey(book.id)]=metadataIdentity(book);
-      if(changed||tagged)applied++;else skipped++;
+      if(changed)applied++;else skipped++;
       row.selected=false;row.status="done";row.identity=metadataIdentity(book);row.options=[];
     }
     const saved=metadataSave("book-metadata-apply");renderBoard();renderMetadataEnrichment();
     metadataStatus(applied+" updated · "+skipped+" unchanged / stale. "+(saved?"Saved without changing reading progress or rewards.":"Save failed; keep this page open."));
     dispatchChange("book-metadata-apply");
   }
+  const RESEARCH_FIELDS=["description",...METADATA_GROUPS,"totalPages","isbn","series","seriesNumber","publisher","publishYear","language"];
+  const RESEARCH_EDITION=["totalPages","isbn","publisher","publishYear","language"];
+  const RESEARCH_LABELS={description:"Spoiler-free description",...DISCOVERY_GROUPS,totalPages:"Page count",isbn:"ISBN",series:"Series",seriesNumber:"Volume / book number",publisher:"Publisher",publishYear:"Publication year",language:"Language"};
+  const researchKind=b=>b.kind||"book";
+  function researchTags(root,id,group){
+    const row=(root.bookJournalV1?.entries||[]).find(r=>String(r.bookId)===String(id));
+    const tags=group==="general"?row?.tags:row?.tagGroups?.[group];
+    return Array.isArray(tags)?tags.filter(t=>typeof t==="string"):[];
+  }
+  function researchValue(root,b,key){return METADATA_GROUPS.includes(key)?researchTags(root,b.id,key):b[key]??"";}
+  const researchMissing=v=>Array.isArray(v)?!v.length:v==null||v===""||v===0;
+  function researchBatch(root,{scope="missing",media="books",fields=RESEARCH_FIELDS,limit=25,selected=[],omit=[],reviewed=true}={}){
+    const chosen=RESEARCH_FIELDS.filter(k=>fields.includes(k)),ids=new Set(selected),skipped=new Set(omit);
+    const m=root.bookLibrary?.metadataEnrichmentV1||{},rows=m.rows||{};
+    const books=(root.bookLibrary?.items||[]).filter(b=>{
+      const kind=researchKind(b);
+      if(media==="fanfiction"?kind!=="fanfiction":media==="comics"?!["book","manga","manhwa","webtoon","comic"].includes(kind):kind!=="book")return false;
+      if(scope==="unread"&&!["want","owned"].includes(b.status))return false;
+      if(scope==="selection"&&!ids.has(String(b.id)))return false;
+      if(scope==="failed"&&!((rows[metadataKey(b.id)]?.status==="failed"||rows[metadataKey(b.id)]?.failedProviders)||["unavailable","partial"].includes(coverOutcome(b))))return false;
+      if(scope==="missing"&&!chosen.some(k=>researchMissing(researchValue(root,b,k))))return false;
+      return true;
+    });
+    const requested=b=>scope==="missing"?chosen.filter(k=>researchMissing(researchValue(root,b,k))):chosen;
+    const remaining=books.filter(b=>{
+      if(skipped.has(String(b.id))||!requested(b).length)return false;
+      const done=m.aiDone?.[metadataKey(b.id)];
+      return !reviewed||done?.identity!==metadataIdentity(b)||!requested(b).every(k=>(done.fields||[]).includes(k));
+    });
+    const size=[25,50,100].includes(Number(limit))?Number(limit):limit==="all"?remaining.length:25;
+    const batch=remaining.slice(0,size).map(b=>({
+      id:String(b.id),title:b.title,author:b.author||"",kind:researchKind(b),isbn:b.isbn||"",series:b.series||"",seriesNumber:b.seriesNumber||"",
+      identity:metadataIdentity(b),requestedFields:requested(b),existing:Object.fromEntries(RESEARCH_FIELDS.map(k=>[k,researchValue(root,b,k)])),
+      ...(researchKind(b)==="fanfiction"&&safeExternalUrl(b.externalUrl)?{workUrl:safeExternalUrl(b.externalUrl)}:{})
+    }));
+    return {batch,total:books.length,remaining:remaining.length};
+  }
+  function researchSettings(){
+    return {scope:byId("libraryResearchScope").value,media:byId("libraryResearchMedia").value,limit:byId("libraryResearchSize").value,
+      selected:[...byId("libraryResearchSelection").selectedOptions].map(o=>o.value),reviewed:!byId("libraryResearchReviewed").checked,
+      fields:[...byId("libraryResearchFields").querySelectorAll("input:checked")].map(x=>x.value)};
+  }
+  function renderResearchSelection(){
+    const node=byId("libraryResearchSelection"),mode=byId("libraryResearchScope").value;
+    node.closest("label").hidden=mode!=="selection";
+    if(mode!=="selection")return;
+    const previous=new Set([...node.selectedOptions].map(o=>o.value));
+    node.innerHTML=app.getState().bookLibrary.items.map(b=>'<option value="'+escAttr(b.id)+'" '+(previous.has(String(b.id))?"selected":"")+'>'+esc(b.title+" — "+(b.author||"Unknown author"))+'</option>').join("");
+  }
   function prepareMetadataAI(next=false){
-    const root=app.getState(),m=metadataState(root);
-    const books=root.bookLibrary.items.filter(metadataUnread);
-    let cursor=Math.max(0,Number(m.aiCursor)||0);
-    if(next)cursor+=METADATA_AI_SIZE;if(cursor>=books.length)cursor=0;
-    const remaining=b=>m.aiDone[metadataKey(b.id)]!==metadataIdentity(b);
-    for(let i=0;i<Math.ceil(books.length/METADATA_AI_SIZE)&&!books.slice(cursor,cursor+METADATA_AI_SIZE).some(remaining);i++){cursor+=METADATA_AI_SIZE;if(cursor>=books.length)cursor=0;}
-    m.aiCursor=cursor;
-    metadataAIBatch=books.slice(cursor,cursor+METADATA_AI_SIZE).filter(remaining).map(b=>({id:String(b.id),title:b.title,author:b.author||"",identity:metadataIdentity(b),isbn:b.isbn||"",description:b.description||""}));
-    metadataAIroot=root;metadataAIPreview=[];metadataPage=0;
+    const root=app.getState(),settings=researchSettings();
+    if(!settings.fields.length){metadataStatus("Select at least one research field.");return;}
+    if(!next||metadataAIroot!==root)metadataAISeen=new Set();
+    else for(const b of metadataAIBatch)metadataAISeen.add(b.id);
+    const result=researchBatch(root,{...settings,omit:[...metadataAISeen]});
+    metadataAIBatch=result.batch;metadataAIroot=root;metadataAIPreview=[];metadataPage=0;
+    const exportData={schema:"life-rpg-book-research-v2",vocabulary:Object.fromEntries(METADATA_GROUPS.map(k=>[k,window.LifeRPGBookJournal?.tagPool?.(root,k)||[]])),books:metadataAIBatch.map(({identity,...row})=>row)};
     const prompt=[
-      "Research these exact unread books using reliable publisher/author/catalog sources. Do not invent details or tags. Supply a short, spoiler-free premise only if the existing description is blank. Keep uncertain values blank; include source URLs in source; use the existing English tag vocabulary, not synonyms. No reading opinions or ratings. Do not change any book ID/title/author.",
-      window.LifeRPGBookJournal?.tagVocabulary?.(root)||"",
-      'Return one JSON array, each object: {"id":"exact id","title":"exact title","author":"exact author","description":"","source":"","tags":[],"tagGroups":{"character":[],"relationship":[],"setting":[],"experience":[]}}. Blank uncertain fields; return each ID once. Do not use Markdown.',
-      JSON.stringify(metadataAIBatch.map(({identity,...row})=>row))
+      "Research only the requestedFields for each exact book ID using reliable publisher, author or catalog sources. Supply original, spoiler-free short descriptions, factual English tags only when supported, and leave uncertain values blank. Reuse the vocabulary supplied in the JSON file. Keep ID/title/author exactly as exported; never create books or opinions/ratings. Fanfiction is researched separately by work URL.",
+      'Return one JSON array, each object: {"id":"exact id","title":"exact title","author":"exact author","description":"","source":"https://source.example","sources":{"description":"https://source.example"},"tags":[],"tagGroups":{"character":[],"relationship":[],"setting":[],"experience":[]},"totalPages":null,"isbn":"","series":"","seriesNumber":"","publisher":"","publishYear":null,"language":"","edition":{"isbn":"","source":""}}. Only include requested values. For edition-specific facts use the matching edition ISBN and source URL; omit them if unsure. Include sources for all returned facts. Return each ID once; no Markdown.',
+      JSON.stringify(exportData)
     ].join("\n\n");
     byId("libraryMetadataPrompt").value=prompt;byId("libraryMetadataAIInput").value="";
-    metadataSave();metadataStatus(metadataAIBatch.length+" unread books prepared for external research. No paid API is called.");renderMetadataEnrichment();
+    metadataStatus(result.batch.length+" prepared · "+result.remaining+" not yet reviewed · "+result.total+" in scope. No AI API is called.");renderMetadataEnrichment();
+    return exportData;
+  }
+  function researchSource(value){
+    const str=typeof value==="string"?value.trim().slice(0,1200):"";
+    return /^https?:\/\/[^/\s<>"'@?#]+(?:[/?#][^\s<>"']*)?$/i.test(str)?str:"";
+  }
+  function verifiedResearchIsbn(value){
+    const n=normalizeIsbn(value);if(!n)return "";
+    const sum=[...n].reduce((a,c,i)=>a+(c==="X"?10:Number(c))*(n.length===10?10-i:i%2?3:1),0);
+    return sum%(n.length===10?11:10)===0?n:"";
+  }
+  function researchFieldValue(key,value,book){
+    if(value==null||value==="")return "";
+    if(key==="description")return typeof value==="string"?metadataDescription(value):null;
+    if(key==="totalPages")return typeof value==="number"&&Number.isSafeInteger(value)&&value>=Math.max(1,Number(book.currentPage)||0)&&value<=100000?value:null;
+    if(key==="publishYear")return typeof value==="number"&&Number.isSafeInteger(value)&&value>=1&&value<=new Date().getFullYear()+5?value:null;
+    if(key==="isbn")return typeof value==="string"&&verifiedResearchIsbn(value)||null;
+    if(["series","seriesNumber","publisher","language"].includes(key))return (typeof value==="string"||key==="seriesNumber"&&Number.isFinite(value))&&String(value).trim().length<=180?String(value).trim():null;
+    return null;
   }
   function metadataAIResults(raw,batch,root){
-    let parsed;try{parsed=JSON.parse(String(raw).trim().replace(/^\x60\x60\x60(?:json)?\s*/i,"").replace(/\s*\x60\x60\x60$/,""));}catch{return {rows:[],error:"Invalid JSON array."};}
-    if(!Array.isArray(parsed)||parsed.length>METADATA_AI_SIZE*2)return {rows:[],error:"Expected a JSON array for the prepared batch."};
-    const expected=new Map(batch.map(b=>[b.id,b])),counts=new Map();
+    let parsed;try{if(String(raw).length>3000000)throw Error();parsed=JSON.parse(String(raw).trim().replace(/^\x60\x60\x60(?:json)?\s*/i,"").replace(/\s*\x60\x60\x60$/,""));}catch{return {rows:[],error:"Invalid or oversized JSON."};}
+    if(!Array.isArray(parsed)||parsed.length>10000)return {rows:[],error:"Expected a JSON array with at most 10,000 rows."};
+    const expected=new Map(batch.map(b=>[String(b.id),b])),live=new Map(root.bookLibrary.items.map(b=>[String(b.id),b])),counts=new Map();
     for(const row of parsed)counts.set(row?.id,(counts.get(row?.id)||0)+1);
     const pools=Object.fromEntries(METADATA_GROUPS.map(k=>[k,new Map((window.LifeRPGBookJournal?.tagPool?.(root,k)||[]).map(t=>[tasteKey(t,k),t]))]));
-    const rows=[];let rejected=0,unknown=0;
+    const rows=[];let rejected=0,unknown=0,invalid=0;
     for(const row of parsed){
-      const b=expected.get(row?.id);
-      if(!b||counts.get(row.id)!==1||row.title!==b.title||String(row.author||"")!==b.author){rejected++;continue;}
-      const tags={};
-      for(const group of METADATA_GROUPS){
-        const input=group==="general"?row.tags:row.tagGroups?.[group];
-        tags[group]=[...new Set((Array.isArray(input)?input:[]).slice(0,80).map(t=>pools[group].get(tasteKey(t,group))).filter(Boolean))];
-        if(Array.isArray(input))unknown+=Math.max(0,input.length-tags[group].length);
+      const book=live.get(row?.id),b=expected.get(row?.id);
+      if(!book||typeof row.id!=="string"||counts.get(row.id)!==1||row.title!==book.title||String(row.author||"")!==String(book.author||"")||b&&metadataIdentity(book)!==b.identity){rejected++;continue;}
+      const allowed=new Set(["id","title","author","source","sources","tags","tagGroups","edition",...RESEARCH_FIELDS]);
+      invalid+=Object.keys(row).filter(k=>!allowed.has(k)).length;
+      const requested=b?.requestedFields||RESEARCH_FIELDS,source=researchSource(row.source),editionIsbn=verifiedResearchIsbn(row.edition?.isbn),editionSource=researchSource(row.edition?.source),editionOK=!!editionIsbn&&!!editionSource&&(!book.isbn||isbnEqual(book.isbn,editionIsbn))&&(!row.isbn||isbnEqual(row.isbn,editionIsbn));
+      const fields=[],warnings=[],invalidKeys=new Set();
+      const sourceFor=key=>researchSource(row.sources?.[key])||source;
+      const add=(key,value,sourceUrl,force=false)=>{
+        const before=researchValue(root,book,key);
+        if(Array.isArray(value)?!value.length:researchMissing(value)||String(before)===String(value))return;
+        const conflict=!researchMissing(before)||force;
+        fields.push({key,before:JSON.parse(JSON.stringify(before)),value,source:sourceUrl,selected:!conflict,conflict});
+      };
+      for(const key of requested){
+        if(METADATA_GROUPS.includes(key)){
+          const input=key==="general"?row.tags:row.tagGroups?.[key];
+          if(input==null)continue;if(!Array.isArray(input)){invalid++;invalidKeys.add(key);continue;}
+          const existing=new Set(researchTags(root,book.id,key).map(t=>tasteKey(t,key)));
+          const tags=[...new Set(input.slice(0,80).filter(t=>typeof t==="string").map(t=>pools[key].get(tasteKey(t,key))).filter(Boolean))].filter(t=>!existing.has(tasteKey(t,key)));
+          unknown+=input.filter(t=>typeof t!=="string"||!pools[key].has(tasteKey(t,key))).length;
+          if(tags.length&&!sourceFor(key)){invalid++;invalidKeys.add(key);warnings.push(key+" — source missing");continue;}add(key,tags,sourceFor(key));continue;
+        }
+        const value=researchFieldValue(key,row[key],book);
+        if(value===null){invalid++;invalidKeys.add(key);warnings.push(key+" invalid");continue;}
+        if(!value)continue;
+        if(RESEARCH_EDITION.includes(key)){
+          if(!editionOK||researchKind(book)==="fanfiction"){invalid++;invalidKeys.add(key);warnings.push(key+" — unverified or different edition");continue;}
+          if(key==="isbn"&&book.isbn&&!isbnEqual(book.isbn,value)){invalid++;invalidKeys.add(key);continue;}
+          add(key,value,editionSource,!book.isbn);continue;
+        }
+        if(!sourceFor(key)){invalid++;invalidKeys.add(key);warnings.push(key+" — source missing");continue;}
+        if(key==="seriesNumber"&&!(book.series||row.series)){invalid++;invalidKeys.add(key);warnings.push("Volume needs a series");continue;}
+        add(key,value,sourceFor(key));
       }
-      const patch=b.description?{}:{description:metadataDescription(row.description)};
-      if(!patch.description)delete patch.description;
-      const source=typeof row.source==="string"?row.source.trim().slice(0,500):"";
-      const hasData=Object.keys(patch).length||Object.values(tags).some(v=>v.length);
-      if(hasData&&!/https?:\/\/[^\s]+/i.test(source)){rejected++;continue;}
-      rows.push({id:b.id,identity:b.identity,status:"ready",selected:true,choice:0,options:[{label:source||"No verified values (mark reviewed)",patch,tags}]});
+      // A volume from a different series must not silently attach to the old series.
+      if(!book.isbn&&editionOK&&fields.some(f=>RESEARCH_EDITION.includes(f.key))&&!fields.some(f=>f.key==="isbn"))add("isbn",editionIsbn,editionSource,true);
+      const volume=fields.find(f=>f.key==="seriesNumber");
+      if(volume&&row.series&&book.series&&seriesKey(row.series)!==seriesKey(book.series)){volume.selected=false;volume.conflict=true;}
+      rows.push({id:row.id,identity:metadataIdentity(book),requested,invalidKeys:[...invalidKeys],editionIsbn,incomingSeries:typeof row.series==="string"?row.series:"",incomingVolume:row.seriesNumber,status:"ready",selected:fields.some(f=>f.selected),choice:0,fields,warning:warnings.join(" · "),options:[{label:source||editionSource||"No verified changes",patch:{}}]});
     }
-    return {rows,error:rejected+" invalid / duplicate rows skipped · "+unknown+" unknown or duplicate tags ignored · "+(batch.length-rows.length)+" batch entries not accepted."};
+    return {rows,error:rejected+" unknown, stale or duplicate IDs / identity rows skipped · "+invalid+" invalid or unverified fields ignored · "+unknown+" unknown tags ignored · "+Math.max(0,batch.length-rows.length)+" batch entries not returned."};
+  }
+  function applyResearchRow(root,book,row){
+    if(!book||metadataIdentity(book)!==row.identity)return false;
+    const selected=row.fields.filter(f=>f.selected),series=selected.find(f=>f.key==="series"),volume=selected.find(f=>f.key==="seriesNumber");
+    // Prevent any stale preview (including a manual edit to a populated field).
+    if(selected.some(f=>JSON.stringify(researchValue(root,book,f.key))!==JSON.stringify(f.before)))return false;
+    if(volume&&row.incomingSeries&&seriesKey(series?.value||book.series)!==seriesKey(row.incomingSeries)){row.warning="Select the matching series together with volume.";return false;}
+    if(series&&book.series&&seriesKey(series.value)!==seriesKey(book.series)&&book.seriesNumber&&!volume&&String(row.incomingVolume||"")!==String(book.seriesNumber)){row.warning="Changing a series requires its verified volume.";return false;}
+    if(volume&&!series&&!book.series)return false;
+    const proposedEdition=selected.some(f=>RESEARCH_EDITION.includes(f.key));
+    if(proposedEdition&&!book.isbn&&!selected.some(f=>f.key==="isbn"&&isbnEqual(f.value,row.editionIsbn))){
+      row.warning="Select the verified ISBN together with edition fields.";return false;
+    }
+    if(volume&&volume.conflict&&!series&&row.fields.some(f=>f.key==="series"&&f.value!==book.series)){row.warning="Select the matching series together with volume.";return false;}
+    const tags={},tagGroups={};let changed=false;
+    for(const f of selected){
+      if(METADATA_GROUPS.includes(f.key)){if(f.key==="general")tags.general=f.value;else tagGroups[f.key]=f.value;}
+      else {book[f.key]=f.value;if(f.key==="totalPages")book.catalogPageCountApprox=false;changed=true;}
+      if(f.source){book.metadataResearchSources||={};book.metadataResearchSources[f.key]=f.source;}
+    }
+    if(Object.keys(tags).length||Object.keys(tagGroups).length)changed=Boolean(window.LifeRPGBookJournal?.mergeCatalogTags?.(root,book,{tags:tags.general||[],tagGroups},true))||changed;
+    if(changed)book.updatedAt=Date.now();
+    const m=metadataState(root),previous=m.aiDone[metadataKey(book.id)],accepted=row.requested.filter(k=>!row.invalidKeys?.includes(k)&&!row.fields.some(f=>f.key===k&&!f.selected));
+    m.aiDone[metadataKey(book.id)]={identity:metadataIdentity(book),fields:[...new Set([...(previous?.identity===row.identity?previous.fields||[]:[]),...accepted])]};
+    return true;
   }
   function bindMetadataEnrichment(){
     const panel=byId("libraryMetadataEnrichment");if(!panel)return;
@@ -3431,22 +3624,36 @@
     byId("libraryMetadataPrev").addEventListener("click",()=>{metadataPage--;renderMetadataEnrichment();});
     byId("libraryMetadataNext").addEventListener("click",()=>{metadataPage++;renderMetadataEnrichment();});
     const activeRows=()=>metadataMode==="ai"?metadataAIPreview:metadataRows().map(x=>x.row);
-    for(const [id,value] of [["libraryMetadataSelect",true],["libraryMetadataClear",false]])byId(id).addEventListener("click",()=>{for(const r of activeRows())r.selected=value&&r.status==="ready"&&!!r.options?.[r.choice];if(metadataMode==="catalog"&&!metadataSave())metadataStatus("Selection could not be saved locally.");renderMetadataEnrichment();});
+    for(const [id,value] of [["libraryMetadataSelect",true],["libraryMetadataClear",false]])byId(id).addEventListener("click",()=>{for(const r of activeRows()){r.selected=value&&r.status==="ready"&&!!r.options?.[r.choice]&&(metadataMode!=="ai"||r.fields.some(f=>f.selected));if(metadataMode==="ai"&&!value)for(const f of r.fields)f.selected=false;if(metadataMode==="ai"&&value&&r.status==="ready"){for(const f of r.fields)if(!f.conflict)f.selected=true;r.selected=r.fields.some(f=>f.selected);}}if(metadataMode==="catalog"&&!metadataSave())metadataStatus("Selection could not be saved locally.");renderMetadataEnrichment();});
     byId("libraryMetadataRows").addEventListener("change",e=>{
-      const id=e.target.dataset.metaSelect||e.target.dataset.metaChoice;if(!id)return;
+      const id=e.target.dataset.metaSelect||e.target.dataset.metaChoice||e.target.dataset.metaField;if(!id)return;
       const row=metadataMode==="ai"?metadataAIPreview.find(r=>r.id===id):metadataState().rows[metadataKey(id)];
       if(!row||row.status==="done")return;
-      if(e.target.dataset.metaChoice!==undefined){row.choice=Number(e.target.value);row.selected=row.choice>=0;}else row.selected=e.target.checked;
+      if(e.target.dataset.metaField!==undefined){const f=row.fields?.[Number(e.target.dataset.metaFieldIndex)];if(f){f.selected=e.target.checked;row.selected=row.fields.some(f=>f.selected);}}else if(e.target.dataset.metaChoice!==undefined){row.choice=Number(e.target.value);row.selected=row.choice>=0;}else row.selected=e.target.checked;
       if(metadataMode==="catalog"&&!metadataSave())metadataStatus("Selection could not be saved locally.");
       renderMetadataEnrichment();
     });
     byId("libraryMetadataApply").addEventListener("click",applyMetadataSelections);
+    const invalidateExport=()=>{metadataAIBatch=[];metadataAISeen.clear();byId("libraryMetadataPrompt").value="";};
+    byId("libraryResearchScope").addEventListener("change",()=>{invalidateExport();renderResearchSelection();});
+    for(const id of ["libraryResearchMedia","libraryResearchSize","libraryResearchSelection","libraryResearchFields","libraryResearchReviewed"])byId(id).addEventListener("change",invalidateExport);
+    byId("libraryResearchFields").innerHTML=RESEARCH_FIELDS.map(k=>'<label><input type="checkbox" value="'+k+'" '+(k==="description"||METADATA_GROUPS.includes(k)?"checked":"")+'> '+esc(RESEARCH_LABELS[k])+'</label>').join("");
+    byId("libraryResearchDownload").addEventListener("click",()=>{
+      const data=metadataAIBatch.length&&metadataAIroot===app.getState()?{schema:"life-rpg-book-research-v2",vocabulary:Object.fromEntries(METADATA_GROUPS.map(k=>[k,window.LifeRPGBookJournal?.tagPool?.(app.getState(),k)||[]])),books:metadataAIBatch.map(({identity,...row})=>row)}:prepareMetadataAI(false);
+      if(!data?.books.length){metadataStatus("No books in this batch.");return;}
+      const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"})),a=document.createElement("a");a.href=url;a.download="life-rpg-book-research.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    });
+    byId("libraryResearchFile").addEventListener("change",async e=>{
+      const file=e.target.files?.[0];if(!file)return;
+      if(file.size>3000000){metadataStatus("JSON file exceeds 3 MB.");e.target.value="";return;}
+      try{byId("libraryMetadataAIInput").value=await file.text();byId("libraryMetadataPreviewAI").click();}catch{metadataStatus("Could not read the file.");}finally{e.target.value="";}
+    });
     byId("libraryMetadataPrepare").addEventListener("click",()=>prepareMetadataAI(false));
     byId("libraryMetadataNextAI").addEventListener("click",()=>prepareMetadataAI(true));
-    byId("libraryMetadataRetryAI").addEventListener("click",()=>{const m=metadataState();m.aiDone={};m.aiCursor=0;prepareMetadataAI(false);});
-    byId("libraryMetadataCopy").addEventListener("click",async()=>{try{await navigator.clipboard.writeText(byId("libraryMetadataPrompt").value);metadataStatus("Prompt copied.");}catch{byId("libraryMetadataPrompt").select();metadataStatus("Copy the selected prompt manually.");}});
+    byId("libraryMetadataRetryAI").addEventListener("click",()=>{const m=metadataState();if(window.confirm("Reset reviewed research batches? Existing metadata and tags stay untouched.")){m.aiDone={};m.aiCursor=0;metadataSave();prepareMetadataAI(false);}});
+    byId("libraryMetadataCopy").addEventListener("click",async()=>{if(!byId("libraryMetadataPrompt").value)prepareMetadataAI(false);try{await navigator.clipboard.writeText(byId("libraryMetadataPrompt").value);metadataStatus("Prompt copied.");}catch{byId("libraryMetadataPrompt").select();metadataStatus("Copy the selected prompt manually.");}});
     byId("libraryMetadataPreviewAI").addEventListener("click",()=>{
-      if(metadataAIroot!==app.getState()||!metadataAIBatch.length){metadataStatus("Prepare this batch first.");return;}
+      if(metadataAIroot!==app.getState()){metadataAIBatch=[];metadataAIroot=app.getState();}
       const result=metadataAIResults(byId("libraryMetadataAIInput").value,metadataAIBatch,metadataAIroot);
       metadataAIPreview=result.rows;metadataPage=0;metadataStatus(result.error);renderMetadataEnrichment();
     });
