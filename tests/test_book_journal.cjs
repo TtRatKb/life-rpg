@@ -86,6 +86,37 @@ assert.equal(imported.next.receipts.evil,undefined);
 assert.equal(api.prepareImport(payload,imported.next,b).changes.length,0,"repeat import is idempotent");
 assert.throws(()=>api.prepareImport(payload.replace('"b-1"','"other"'),normal,b),/another book/);
 assert.throws(()=>api.prepareImport("not json",normal,b),/Invalid JSON/);
+// R1/R2: synthetic 27k+ review reproduces the formerly silent 20k limit.
+const allFields=Object.fromEntries(["review","first","thoughts","characters","moments","theories","loved","disliked","impact","final"].map(k=>[k,k+' — “quoted” ✨\nSecond line {with braces}.']));
+allFields.review=("A long personal reflection.\n“Quote” ✨\n").repeat(850)+"END";
+const whole={schema:"life-rpg-book-notes-v1",bookId:b.id,prompts:allFields,ratings:{overall:1},feels:{spice:0},notes:[{text:"Diary ✨\nSecond line",date:"2026-01-02",position:"Chapter 4"}],quotes:[{text:"“A synthetic quote.”",comment:"Why it stayed with me",favorite:true,position:"Page 1"}],characters:[{name:"A",personality:"Funny\nCalm",whyILoveThem:"Kind",moments:"A funny scene",quotes:"Exact fictional sample",favorite:true,rating:4.5,tags:["Witty"]}]};
+const longRaw=JSON.stringify(whole), target=t.blank(b.id,b);
+target.ratings.overall=4.5;target.receipts={original:{eventId:"unchanged"}};
+for(const wrapper of [s=>s,s=>"\uFEFF\u200B"+s+"\u2060",s=>"Here is your export:\n```json\n"+s+"\n```",s=>"JSON\n"+s,s=>JSON.stringify(s),s=>"~~~json\n"+s+"\n~~~"]){
+  const result=api.prepareImport(wrapper(longRaw),target,b);
+  assert.equal(result.next.prompts.review,allFields.review);
+  assert.equal(result.next.ratings.overall,4.5);
+  assert.equal(result.next.quotes[0].comment,whole.quotes[0].comment);
+  assert.equal(result.next.notes[0].date,"2026-01-02");
+  assert.equal(result.next.receipts.original.eventId,"unchanged");
+  assert.equal(JSON.stringify(result.next.prompts),JSON.stringify(allFields));
+  const reload=t.normalized(JSON.parse(JSON.stringify(result.next)),b.id,b);
+  const repeat=api.prepareImport(longRaw,reload,b);
+  assert.equal(repeat.changes.length,0);
+  assert.equal(JSON.stringify(repeat.next),JSON.stringify(reload));
+}
+assert.deepEqual(Object.keys(target.prompts),[]);
+for(const malformed of [longRaw+"\n"+longRaw,longRaw.slice(0,-1),"```json\n"+longRaw+"\n```\n```json\n"+longRaw+"\n```"]){
+  assert.throws(()=>api.prepareImport(malformed,target,b),/Invalid JSON/);
+}
+assert.throws(()=>api.prepareImport(longRaw.replace('"review":','"review":"first","review":'),target,b),/duplicate field/);
+assert.throws(()=>api.prepareImport(JSON.stringify({...whole,prompts:{review:42}}),target,b),/Invalid prompts.review/);
+const sparse=api.prepareImport(JSON.stringify({schema:whole.schema,bookId:b.id,prompts:{disliked:"I stopped because of the pacing."}}),target,{...b,status:"dnf"});
+assert.equal(sparse.next.prompts.disliked,"I stopped because of the pacing.");
+assert.equal(sparse.next.ratings.overall,4.5);
+const tagOnly=api.prepareImport(JSON.stringify({schema:whole.schema,bookId:b.id,tags:["Fantasy"]}),target,{...b,status:"want"});
+assert.deepEqual(Object.keys(tagOnly.next.prompts),[]);
+assert.equal(api.prepareImport(JSON.stringify({...whole,unrecognized:"Not silently ignored"}),target,b).warnings.length,1);
 const characterPayload={schema:"life-rpg-book-characters-v1",bookId:b.id,characters:[
   {name:" Synthetic hero ",personality:"Playful",whyILoveThem:"Always makes me laugh.",rating:4.5,tags:["Witty"],favorite:true}
 ]};
@@ -174,8 +205,8 @@ assert.equal(api.readingStats(historical,2026,6).completedReads,1);
 assert.equal(api.awardCandidates(historical,2026,"book").length,1);
 assert.equal(api.wrap(historical,2025).finished.length,1);
 const html=read("index.html"),sw=read("service-worker.js");
-for(const asset of ["book-journal.js?v=20","book-journal.css?v=14","skills.js?v=0.31.4-refocus-economy1","library.js?v=0.31.4-refocus-economy1","cloud-save.js?v=0.31.4-coin-reset1","activity-log.js?v=0.31.4-book-journal1"]) {assert.ok(html.includes(asset),asset);assert.ok(sw.includes(asset),asset);}
-assert.ok(html.indexOf("book-journal.js?v=20")<html.indexOf("skills.js?v="));
+for(const asset of ["book-journal.js?v=21","book-journal.css?v=14","skills.js?v=0.31.4-refocus-economy1","library.js?v=0.31.4-refocus-economy1","cloud-save.js?v=0.31.4-coin-reset1","activity-log.js?v=0.31.4-book-journal1"]) {assert.ok(html.includes(asset),asset);assert.ok(sw.includes(asset),asset);}
+assert.ok(html.indexOf("book-journal.js?v=21")<html.indexOf("skills.js?v="));
 assert.ok(read("skills.js").includes("bookJournalRewardIds.has(reward.id)"));
 assert.ok(read("bullet-journal-collections.js").includes("data-open-book-journal"));
 console.log("Book Journal: 12 milestones, 75 XP/coins, 31 distinct Skill XP, receipt recovery, no repeat awards, no quote rewards, Wrapped and PWA wiring passed.");
