@@ -90,6 +90,9 @@ class RefocusDailyBrowser(unittest.TestCase):
     def test_checkin_optional_journal_and_private_voice(self):
         p=self.browser.new_page(viewport={"width":1280,"height":900},timezone_id="Europe/Berlin")
         self.addCleanup(p.close)
+        errors=[]
+        p.on("pageerror",lambda e: errors.append(str(e)))
+        p.on("console",lambda m: errors.append(m.text) if m.type=="error" and "Life RPG" in m.text else None)
         p.route("**/*",lambda r:r.continue_() if r.request.url.startswith(self.origin) or r.request.url.startswith("about:") else r.abort())
         p.clock.set_fixed_time(datetime.fromisoformat("2026-12-27T09:00:00+00:00"))
         p.goto(self.origin);p.wait_for_function("window.LifeRPGDaily")
@@ -129,7 +132,9 @@ class RefocusDailyBrowser(unittest.TestCase):
         p.locator("[data-bj-action=finish-edit]").click()
         before=p.evaluate("LifeRPGApp.getState().rewardLedger.events.filter(e=>e.source==='daily-checkin').length")
         self.assertEqual(1,before)
-        p.reload();p.wait_for_function("window.LifeRPGDaily");journal_scripts()
+        p.reload(wait_until="domcontentloaded")
+        self.assertTrue(p.evaluate("Boolean(window.LifeRPGDaily)"),str(errors))
+        journal_scripts()
         p.evaluate("LifeRPGDaily.editBriefing()")
         # No repeated journal input: simply save the pre-filled answers.
         for _ in range(7):p.locator("#dailyConversationNext").click()
