@@ -27,7 +27,7 @@
     title: byId("inspirationTitle"),
     image: byId("inspirationImage"),
     upload: byId("inspirationImageUpload"),
-    note: byId("inspirationNote"),
+    note: byId("inspirationNote"), routineMinutes: byId("inspirationRoutineMinutes"),
     preview: byId("inspirationPreview"),
     deleteButton: byId("inspirationDelete"),
     close: byId("inspirationClose"),
@@ -133,6 +133,7 @@
     if (els.image) els.image.value = item?.image?.startsWith("data:") ? "" : (item?.image || "");
     uploadData = item?.image?.startsWith("data:") ? item.image : "";
     if (els.note) els.note.value = item?.note || "";
+    if (els.routineMinutes) els.routineMinutes.value = item?.routineMinutes || "";
     if (els.deleteButton) els.deleteButton.classList.toggle("hidden", !item);
     if (els.fetchStatus) els.fetchStatus.textContent = "Paste a link and Life RPG will try to pull the useful bits for you.";
     renderEditorPreview();
@@ -156,6 +157,7 @@
     item.title = title;
     item.image = uploadData || normalizeUrl(els.image?.value);
     item.note = clean(els.note?.value);
+    if (els.routineMinutes) item.routineMinutes = Math.max(0,Number(els.routineMinutes.value)||0);
     item.updatedAt = Date.now();
     if (!existing) current.items.push(item);
     if (!persist(existing ? "inspiration-edit" : "inspiration-add", previous)) {
@@ -259,9 +261,26 @@
     const type = typeForRole(quest?.systemRole);
     if (!type) return null;
     const count = availableItems(type).length;
+    if (!count && items().some(item=>item.type===type&&item.status==="favorite"&&item.triedAt&&item.routineMinutes>0)) return {available:true,reason:"Proven saved look available"};
     return count > 0
       ? { available: true, reason: `${count} untried ${TYPES[type].label.toLowerCase()} saved` }
       : { available: false, reason: `Save an untried ${type === "hairstyle" ? "hairstyle" : "makeup look"} first` };
+  }
+
+  function recommendationContext(quest,checkIn={},expected=null) {
+    const type=typeForRole(quest?.systemRole);
+    if(!type) return null;
+    const gettingReady=checkIn.intent?.detail?.beauty?.kind==="getting-ready" || expected?.kind==="proven-look";
+    const candidates=items().filter(item=>item.type===type && (gettingReady ? item.status==="favorite" && item.triedAt && Number(item.routineMinutes)>0 : item.status==="want"));
+    const item=expected ? candidates.find(x=>x.id===expected.id) : gettingReady ? candidates.sort((a,b)=>a.routineMinutes-b.routineMinutes)[0] : candidates.find(x=>x.id===state().assignments[todayKey()]?.[type])||candidates[0];
+    if(!item) return null;
+    return {kind:gettingReady?"proven-look":"look",id:item.id,label:item.title,goal:gettingReady?`Recreate your proven look “${item.title}”.`:`Try “${item.title}” — a genuine attempt is enough.`,minutes:gettingReady?Number(item.routineMinutes):Number(quest.planningMinutes||20),units:1};
+  }
+
+  function openRecommendation(quest,context) {
+    if(!app.getQuestAvailability?.(quest)?.available) return app.showToast?.("This quest is not available right now.");
+    if (!recommendationContext(quest,{},context)) return app.showToast?.("This reference is no longer available.");
+    openTryById(context.id,quest.id,context.kind==="proven-look");
   }
 
   function contextForQuest(quest) {
@@ -292,10 +311,11 @@
     return true;
   }
 
-  function openTryById(id, questId = "") {
+  function openTryById(id, questId = "", proven = false) {
     const item = items().find(entry => entry.id === id);
     if (!item || !els.tryDialog) return;
-    tryContext = { itemId: item.id, questId };
+    tryContext = { itemId: item.id, questId, proven };
+    if(els.tryComplete) els.tryComplete.textContent=proven?"✓ Recreated my look":"✓ Tried it & complete";
     if (els.tryTitle) els.tryTitle.textContent = item.title;
     if (els.trySource) els.trySource.textContent = item.url ? `Saved from ${hostname(item.url) || "reference link"}` : TYPES[item.type].label;
     if (els.tryNote) els.tryNote.textContent = item.note || "Try the reference as-is or adapt it to what works for you.";
@@ -319,11 +339,11 @@
     const item = items().find(entry => entry.id === ctx.itemId);
     if (!item) return;
     const previous = snapshot();
-    item.status = "tried";
+    if(!ctx.proven) item.status = "tried";
     item.triedAt = Date.now();
     item.updatedAt = item.triedAt;
     if (!persist("inspiration-tried", previous)) return;
-    const result = app.logQuestProgress?.(ctx.questId, 1, { showOverlay: false, smartBypass: true });
+    const result = app.logQuestProgress?.(ctx.questId, 1, { showOverlay: false, smartBypass: true, completedInspirationId:item.id });
     closeTry();
     render();
     if (result && !result.pending) app.showToast?.(`${TYPES[item.type].icon} Tried · ${item.title}`);
@@ -414,7 +434,7 @@
 
   window.LifeRPGInspirations = {
     availabilityForQuest,
-    contextForQuest,
+    contextForQuest, recommendationContext, openRecommendation,
     openForQuest,
     openEditor,
     getSuggested: type => assignmentFor(type),

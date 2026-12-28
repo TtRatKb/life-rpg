@@ -92,6 +92,8 @@
       if (explore) return startCuriosityDive(explore.dataset.curiosityExplore);
       const answer = event.target.closest?.("[data-curiosity-answer]");
       if (answer) return openCuriosityAnswer(answer.dataset.curiosityAnswer);
+      const garden=event.target.closest?.("[data-curiosity-garden]");
+      if(garden) return openCuriosityInGarden(garden.dataset.curiosityGarden);
       const reopen = event.target.closest?.("[data-curiosity-reopen]");
       if (reopen) return reopenCuriosity(reopen.dataset.curiosityReopen);
       const remove = event.target.closest?.("[data-curiosity-remove]");
@@ -147,9 +149,9 @@
 
   function startCuriosityDive(id) {
     const item = model().curiosity.items.find(entry => entry.id === id && entry.status !== "done");
-    if (!item) return;
+    if (!item || window.LifeRPGTime?.getActive?.() || !window.LifeRPGTime?.startAction) return;
     const quest = questByRole("curiosity-dive");
-    if (!quest) return;
+    if (!quest || !app.getQuestAvailability?.(quest)?.available) return;
     model().curiosity.activeItemId = item.id;
     app.saveState({ source: "curiosity-select" });
     window.LifeRPGTime?.startAction?.({
@@ -161,6 +163,11 @@
     });
     app.showToast?.(`Curiosity Dive started: ${item.text}`);
     render();
+  }
+
+  function openCuriosityInGarden(id) {
+    const item=model().curiosity.items.find(x=>x.id===id);
+    if(item) window.LifeRPGKnowledgeWorkshop?.openCuriosityTopic?.(item.id,item.text);
   }
 
   function openCuriosityAnswer(id) {
@@ -305,6 +312,42 @@
     return null;
   }
 
+  function recommendationContext(quest, checkIn={}, expected=null) {
+    const role=quest?.systemRole;
+    let context=null;
+    if(role==="curiosity-dive") {
+      const item=expected ? openCuriosityItems().find(x=>x.id===expected.id) : currentCuriosity();
+      if(item) context={kind:"curiosity",id:item.id,label:item.text,goal:`Research “${item.text}” for 15 minutes, then save what you learned.`,minutes:15,units:15};
+    } else if(role==="explain-it-back") {
+      const source=latestLearningSource(expected?.id);
+      if(source) context={kind:"explain",id:source.id,label:source.label,goal:`Write three takeaways in your own words about ${source.label}.`,minutes:10,units:1};
+    } else if(["new-hairstyle","makeup-look"].includes(role)) {
+      context=window.LifeRPGInspirations?.recommendationContext?.(quest,checkIn,expected);
+    } else if(["recovery-stretch","mobility-break"].includes(role)) {
+      context=window.LifeRPGRecoveryStudio?.questRoutine?.(role);
+    }
+    return context && (!expected || context.id===expected.id && context.kind===expected.kind) ? context : null;
+  }
+
+  function launchRecommendation(quest, context) {
+    if (context.kind==="curiosity") {
+      if (!app.getQuestAvailability?.(quest)?.available) return app.showToast?.("Quest is not available right now.");
+      if (window.LifeRPGTime?.getActive?.()) return app.showToast?.("Finish the current timer first.");
+      return startCuriosityDive(context.id);
+    }
+    if (context.kind==="explain") {
+      if (!app.getQuestAvailability?.(quest)?.available) return app.showToast?.("Quest is not available right now.");
+      const source=latestLearningSource(context.id);
+      if(source) openNoteDialog({mode:"explain",questId:quest.id,questUnits:1,title:"Explain it back",source:source.label,text:""});
+      return;
+    }
+    if (["look","proven-look"].includes(context.kind)) return window.LifeRPGInspirations?.openRecommendation?.(quest,context);
+    if (context.kind==="routine") {
+      if (window.LifeRPGTime?.getActive?.()) return app.showToast?.("Finish the current timer first.");
+      return window.LifeRPGTime?.startQuest?.({questId:quest.id,minutes:context.minutes});
+    }
+  }
+
   function interceptQuestCompletion(quest, units, options = {}) {
     if (options.smartBypass) return false;
     if (["new-hairstyle", "makeup-look"].includes(quest?.systemRole)) {
@@ -360,7 +403,7 @@
     }
   }
 
-  function latestLearningSource() {
+  function latestLearningSource(expectedId=null) {
     const since = Number(model().curiosity.lastExplainAt || 0);
     const candidates = [];
     const root = app.getState();
@@ -370,12 +413,17 @@
       if (!Number.isFinite(at) || at <= since) return;
       const book = books.get(log.bookId);
       if (!book || !["knowledge", "growth", "japanese", "work"].includes(book.role || "fun")) return;
-      candidates.push({ at, label: `your recent reading in ${book.title || "a learning book"}` });
+      candidates.push({ id:`book:${book.id}:${log.id||at}`, at, label: `your recent reading in ${book.title || "a learning book"}` });
     });
     model().curiosity.items.forEach(item => {
       const at = Number(item.resolvedAt || 0);
-      if (at > since && item.answer) candidates.push({ at, label: `your Curiosity Dive: ${item.text}` });
+      if (at > since && item.answer) candidates.push({ id:`curiosity:${item.id}:${at}`, at, label: `your Curiosity Dive: ${item.text}` });
     });
+    (root.knowledgeWorkshopV1?.documents||[]).forEach(doc=>{
+      const at=new Date(doc.updatedAt||doc.createdAt||0).getTime();
+      if(at>since && doc.id && doc.title && (String(doc.body||"").trim()||String(doc.summary||"").trim())) candidates.push({id:`knowledge:${doc.id}:${at}`,at,label:doc.title});
+    });
+    if(expectedId) return candidates.find(x=>x.id===expectedId)||null;
     candidates.sort((a, b) => b.at - a.at);
     return candidates[0] || null;
   }
@@ -383,7 +431,7 @@
   function currentCraftAdventure() {
     const items = app.getState().sideAdventures?.items || [];
     return items
-      .filter(item => item && item.status === "active" && item.kind === "skill" && item.realm === "Hobbies")
+      .filter(item => item && item.status === "active" && item.kind === "skill" && item.realm === "Hobbies" && String(item.nextAction||"").trim())
       .sort((a, b) => Number(b.lastTouchedAt || b.updatedAt || b.createdAt || 0) - Number(a.lastTouchedAt || a.updatedAt || a.createdAt || 0))[0] || null;
   }
 
@@ -420,7 +468,7 @@
         <div><small>OPEN QUESTION / CONCEPT</small><strong>${esc(item.text)}</strong>${item.researchedAt ? `<span>Researched once · answer still open</span>` : ""}</div>
         <div class="curiosity-actions-v307">
           <button class="primary-button" type="button" data-curiosity-explore="${escAttr(item.id)}">▶ Explore 15m</button>
-          <button class="secondary-button" type="button" data-curiosity-answer="${escAttr(item.id)}">Save answer</button>
+          <button class="secondary-button" type="button" data-curiosity-garden="${escAttr(item.id)}">Knowledge Garden</button><button class="secondary-button" type="button" data-curiosity-answer="${escAttr(item.id)}">Save answer</button>
           <button class="text-button" type="button" data-curiosity-remove="${escAttr(item.id)}">Remove</button>
         </div>
       </article>`).join("");
@@ -436,7 +484,7 @@
 
   window.LifeRPGSmartQuests = {
     availabilityForQuest,
-    contextForQuest,
+    contextForQuest, recommendationContext, launchRecommendation, openCuriosityInGarden,
     interceptQuestCompletion,
     afterQuestComplete,
     openCuriosity: () => { app.showView?.("quests"); window.setTimeout(() => byId("curiosityQueuePanel")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50); },

@@ -635,7 +635,7 @@
         <footer class="habit-card-footer-v1">
           <span class="habit-no-penalty-v1">${habit.linkedQuestId ? "Dein Quest-/Zeitlog erfüllt das Habit automatisch." : historical ? "Backfills keep the original completion date and the actual logging timestamp." : streak ? "Keep going for a larger bonus." : "Fresh start. Nothing was lost."}</span>
           <div class="habit-card-actions-v1">
-            <button class="text-button" type="button" data-habit-archive="${escapeHtml(habit.id)}">${archived ? "Restore" : "Archive"}</button>
+            <button class="text-button" type="button" data-habit-archive="${escapeHtml(habit.id)}">${habit.linkedQuestId ? (archived ? "Restore as Habit" : "Return to Quest") : archived ? "Restore" : "Archive"}</button>
             ${actionHtml}
           </div>
         </footer>
@@ -898,6 +898,7 @@
     if (!quest) return;
     const found = habitState().items.find(h => h.linkedQuestId === questId);
     if (found) {
+      if (found.active===false) { toggleHabitArchive(found.id); app.showToast?.("Habit restored with its original history."); }
       app.showToast?.(`“${quest.name}” ist bereits als Habit angelegt. Du kannst sein Wochenziel unter Habits ändern.`);
       app.showView?.("habits");
       openHabitDialog(found.id);
@@ -952,7 +953,7 @@
     const quest = app.getQuestById?.(habit.linkedQuestId);
     if (!quest) return [];
     const target = Math.max(0.1, Number(quest.units || 1));
-    const earliest = habit.scheduleStartDate || habit.createdDate || todayKey();
+    const earliest = habit.createdDate || habit.scheduleStartDate || todayKey();
     const today = todayKey();
     const questByDay = new Map();
     for (const log of (root.completionLog || [])) {
@@ -1078,7 +1079,7 @@
     }
 
     const createdHabit = existing ? null : store.items[store.items.length - 1];
-    const stewardshipReward = createdHabit ? window.LifeRPGStewardship?.rewardCreation?.({
+    const stewardshipReward = createdHabit && !createdHabit.linkedQuestId ? window.LifeRPGStewardship?.rewardCreation?.({
       type: "habit",
       id: createdHabit.id,
       label: createdHabit.name,
@@ -1087,6 +1088,7 @@
 
     const addAnother = !existing && event.submitter?.dataset.saveAnother === "true";
     persist(existing ? "habit-edit" : "habit-create");
+    if(pendingQuestId) window.LifeRPGDaily?.render?.();
     if (Number(stewardshipReward?.xp || 0) > 0 || Number(stewardshipReward?.storyEnergy || 0) > 0) app.renderAll?.();
     if (addAnother) {
       const defaults = {
@@ -1132,6 +1134,7 @@
     const habit = store.items.find(item => item.id === id);
     if (!habit) return;
 
+    if (habit.linkedQuestId) { if (habit.active!==false && window.confirm("Return this Habit to the Quest Board? Its history and link will be kept.")) toggleHabitArchive(id); closeHabitDialog(); return; }
     const okay = window.confirm(`Delete “${habit.name}”? Story Energy already earned from it will stay earned.`);
     if (!okay) return;
 
@@ -1161,6 +1164,7 @@
     }
 
     persist(habit.active ? "habit-restore" : "habit-archive");
+    window.LifeRPGDaily?.render?.();
   }
 
   function updateScheduleControls() {

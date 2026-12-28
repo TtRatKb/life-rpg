@@ -3156,7 +3156,7 @@ League of Legends — PC" required></textarea></label>
   </dialog>
 
   <!-- INSPIRATION LIBRARY -->
-  <dialog id="inspirationDialog" class="rpg-dialog inspiration-dialog-v310"><form id="inspirationForm" class="rpg-dialog-form"><input id="inspirationId" type="hidden"/><div class="dialog-heading"><div><p class="eyebrow">SAVE INSPIRATION</p><h2>One link is enough</h2></div><button id="inspirationClose" class="close-button" type="button">×</button></div><div class="form-grid"><label>Type<select id="inspirationType"><option value="hairstyle">💇 Hairstyle</option><option value="makeup">💄 Makeup look</option></select></label><label>Source link<input id="inspirationUrl" type="url" placeholder="Pinterest, TikTok, website…"/></label></div><div class="workspace-capture-row-v310"><button id="inspirationFetchMetadata" class="secondary-button" type="button">✨ Fetch preview</button><small id="inspirationMetadataStatus" class="muted"></small></div><label>Title <small>optional</small><input id="inspirationTitle" maxlength="160" placeholder="Life RPG can often fill this"/></label><label>Image URL <small>optional</small><input id="inspirationImage" type="url"/></label><label>Or upload a screenshot<input id="inspirationImageUpload" type="file" accept="image/*"/></label><label>Note <small>optional</small><textarea id="inspirationNote" rows="3" maxlength="500"></textarea></label><div id="inspirationPreview"></div><menu><button id="inspirationDelete" class="danger-text-button hidden" type="button">Delete</button><span class="dialog-menu-spacer"></span><button class="primary-button" type="submit">Save</button></menu></form></dialog>
+  <dialog id="inspirationDialog" class="rpg-dialog inspiration-dialog-v310"><form id="inspirationForm" class="rpg-dialog-form"><input id="inspirationId" type="hidden"/><div class="dialog-heading"><div><p class="eyebrow">SAVE INSPIRATION</p><h2>One link is enough</h2></div><button id="inspirationClose" class="close-button" type="button">×</button></div><div class="form-grid"><label>Type<select id="inspirationType"><option value="hairstyle">💇 Hairstyle</option><option value="makeup">💄 Makeup look</option></select></label><label>Source link<input id="inspirationUrl" type="url" placeholder="Pinterest, TikTok, website…"/></label></div><div class="workspace-capture-row-v310"><button id="inspirationFetchMetadata" class="secondary-button" type="button">✨ Fetch preview</button><small id="inspirationMetadataStatus" class="muted"></small></div><label>Title <small>optional</small><input id="inspirationTitle" maxlength="160" placeholder="Life RPG can often fill this"/></label><label>Image URL <small>optional</small><input id="inspirationImage" type="url"/></label><label>Or upload a screenshot<input id="inspirationImageUpload" type="file" accept="image/*"/></label><label>Note <small>optional</small><textarea id="inspirationNote" rows="3" maxlength="500"></textarea></label><label>Proven look time (minutes) <small>optional · mark as Favorite to confirm it worked</small><input id="inspirationRoutineMinutes" type="number" min="1" max="120" step="1" placeholder="Leave blank until tried"/></label><div id="inspirationPreview"></div><menu><button id="inspirationDelete" class="danger-text-button hidden" type="button">Delete</button><span class="dialog-menu-spacer"></span><button class="primary-button" type="submit">Save</button></menu></form></dialog>
   <dialog id="inspirationTryDialog" class="rpg-dialog inspiration-try-dialog-v310"><div class="rpg-dialog-form"><div class="dialog-heading"><div><p class="eyebrow">TODAY'S REFERENCE</p><h2 id="inspirationTryTitle">Try this</h2></div><button id="inspirationTryClose" class="close-button" type="button">×</button></div><img id="inspirationTryImage" class="inspiration-try-image-v310 hidden" alt="Saved inspiration" loading="lazy" decoding="async"/><p id="inspirationTrySource" class="muted"></p><p id="inspirationTryNote"></p><div class="dialog-actions"><a id="inspirationTryOpen" class="secondary-button" target="_blank" rel="noopener">Open reference ↗</a><button id="inspirationTryComplete" class="primary-button" type="button">✓ Tried it & complete</button></div></div></dialog>
 
   <dialog id="japanesePracticeDialog" class="rpg-dialog jp-practice-dialog-v314dz4">
@@ -3780,12 +3780,12 @@ League of Legends — PC" required></textarea></label>
   <script src="coloring-storage-v2.js?v=0.31.4-refocus-data1"></script>
   <script src="pako.min.js?v=0.31.4dz30"></script>
   <script src="economy.js?v=2"></script>
-  <script src="app.js?v=0.31.4-refocus-economy1"></script>
+  <script src="app.js?v=0.31.4-daily-life2"></script>
   <script src="ui-chrome.js?v=0.31.4dz19"></script>
   <script src="meal-planner.js?v=0.31.4dz12"></script>
   <script src="daily-streaks.js?v=0.31.4z"></script>
   <script src="stewardship.js?v=0.31.3a"></script>
-  <script src="habits.js?v=0.31.4-refocus-week1"></script>
+  <script src="habits.js?v=0.31.4-daily-life2"></script>
   <script src="adventures.js?v=0.31.4-refocus-library1"></script>
   <script src="adventure-workspace.js?v=0.31.4-refocus-library1"></script>
   <dialog id="shelfEditor" class="shelf-editor-dialog" aria-label="Bookshelf customization">
@@ -3804,7 +3804,7 @@ League of Legends — PC" required></textarea></label>
   <script src="time.js?v=0.31.4-refocus-economy1"></script>
   <script src="my-week.js?v=0.31.4-refocus-week1"></script>
   <script src="universal-timers.js?v=0.31.4-task-time2"></script>
-  <script src="inspirations.js?v=0.31.4-refocus-data1"></script>
+  <script src="inspirations.js?v=0.31.4-daily-life2"></script>
   <script src="data/sudoku-levels.js?v=0.31.4h"></script>
   <script src="sudoku.js?v=0.31.4dz28"></script>
   <script src="data/nonogram-levels.js?v=0.31.4-nono80b"></script>
@@ -3812,17 +3812,17 @@ League of Legends — PC" required></textarea></label>
   <script src="nonogram.js?v=0.31.4-nono80b"></script>
   <script src="data/number-sense-levels.js?v=0.31.4l"></script>
   <script src="number-sense.js?v=0.31.4z"></script>
-  <script src="recovery-studio.js?v=0.31.4-refocus-economy1"></script>
+  <script src="recovery-studio.js?v=0.31.4-daily-life2"></script>
   <script src="memory-garden.js?v=0.31.4z"></script>
   <script src="data/lexicon-lab-data.js?v=0.31.4q"></script>
   <script src="data/lexicon-lab-enrichment.js?v=0.31.4y"></script>
   <script src="data/lexicon-pool.js?v=0.31.4z"></script>
   <script src="lexicon-lab.js?v=0.31.4am1"></script>
   <script src="smart-action-router.js?v=0.31.4dz4"></script>
-  <script src="smart-quests.js?v=0.31.0"></script>
+  <script src="smart-quests.js?v=0.31.4-daily-life2"></script>
   <script src="japanese-practice-library.js?v=0.31.4-refocus-economy1"></script>
   <script src="holiday-planner.js?v=0.31.4-refocus-week1"></script>
-  <script src="daily.js?v=0.31.4-daily-life1"></script>
+  <script src="daily.js?v=0.31.4-daily-life2"></script>
   <script src="data/year-journal-questions.js?v=0.31.4ar"></script>
   <script src="journal.js?v=0.31.4-refocus-economy1"></script>
   <script src="journal-personal-writing.js?v=0.31.4-reading-correction1"></script>
@@ -3875,10 +3875,10 @@ League of Legends — PC" required></textarea></label>
   <script type="module" src="cloud-save.js?v=0.31.4-reading-duplicates1"></script>
   <script src="health-import-core.js?v=0.31.4-healthbatch1"></script>
   <script type="module" src="health-bridge-dz44.js?v=0.31.4-journalbook4"></script>
-  <script src="pwa.js?v=0.31.4-daily-life1"></script>
+  <script src="pwa.js?v=0.31.4-daily-life2"></script>
   <script src="life-hub-v314dk.js?v=0.31.4-renewal-chapter1"></script>
   <script src="creative-hub-v314dl.js?v=0.31.4-refocus-data1"></script>
-  <script src="knowledge-workshop.js?v=0.31.4do"></script>
+  <script src="knowledge-workshop.js?v=0.31.4-daily-life2"></script>
   <script src="knowledge-practice.js?v=0.31.4dz22"></script>
   <script src="work-event-bridge.js?v=0.31.4dz49"></script>
   <script type="module" src="work-event-cloud.js?v=0.31.4dz49"></script>
