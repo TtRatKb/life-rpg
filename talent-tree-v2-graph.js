@@ -1104,6 +1104,7 @@
     focusContent,
     graphNodes,
     graphLayout,
-    refresh: () => scheduleRender(0)
+    scheduleRefresh: () => scheduleRender(0),
+    refresh: renderAll
   };
 })();

@@ -77,6 +77,7 @@ class MasteryBrowser(base.SeriesLibraryTests):
         p=self.page
         p.evaluate("LifeRPGApp.getState().skills.realmBonusPoints.Work=30")
         self.load_mastery()
+        p.add_style_tag(url="/talent-tree-v2-graph.css")
         p.evaluate("LifeRPGTalentTreeGraph.focusRealm('Work')")
         tree=p.locator("#talentV2WorkTree")
         core=tree.locator('[data-s1-select="Work|resonance"]')

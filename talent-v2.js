@@ -644,7 +644,7 @@
 
   function renderAllTrees() {
     ensureState();
-    if(window.LifeRPGTalentTreeGraph?.refresh){window.LifeRPGTalentTreeGraph.refresh();return;}
+    if(window.LifeRPGTalentTreeGraph?.scheduleRefresh){window.LifeRPGTalentTreeGraph.scheduleRefresh();return;}
     for (const realm of REALM_ORDER) renderTree(realm);
     skills.refreshTalentHub?.();
   }
