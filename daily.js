@@ -2446,7 +2446,7 @@
   }
 
   function isEligibleBook(book) {
-    if (!book?.id || !book.title || !(book.status==="reading" || (["owned","want"].includes(book.status) && (book.ownership === "owned" || (book.status === "owned" && book.ownership !== "unowned"))))) return false;
+    if (!book?.id || !book.title || !(["reading","paused"].includes(book.status) || (["owned","want"].includes(book.status) && (book.ownership === "owned" || (book.status === "owned" && book.ownership !== "unowned"))))) return false;
     if (!book.kind || book.kind === "book") return !(Number(book.totalPages) > 0 && Number(book.currentPage) >= Number(book.totalPages));
     const volumes = book.kind !== "fanfiction" && book.progressUnit === "volumes";
     const current = Number(volumes ? book.currentVolume : book.currentChapter) || 0;
