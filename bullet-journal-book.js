@@ -79,6 +79,11 @@
     if(present(health.mood)&&!present(entry.mood)&&!present(check.mood))add("symptoms","Mood: "+health.mood+" · Health Journal",{label:"Mood",title:String(health.mood)});
     const events=(root.rewardLedger?.events||[]).filter(e=>e&&onDay(e.at,key));
     const eventById=new Map(events.map(e=>[e.id,e]));
+    // Corrected check-ins are not recorded as current Habit activity; keep the
+    // original completion and reward receipt in the canonical save/ledger.
+    const corrected=(root.habits?.completions||[]).filter(c=>c.date===key&&window.LifeRPGHabits?.isCompletionCorrected?.(c.habitId,key));
+    const correctedIds=new Set(corrected.flatMap(c=>[c.rewardEventId,"habit-"+(c.id||c.habitId)+"-"+c.date]).filter(Boolean));
+    const correctedSources=new Set(corrected.map(c=>c.habitId+":"+key));
     const fallback=events.map(e=>({id:e.id,rewardEventId:e.id,source:e.source,title:e.label,duplicate:e.duplicate}));
     const rows=(window.LifeRPGActivityLog?.collectRows?.(key)||fallback).slice().sort((a,b)=>Number(a.id===a.rewardEventId)-Number(b.id===b.rewardEventId));
     const nativeIds=new Set(rows.filter(r=>!r.source||r.id!==r.rewardEventId).map(r=>r.rewardEventId).filter(Boolean));
@@ -101,6 +106,7 @@
     }
     for(const row of rows){
       const id=String(row.id||""),source=String(row.source||eventById.get(row.rewardEventId)?.source||""),event=eventById.get(row.rewardEventId);
+      if(correctedIds.has(id)||correctedIds.has(row.rewardEventId)||(source==="habit"&&correctedSources.has(event?.sourceId)))continue;
       if(!present(row.title)||linkedCompletion.has(id)||soundIds.has(row.rewardEventId)||seen.has(id))continue;
       if(row.rewardEventId&&seen.has("reward:"+row.rewardEventId))continue;
       if(linkedHome.get(id)&&eventById.has(linkedHome.get(id)))continue;

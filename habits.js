@@ -105,7 +105,7 @@
     let changed = false;
 
     store.completions.forEach(log => {
-      if (!log || !recentDates.has(log.date) || Number(log.coins || 0) > 0) return;
+      if (!log || !recentDates.has(log.date) || Number(log.coins || 0) > 0 || dayOverride(store,log.habitId,log.date)) return;
       const original = events.find(event => event?.id === log.rewardEventId);
       if (Number(original?.coins || 0) > 0) {
         log.coins = Number(original.coins);
@@ -169,6 +169,12 @@
 
     els.logDate?.addEventListener("change", () => {
       if (validLogDate(els.logDate.value)) selectedHistoryDate = els.logDate.value;
+      render();
+    });
+    document.addEventListener("change", event => {
+      const field=event.target.closest?.("[data-habit-day-status]");
+      if(!field)return;
+      setDayStatus(field.dataset.habitDayStatus,field.dataset.habitDate,field.value);
       render();
     });
     document.addEventListener("click", event => {
@@ -565,6 +571,47 @@
     return "evening";
   }
 
+  // The original completion/ledger record is an immutable reward receipt.
+  // Corrections change only the effective dated Habit status, never pay again.
+  function dayStatusKey(id,date){return id+":"+date;}
+  function dayOverride(store,id,date){
+    const value=store.dayStatusV1?.[dayStatusKey(id,date)];
+    return value==="incomplete"||value==="missing"?value:null;
+  }
+  function changeOverride(store,id,date,value){
+    const marks={...(store.dayStatusV1||{})},key=dayStatusKey(id,date);
+    if(value)marks[key]=value;else delete marks[key];
+    store.dayStatusV1=marks;
+  }
+  function canEditDay(habit,date,store=habitState()){
+    if(!habit||habit.active===false||habit.linkedQuestId||!validLogDate(date)||!isTrackableOnDate(habit,date)||!isScheduledOnDate(habit,date))return false;
+    const raw=store.completions.find(c=>c.habitId===habit.id&&c.date===date);
+    return !raw||Number(raw.timestamp||0)>=Number(habit.trackingFrom||0);
+  }
+  function saveDayOverride(store,id,date,value){
+    const old=store.dayStatusV1;
+    changeOverride(store,id,date,value);
+    let saved=false;
+    try{saved=app.saveState({source:"habit-day-status",recoverOnFailure:false,suppressUiRefresh:false})!==false;}catch{}
+    if(!saved){
+      if(old===undefined)delete store.dayStatusV1;else store.dayStatusV1=old;
+      render();return false;
+    }
+    app.renderAll?.();render();return true;
+  }
+  function setDayStatus(id,date,status){
+    const store=habitState(),habit=store.items.find(h=>h.id===id);
+    if(!["done","incomplete","missing"].includes(status)||!canEditDay(habit,date,store))return false;
+    const raw=store.completions.find(c=>c.habitId===id&&c.date===date),mark=dayOverride(store,id,date);
+    if(status==="done"){
+      if(raw)return mark?saveDayOverride(store,id,date,null):true;
+      return completeHabit(id,date)===true;
+    }
+    // A blank without any prior record needs no saved override.
+    const next=status==="missing"&&!raw?null:status;
+    if(next===mark)return true;
+    return saveDayOverride(store,id,date,next);
+  }
   function historicalLog(habit,dateKey) {
     return habitState().completions.find(c => c.habitId === habit.id && c.date === dateKey);
   }
@@ -576,6 +623,9 @@
     const statusClass = archived ? "archived" : canComplete ? "ready" : completedOnDate ? "done-today" : "waiting";
     const historical = dateKey !== todayKey();
     const dateWord = dateWordFor(dateKey);
+    const mark=dayOverride(habitState(),habit.id,dateKey);
+    const status=completedOnDate?"done":mark==="incomplete"?"incomplete":"missing";
+    const statusControl=canEditDay(habit,dateKey)?`<label class="habit-day-status-j2">Day status <select data-habit-day-status="${escapeHtml(habit.id)}" data-habit-date="${escapeHtml(dateKey)}" aria-label="Day status for ${escapeHtml(habit.name)}">${[["missing","No entry"],["done","Done"],["incomplete","Not done"]].map(([value,label])=>`<option value="${value}" ${status===value?"selected":""}>${label}</option>`).join("")}</select></label>`:"";
 
     let actionHtml;
     if (archived) {
@@ -585,7 +635,7 @@
       const canLaunch = !historical && Boolean(quest);
       actionHtml = `<button class="primary-button habit-linked-launch-v32" type="button" data-habit-run-quest="${escapeHtml(habit.id)}" ${canLaunch ? "" : "disabled"}>${completedOnDate ? "✓ Heute erfasst" : isMinuteQuest(quest) ? "▶ Quest-Timer starten" : "↗ Quest öffnen"}</button>`;
     } else if (canComplete) {
-      actionHtml = `<button class="primary-button habit-complete-button-v1" type="button" data-habit-complete="${escapeHtml(habit.id)}" data-habit-date="${escapeHtml(dateKey)}">✓ ${historical ? "Log for this date" : "Log done"} · +${formatEnergy(reward)} 🔥</button>`;
+      actionHtml = `<button class="primary-button habit-complete-button-v1" type="button" data-habit-complete="${escapeHtml(habit.id)}" data-habit-date="${escapeHtml(dateKey)}">✓ ${snapshot.restoring ? "Restore check-in (no new reward)" : (historical ? "Log for this date" : "Log done")+" · +"+formatEnergy(reward)+" 🔥"}</button>`;
     } else {
       actionHtml = `<button class="secondary-button" type="button" disabled>${completedOnDate ? `Logged ${dateWord} ✓` : escapeHtml(timingText)}</button>`;
     }
@@ -631,6 +681,7 @@
           <div class="habit-reward-current-v1"><small>${historical ? "BACKFILL CLEAR" : "NEXT CLEAR"}</small><strong>${formatEnergy(reward)} 🔥 · ${Number(snapshot.coinReward || 0)} 🪙</strong></div>
         </div>`}
 
+        ${statusControl}
         ${log?.backfilled && log.loggedAt ? `<small>Backfilled on ${escapeHtml(new Date(log.loggedAt).toLocaleString())}</small>` : ""}
         <footer class="habit-card-footer-v1">
           <span class="habit-no-penalty-v1">${habit.linkedQuestId ? "Dein Quest-/Zeitlog erfüllt das Habit automatisch." : historical ? "Backfills keep the original completion date and the actual logging timestamp." : streak ? "Keep going for a larger bonus." : "Fresh start. Nothing was lost."}</span>
@@ -651,7 +702,7 @@
     const periodComplete = inPeriod.length >= target;
     const scheduleAllowsDate = isScheduledOnDate(habit, dateKey);
     const trackable = isTrackableOnDate(habit, dateKey);
-    const canComplete = habit.active !== false && trackable && scheduleAllowsDate && !completedOnDate && !habitState().completions.some(c => c.habitId === habit.id && c.date === dateKey); // Weekly/monthly extras allowed after goal.
+    const canComplete = habit.active !== false && trackable && scheduleAllowsDate && !completedOnDate && (!historicalLog(habit,dateKey) || (Boolean(dayOverride(habitState(),habit.id,dateKey)) && canEditDay(habit,dateKey))); // Weekly/monthly extras allowed after goal.
     const streak = calculateStreak(habit, completions, dateKey);
     const candidate = canComplete && !habit.linkedQuestId ? candidateCompletion(habit, period, dateKey) : null;
     const candidateCompletions = candidate ? [...completions, candidate] : completions;
@@ -673,10 +724,12 @@
       storyEnergyBase: rawReward,
       at: previewAt
     });
-    const reward = habit.linkedQuestId ? 0 : (preview ? Number(preview.storyEnergy || 0) : rawReward);
+    const restoring=Boolean(historicalLog(habit,dateKey)&&dayOverride(habitState(),habit.id,dateKey));
+    const reward = habit.linkedQuestId || restoring ? 0 : (preview ? Number(preview.storyEnergy || 0) : rawReward);
 
     return {
       habit,
+      restoring,
       dateKey,
       streak,
       candidateStreak,
@@ -691,7 +744,7 @@
       rawReward,
       baseReward,
       multiplier,
-      coinReward: Number(preview?.coins ?? coinReward),
+      coinReward: restoring?0:Number(preview?.coins ?? coinReward),
       coinMultiplier,
       nextSort: nextSortValue(habit, dateKey)
     };
@@ -717,6 +770,9 @@
     const today = todayKey();
     if (!validLogDate(requestedDateKey)) return false;
     const dateKey = requestedDateKey;
+    if(historicalLog(habit,dateKey)&&dayOverride(state.habits,habitId,dateKey)){
+      return canEditDay(habit,dateKey,state.habits)&&saveDayOverride(state.habits,habitId,dateKey,null);
+    }
     const snapshot = snapshotForHabit(habit, dateKey);
     if (!snapshot.canComplete) return;
 
@@ -796,6 +852,7 @@
     provisional.deduped = Boolean(reward.deduped);
 
     state.habits.completions.push(provisional);
+    if(dayOverride(state.habits,habitId,dateKey))changeOverride(state.habits,habitId,dateKey,null);
     const daypartBonus = maybeAwardDaypartClear(normalizedDaypart(habit), dateKey);
 
     if (!persist(dateKey === today ? "habit-complete" : "habit-backfill")) return false;
@@ -1257,7 +1314,8 @@
 
   function completionsForHabit(habit) {
     const trackingFrom = Number(habit.trackingFrom || 0);
-    const manual = habitState().completions.filter(c => c.habitId === habit.id && Number(c.timestamp || 0) >= trackingFrom);
+    const store=habitState();
+    const manual = store.completions.filter(c => c.habitId === habit.id && Number(c.timestamp || 0) >= trackingFrom && !dayOverride(store,habit.id,c.date));
     if (!habit.linkedQuestId) return manual;
     const merged = new Map();
     [...manual, ...linkedCompletionsForHabit(habit)].forEach(c => { if (!merged.has(c.date)) merged.set(c.date, c); });
@@ -1638,24 +1696,34 @@
       d.setDate(d.getDate()+offset);
       return formatDateKey(d);
     });
-    const start=days[0],end=days[6],current=todayKey();
-    const habits=(habitState().items||[]).filter(habit=>habit&&habit.id).map(habit=>{
+    return trackerDays(days);
+  }
+  function getJournalTrackerMonth(dateKey=todayKey()){
+    const date=parseDateKey(dateKey);
+    if(!Number.isFinite(date.getTime()))return {days:[],habits:[],count:0};
+    const year=date.getFullYear(),month=date.getMonth();
+    return trackerDays(Array.from({length:new Date(year,month+1,0,12).getDate()},(_,i)=>formatDateKey(new Date(year,month,i+1,12))));
+  }
+  function trackerDays(days){
+    const start=days[0],end=days[days.length-1],current=todayKey(),store=habitState();
+    const habits=store.items.filter(habit=>habit&&habit.id).map(habit=>{
       const completions=completionsForHabit(habit);
       const doneDates=new Set(completions.map(item=>item.date));
-      const within=completions.filter(item=>item.date>=start&&item.date<=end);
-      if(habit.active===false&&!within.length)return null;
+      const within=completions.some(item=>item.date>=start&&item.date<=end);
+      const recorded=days.some(key=>dayOverride(store,habit.id,key));
+      if(habit.active===false&&!within&&!recorded)return null;
       const cells=days.map(key=>{
         if(doneDates.has(key))return "done";
         if(key>current)return "future";
         if(!isTrackableOnDate(habit,key))return "before";
         if(!isScheduledOnDate(habit,key))return "off";
+        if(dayOverride(store,habit.id,key)==="incomplete")return "incomplete";
         return "open";
       });
-      return {
-        id:habit.id,name:String(habit.name||"Unnamed habit"),
-        realm:habit.realm||"Health",schedule:scheduleLabel(habit),
-        cells,checkIns:cells.filter(cell=>cell==="done").length
-      };
+      return {id:habit.id,name:String(habit.name||"Unnamed habit"),realm:habit.realm||"Health",
+        schedule:scheduleLabel(habit),linked:Boolean(habit.linkedQuestId),cells,
+        editable:days.map(key=>canEditDay(habit,key,store)),
+        checkIns:cells.filter(cell=>cell==="done").length};
     }).filter(Boolean);
     return {start,end,days,habits,count:habits.reduce((total,habit)=>total+habit.checkIns,0)};
   }
@@ -1695,7 +1763,8 @@
     completeFromJournal,
     getHabits: () => habitState().items.map(item => ({ ...item })),
     getCompletions: () => habitState().completions.map(item => ({ ...item })),
-    getJournalTrackerWeek,
+    getJournalTrackerWeek,getJournalTrackerMonth,setDayStatus,
+    isCompletionCorrected:(id,date)=>Boolean(dayOverride(habitState(),id,date)),
     // Read-only companion candidates reuse the exact Habit schedule/period checks.
     getDueForCompanion: (dateKey = todayKey()) => habitState().items
       .filter(habit => habit.active !== false && isTrackableOnDate(habit, dateKey))

@@ -20,8 +20,8 @@
     if(index<0)return null;
     return (week.habits||[]).map(h=>({
       id:h.id,linkedQuestId:linked.has(h.id),name:String(h.name||"Unnamed habit"),schedule:String(h.schedule||""),
-      state:h.cells?.[index]||"before"
-    })).filter(h=>h.state==="done"||h.state==="open");
+      state:h.cells?.[index]||"before",editable:h.editable?.[index]===true
+    })).filter(h=>h.state==="done"||h.state==="open"||h.state==="incomplete");
   }
   function slot() {
     if(previewMode&&!owned()&&previewSlot)return previewSlot;
@@ -36,7 +36,7 @@
   }
   function rowMarkup(h,date) {
     const done=h.state==="done";
-    const canLog=!done&&(date===today()||date===yesterday());
+    const canLog=!done&&(h.editable||(h.linkedQuestId&&date===today()));
     const action=canLog?"data-bj-daily-log":"data-bj-daily-open";
     const label=canLog?(h.linkedQuestId&&date===today()?"Open linked Quest for ":"Log ")+h.name:
       (done?"Already logged: ":"View Habit: ")+h.name;
@@ -46,7 +46,7 @@
       '<small class="bj-daily-mini-frequency">'+safe(h.schedule)+'</small>'+
       '<button type="button" class="bj-daily-mini-check" '+action+'="'+safe(h.id)+'" '+
         'data-bj-habit-date="'+safe(date)+'" aria-label="'+safe(label)+'" title="'+safe(label)+'">'+
-        (done?"✓":h.linkedQuestId&&date===today()?"↗":"·")+'</button>'+
+        (done?"✓":h.state==="incomplete"?"○":h.linkedQuestId&&date===today()?"↗":"·")+'</button>'+
       '</li>';
   }
   function render(date=book.getDate()) {
@@ -71,7 +71,7 @@
          visible.length?'<ul class="bj-daily-mini-rows" aria-label="Daily habit status">'+visible.map(h=>rowMarkup(h,date)).join("")+'</ul>':
            '<p class="bj-daily-mini-empty">No scheduled habits on this page. A quiet day is still a page worth keeping.</p>')+
         (layoutVisible&&all?.length>8?'<button type="button" data-bj-daily-more class="bj-daily-mini-more">'+(expanded?'Show fewer':('Show all '+all.length))+' habits</button>':'')+
-        '<div class="bj-daily-mini-legend"><span>✓ Logged</span><span>· Not logged</span></div>'
+        '<div class="bj-daily-mini-legend"><span>✓ Done</span><span>○ Not done</span><span>· No entry</span></div>'
         :'<p class="bj-daily-mini-muted">Tracker folded away for now.</p>')+
       (layoutVisible?
        '<div class="bj-daily-mini-footer"><button type="button" data-bj-daily-move>Move '+(slot()==="above"?"below":"above")+' moments ↕</button>'+
