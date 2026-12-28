@@ -753,3 +753,59 @@ class JournalBookBrowserTests(unittest.TestCase):
         self.assertEqual(long.strip(),p.evaluate("LifeRPGApp.getState().journal.entries['2020-04-17'].yearQuestion"))
         self.assertEqual("Keep note",p.evaluate("LifeRPGApp.getState().journal.entries['2018-04-17'].bookNote"))
         self.assertEqual("**Leap answer**",p.evaluate("LifeRPGApp.getState().journal.entries['2020-02-29'].yearQuestion"))
+
+    def test_j4_recap_modules_historical_corrections_and_reflections(self):
+        p=self.page
+        self.html=self.html.replace('<link rel="stylesheet" href="/book-journal.css">',
+            '<link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/bullet-journal-book.css">'
+            '<link rel="stylesheet" href="/book-journal.css">')
+        self.html=self.html.replace('<script src="/bullet-journal-book.js"></script>',
+            '<script src="/habits.js"></script><script src="/bullet-journal-book.js"></script>')
+        p.set_viewport_size({"width":1440,"height":950})
+        p.reload(wait_until="domcontentloaded")
+        p.add_style_tag(content="#mobileCloudGate{display:none!important}.life-rpg-hydrating body{visibility:visible!important}")
+        p.evaluate("""()=>{
+          const s=LifeRPGApp.getState();
+          s.habits={schemaVersion:4,items:[{id:'j4-habit',name:'Gentle walk',active:true,realm:'Health',daypart:'anytime',effort:'low',schedule:{type:'daily'},createdDate:'2020-02-01',scheduleStartDate:'2020-02-01',trackingFrom:1}],completions:[],reminders:{}};
+          s.bookLibrary={items:[{id:'j4-book',title:'Reading tale',status:'reading',role:'fun'}],logs:[{id:'j4-read',bookId:'j4-book',date:'2020-02-29',at:Date.parse('2020-03-05T12:00:00'),pages:20,minutes:15}]};
+          s.journal.entries['2020-02-29']={date:'2020-02-29',bookNote:'Old daily note'};
+          s.journal.periodReflectionsV1={weekly:{'2020-02-24':{text:'**Keep weekly**'}},monthly:{'2020-02-01':{text:'Keep monthly'}}};
+          LifeRPGHabits.setDayStatus('j4-habit','2020-02-29','done');
+          LifeRPGApp.saveState();LifeRPGBulletJournalBook.openWeekly('2020-02-29');
+        }""")
+        week="#bjBookWeeklySpread"
+        recap="#bjBookWeekRecap"
+        p.locator(week).wait_for(state="visible")
+        self.assertEqual(p.locator(recap+" .bj-recap-date").count(),7)
+        self.assertIn("20",p.locator(recap+" [data-recap-feature=book]").inner_text())
+        self.assertIn("Done",p.locator(recap+" [data-recap-feature=habit]").inner_text())
+        self.assertEqual("Keep weekly",p.locator("#bjBookWeekReflectionText strong").inner_text())
+        self.assertTrue(p.locator(week+" .bj-book-recorded #bjBookWeekReflectionText").count())
+        p.locator(week+" .bj-recap-options summary").click()
+        p.locator(week+" [data-bj-recap-module=book]").uncheck()
+        self.assertEqual(0,p.locator(recap+" [data-recap-feature=book]").count())
+        p.evaluate("LifeRPGBulletJournalBook.openMonth('2020-02-29')")
+        month="#bjBookMonthlySpread"
+        mr="#bjBookMonthRecap"
+        self.assertEqual(p.locator(mr+" .bj-recap-date").count(),29)
+        self.assertIn("20",p.locator(mr+" [data-recap-feature=book]").inner_text())
+        p.evaluate("""()=>{
+          LifeRPGApp.getState().bookLibrary.logs[0].pages=7;
+          LifeRPGHabits.setDayStatus('j4-habit','2020-02-29','incomplete');
+          LifeRPGApp.saveState();
+          window.dispatchEvent(new Event('life-rpg:render'));
+        }""")
+        p.wait_for_function("document.querySelector('#bjBookMonthRecap [data-recap-feature=book] .bj-recap-metrics').querySelectorAll('strong')[1].textContent==='7'")
+        self.assertEqual("Keep monthly",p.locator("#bjBookMonthReflectionText").inner_text())
+        self.assertEqual(1,p.evaluate("LifeRPGBulletJournalBook.projectPeriod('monthly','2020-02-01').habits.incomplete"))
+        p.set_viewport_size({"width":390,"height":844})
+        self.assertTrue(p.locator(month).evaluate("el=>el.getBoundingClientRect().width<=innerWidth+2"))
+        p.reload(wait_until="domcontentloaded")
+        p.add_style_tag(content="#mobileCloudGate{display:none!important}")
+        p.evaluate("LifeRPGBulletJournalBook.openWeekly('2020-02-29')")
+        self.assertEqual(0,p.locator(recap+" [data-recap-feature=book]").count())
+        self.assertEqual("Keep weekly",p.locator("#bjBookWeekReflectionText strong").inner_text())
+        p.evaluate("LifeRPGBulletJournalBook.openMonth('2020-02-29')")
+        self.assertIn("7",p.locator(mr+" [data-recap-feature=book]").inner_text())
+        self.assertEqual("Keep monthly",p.locator("#bjBookMonthReflectionText").inner_text())
+        self.assertEqual("Old daily note",p.evaluate("LifeRPGApp.getState().journal.entries['2020-02-29'].bookNote"))

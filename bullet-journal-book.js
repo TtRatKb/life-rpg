@@ -4,7 +4,7 @@
   const app = window.LifeRPGApp;
   const journal = window.LifeRPGJournal;
   if (!app?.getState || !app?.saveState || !journal?.getEntry || window.LifeRPGBulletJournalBook) return;
-  const VERSION = "0.31.4-refocus-journal1";
+  const VERSION = "0.31.4-j4";
   const htmlEscape = value => String(value ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
   const get = id => document.getElementById(id);
   const dateKey = d => [d.getFullYear(), String(d.getMonth()+1).padStart(2,"0"), String(d.getDate()).padStart(2,"0")].join("-");
@@ -48,11 +48,11 @@
       (id==="symptoms"&&(!window.LifeRPGCloudStatus||window.LifeRPGCloudLocalOnly===true)&&app.getState().journal?.dailyOverviewModulesV1?.symptoms===true);
     return app.getState().journal?.dailyOverviewModulesV1?.[id]!==false;
   }
-  function projectDay(key,visual=false){
+  function projectDay(key,visual=false,enabled=moduleEnabled){
     const root=app.getState(),entry=entryFor(key),check=root.dailyPlanner?.days?.[key]?.checkIn||{};
     const groups=new Map(), visuals=new Map();
     const add=(id,text,cardItem)=>{
-      if(!present(text)||!moduleEnabled(id))return;
+      if(!present(text)||!enabled(id))return;
       if(!groups.has(id))groups.set(id,[]);
       groups.get(id).push(String(text));
       if(visual){
@@ -65,7 +65,7 @@
       if(present(value))add("checkin",label+": "+value+" · "+(present(entry[field])?"Journal / check-in":"Daily Check-in"),{label,title:String(value)});
     }
     const body=entry.health||check.health;
-    if(moduleEnabled("symptoms")&&body){
+    if(enabled("symptoms")&&body){
       const labels={headache:"Headache / migraine",backPain:"Back pain",stomachPain:"Stomach / abdominal pain",periodCramps:"Period cramps",muscleSoreness:"Muscle soreness",exhaustion:"Exhaustion",fatigue:"Fatigue",coldFlu:"Cold / flu symptoms",nausea:"Nausea",other:"Other"};
       const bits=[...(Array.isArray(body.symptoms)?body.symptoms.map(s=>labels[s]).filter(Boolean):[]),body.other,["mild","moderate","strong"].includes(body.impact)?body.impact+" physical impact":null,body.illness==="yes"?"Felt ill":null,body.sickLeave==="yes"?"Called in sick":null].filter(present);
       if(bits.length)add("symptoms",bits.join(" · ")+" · Daily Check-in",{title:bits.join(" · ")});
@@ -133,25 +133,109 @@
     }
     return Object.keys(MODULES).filter(id=>groups.has(id)).map(id=>({id,label:MODULES[id],items:groups.get(id),...(visual?{visualItems:visuals.get(id)}:{})}));
   }
-  // Weekly/monthly recaps use exactly the same dated, filtered projections as daily pages.
+  // Preferences affect only the recap. Sensitive Health data always follows
+  // the existing account/consent gate; the free tracker tools remain available.
+  function periodModuleEnabled(kind,id){
+    const value=app.getState().journal?.periodRecapModulesV1?.[kind]?.[id];
+    if(id==="health"||id==="symptoms")return moduleEnabled(id)&&value!==false;
+    return typeof value==="boolean"?value:moduleEnabled(id);
+  }
+  function setPeriodModule(kind,id,enabled){
+    if(!["weekly","monthly"].includes(kind)||!Object.hasOwn(MODULES,id)||typeof enabled!=="boolean")return false;
+    const root=app.getState(),old=root.journal?.periodRecapModulesV1;
+    if(!root.journal)return false;
+    if((id==="health"||id==="symptoms")&&enabled&&!moduleEnabled(id))return false;
+    root.journal.periodRecapModulesV1={...old,[kind]:{...old?.[kind],[id]:enabled}};
+    try{
+      if(app.saveState({source:"journal-recap-modules",recoverOnFailure:false,suppressUiRefresh:true})===false)throw Error("Could not save recap settings.");
+    }catch{
+      if(old===undefined)delete root.journal.periodRecapModulesV1;else root.journal.periodRecapModulesV1=old;
+      return false;
+    }
+    return true;
+  }
+  function recapOptions(kind){
+    return '<details class="bj-recap-options"><summary>Recap modules</summary><div>'+Object.entries(MODULES).map(([id,label])=>
+      '<label><input type="checkbox" data-bj-recap-kind="'+kind+'" data-bj-recap-module="'+id+'"> '+htmlEscape(label)+'</label>').join("")+
+      '</div><small>Weekly and monthly choices are independent. Health and symptoms also require their usual daily overview permissions.</small><span role="status"></span></details>';
+  }
+  // Aggregate canonical data, never create daily entries or alter rewards.
+  // Local calendar dates (including backdated reading logs) are authoritative.
   function projectPeriod(kind,key,asOf=today()){
     const start=kind==="weekly"?monday(key):kind==="monthly"?monthStart(key):null;
     if(!start||!dayDate(asOf))return null;
     const end=kind==="weekly"?weekDate(start,6):shifted(shiftMonth(start,1),-1);
-    const groups=new Map(),days=[];
+    const enabled=id=>periodModuleEnabled(kind,id),root=app.getState();
+    const groups=new Map(),timeline=[],activeDays=new Set();
     for(let date=start;date<=end;date=shifted(date,1)){
-      if(date>asOf)continue;
-      const data=projectDay(date);
-      if(!data.length)continue;
-      days.push(date);
-      for(const group of data){
+      const day={date,future:date>asOf,modules:[]};timeline.push(day);
+      if(day.future)continue;
+      for(const group of projectDay(date,false,enabled)){
+        activeDays.add(date);day.modules.push(group.id);
         if(!groups.has(group.id))groups.set(group.id,{id:group.id,label:group.label,days:[],records:0});
         const item=groups.get(group.id);
         item.days.push({date,items:group.items});
         item.records+=group.items.length;
       }
     }
-    return {start,end,days,groups:Object.keys(MODULES).filter(id=>groups.has(id)).map(id=>groups.get(id))};
+    const byDay=new Map(timeline.map(d=>[d.date,d]));
+    const mark=(date,id)=>{const d=byDay.get(date);if(d&&!d.future){activeDays.add(date);if(!d.modules.includes(id))d.modules.push(id);}};
+    let habits=null,reading=null;
+    if(enabled("habit")){
+      const tracker=window.LifeRPGHabits?.[kind==="weekly"?"getJournalTrackerWeek":"getJournalTrackerMonth"]?.(start);
+      if(tracker){
+        const counts={done:0,incomplete:0,open:0},rows=[];
+        for(const h of tracker.habits||[]){
+          const row={id:h.id,name:h.name,done:0,incomplete:0,open:0};
+          (tracker.days||[]).forEach((date,i)=>{
+            const cell=h.cells?.[i];
+            if(date<start||date>end||date>asOf||!Object.hasOwn(counts,cell))return;
+            row[cell]++;counts[cell]++;
+            if(cell!=="open")mark(date,"habit");
+          });
+          if(row.done||row.incomplete||row.open)rows.push(row);
+        }
+        habits={...counts,rows};
+      }
+    }
+    if(enabled("book")){
+      const library=root.bookLibrary,books=new Map((library?.items||[]).map(b=>[b.id,b])),seen=new Set(),rows=new Map();
+      const totals={sessions:0,pages:0,minutes:0,chapters:0,volumes:0};
+      const nonNegative=value=>Number.isFinite(Number(value))?Math.max(0,Number(value)):0;
+      for(const log of library?.logs||[]){
+        if(!log||log.id&&seen.has(log.id))continue;
+        const date=dayDate(log.date)?log.date:dateKey(new Date(log.at));
+        if(!byDay.has(date)||date>asOf)continue;
+        if(log.id)seen.add(log.id);
+        const id=log.bookId||"",book=books.get(id);
+        if(!rows.has(id))rows.set(id,{id,title:String(book?.title||log.title||"Reading log"),sessions:0,pages:0,minutes:0,chapters:0,volumes:0});
+        const row=rows.get(id);
+        const values={sessions:1,pages:nonNegative(log.pages),minutes:nonNegative(log.minutes),chapters:nonNegative(log.chapters),volumes:nonNegative(log.volumes)};
+        for(const field of Object.keys(totals)){totals[field]+=values[field];row[field]+=values[field];}
+        mark(date,"book");
+      }
+      reading={...totals,rows:[...rows.values()].sort((a,b)=>b.sessions-a.sessions||a.title.localeCompare(b.title))};
+    }
+    return {start,end,days:[...activeDays].sort(),timeline,habits,reading,groups:Object.keys(MODULES).filter(id=>groups.has(id)).map(id=>groups.get(id))};
+  }
+  function recapMarkup(data){
+    const number=n=>Number(n.toFixed(1)).toLocaleString();
+    const periodDays=data.timeline.filter(d=>!d.future);
+    const timeline='<div class="bj-recap-timeline" aria-label="Recorded moments by date">'+data.timeline.map(d=>{
+      const label=dayDate(d.date).toLocaleDateString(undefined,{weekday:"short",day:"numeric",month:"short"});
+      const state=d.future?"Upcoming":d.modules.length?d.modules.map(id=>MODULES[id]).join(", "):"No recorded data";
+      return '<button type="button" class="bj-recap-date'+(d.modules.length?' has-data':'')+'" '+(d.future?'disabled':'data-bj-period-day="'+d.date+'"')+' title="'+htmlEscape(label+": "+state)+'" aria-label="'+htmlEscape(label+": "+state)+'">'+dayDate(d.date).getDate()+'<span aria-hidden="true">'+(d.future?'–':d.modules.length?'●':'·')+'</span></button>';
+    }).join("")+'</div>';
+    const metric=(n,label)=>'<div class="bj-recap-metric"><strong>'+number(n)+'</strong><span>'+label+'</span></div>';
+    const h=data.habits,r=data.reading;
+    const habits=h&&(h.done||h.incomplete||h.open)?'<section class="bj-recap-feature" data-recap-feature="habit"><h3>Little rituals</h3><div class="bj-recap-metrics">'+metric(h.done,"Done")+metric(h.incomplete,"Not done")+metric(h.open,"No entry")+'</div>'+
+      '<details data-period-group="habit-counts"><summary>By habit</summary><ul>'+h.rows.map(row=>'<li><span>'+htmlEscape(row.name)+'</span><span>'+row.done+' done · '+row.incomplete+' not done · '+row.open+' no entry</span></li>').join("")+'</ul></details></section>':"";
+    const reading=r&&r.sessions?'<section class="bj-recap-feature" data-recap-feature="book"><h3>Between the pages</h3><div class="bj-recap-metrics">'+metric(r.sessions,"Reading sessions")+metric(r.pages,"Pages logged")+metric(r.minutes,"Minutes logged")+(r.chapters?metric(r.chapters,"Chapters"):"")+(r.volumes?metric(r.volumes,"Volumes"):"")+'</div><details data-period-group="reading-counts"><summary>Books in this period</summary><ul>'+r.rows.map(row=>'<li><span>'+htmlEscape(row.title)+'</span><span>'+number(row.sessions)+' sessions'+(row.pages?' · '+number(row.pages)+' pages':'')+(row.minutes?' · '+number(row.minutes)+' min':'')+(row.chapters?' · '+number(row.chapters)+' chapters':'')+(row.volumes?' · '+number(row.volumes)+' volumes':'')+'</span></li>').join("")+'</ul></details></section>':"";
+    const max=Math.max(1,periodDays.length);
+    const groups=data.groups.map(group=>'<details class="bj-period-group" data-period-group="'+htmlEscape(group.id)+'"><summary><strong>'+htmlEscape(group.label)+'</strong><span>'+group.days.length+' '+(group.days.length===1?'day':'days')+' · '+group.records+' recorded '+(group.records===1?'item':'items')+'</span><span class="bj-recap-bar" aria-hidden="true"><i style="width:'+Math.round(group.days.length/max*100)+'%"></i></span></summary>'+
+      group.days.map(day=>'<div class="bj-period-day"><button type="button" data-bj-period-day="'+day.date+'">'+htmlEscape(dayDate(day.date).toLocaleDateString(undefined,{weekday:"short",day:"numeric",month:"short"}))+' ↗</button><ul>'+day.items.map(item=>'<li>'+htmlEscape(item)+'</li>').join("")+'</ul></div>').join("")+'</details>').join("");
+    return '<p class="bj-period-caption">'+(data.days.length?data.days.length+' '+(data.days.length===1?'day':'days')+' with recorded data in your selected modules.':'No recorded data in the selected modules for this period. Missing days are not missed goals.')+'</p>'+
+      timeline+'<small class="bj-recap-legend">● Recorded · · No entry'+(periodDays.length<data.timeline.length?' · – Upcoming':'')+'</small>'+habits+reading+(groups?'<h3 class="bj-recap-subtitle">Recorded moments</h3><small class="bj-recap-legend">Bars show days with recorded data, not goals.</small>'+groups:"");
   }
   function isoWeekKey(key){
     const local=dayDate(key);if(!local)return "";
@@ -178,12 +262,13 @@
     const key=periodKey(kind);if(!key)return;
     const data=projectPeriod(kind,key),prefix=periodPrefix(kind);
     if(!data)return;
-    const markup=data.groups.length?
-      '<p class="bj-period-caption">'+data.days.length+' '+(data.days.length===1?'day':'days')+' with recorded data in your selected daily modules.</p>'+
-      data.groups.map(group=>'<details class="bj-period-group" data-period-group="'+htmlEscape(group.id)+'"><summary><strong>'+htmlEscape(group.label)+'</strong><span>'+group.days.length+' '+(group.days.length===1?'day':'days')+' · '+group.records+' recorded '+(group.records===1?'item':'items')+'</span></summary>'+
-        group.days.map(day=>'<div class="bj-period-day"><button type="button" data-bj-period-day="'+day.date+'">'+htmlEscape(dayDate(day.date).toLocaleDateString(undefined,{weekday:"short",day:"numeric",month:"short"}))+' ↗</button><ul>'+day.items.map(item=>'<li>'+htmlEscape(item)+'</li>').join("")+'</ul></div>').join("")+'</details>').join("")
-      :'<p class="bj-period-caption">No recorded data in the selected modules for this period. Missing days are not missed goals.</p>';
-    setPeriodMarkup(get("bjBook"+prefix+"Recap"),markup,key);
+    setPeriodMarkup(get("bjBook"+prefix+"Recap"),recapMarkup(data),key);
+    const spread=get(kind==="weekly"?"bjBookWeeklySpread":"bjBookMonthlySpread");
+    for(const box of spread?.querySelectorAll("[data-bj-recap-module]")||[]){
+      const id=box.dataset.bjRecapModule;
+      box.checked=periodModuleEnabled(kind,id);
+      box.disabled=(id==="health"||id==="symptoms")&&!moduleEnabled(id);
+    }
     const note=periodText(app.getState(),kind,key),area=get("bjBook"+prefix+"ReflectionText");
     if(area)area.innerHTML=window.LifeRPGJournalMarkdown.render(note||"Space for your own reflection, whenever you want.");
     if(kind==="weekly"){
@@ -372,12 +457,12 @@
                 '<p>Every day has its own story. Pick a date to read or write on its page.</p>'+
               '</div>'+
               '<div class="bj-book-week-days" id="bjBookWeekDays" aria-label="Daily pages in this week"></div>'+
-              '<section class="bj-period-section"><h2>Weekly recap</h2><div id="bjBookWeekRecap"></div></section>'+
-              '<section class="bj-period-section"><h2>My reflection</h2><p id="bjBookWeekReflectionText" class="bj-period-writing"></p><button type="button" data-bj-action="week-reflection">Edit weekly reflection</button></section>'+
-              '<section class="bj-period-section"><div id="bjBookClassicReview"></div><button type="button" data-bj-action="classic-review">Open classic Weekly Review ↗</button></section>'+
+              '<section class="bj-period-section"><h2>Weekly recap</h2>'+recapOptions("weekly")+'<div id="bjBookWeekRecap"></div></section>'+
             '</div></section>'+
           '<section class="bj-book-page bj-book-recorded">'+
             '<div class="bj-book-page-inner"><small>YOUR WEEKLY COLLECTION</small>'+
+              '<section class="bj-period-section"><h2>My reflection</h2><div id="bjBookWeekReflectionText" class="bj-period-writing"></div><button type="button" data-bj-action="week-reflection">Edit weekly reflection</button></section>'+
+              '<section class="bj-period-section"><div id="bjBookClassicReview"></div><button type="button" data-bj-action="classic-review">Open classic Weekly Review ↗</button></section>'+
               '<h2 class="bj-book-week-right-title">Habit Tracker</h2>'+
               '<div id="bjBookHabitTracker" class="bj-book-habit-tracker"></div>'+
             '</div></section>'+
@@ -398,11 +483,11 @@
               '</div>'+
               '<p class="bj-month-intro">Every day belongs in the story. Tap any date to open its page.</p>'+
               '<div id="bjBookMonthCalendar" class="bj-month-calendar" aria-label="Monthly calendar of existing Habit check-ins"></div>'+
-              '<section class="bj-period-section"><h2>Monthly recap</h2><div id="bjBookMonthRecap"></div></section>'+
-              '<section class="bj-period-section"><h2>My reflection</h2><p id="bjBookMonthReflectionText" class="bj-period-writing"></p><button type="button" data-bj-action="month-reflection">Edit monthly reflection</button></section>'+
+              '<section class="bj-period-section"><h2>Monthly recap</h2>'+recapOptions("monthly")+'<div id="bjBookMonthRecap"></div></section>'+
             '</div></section>'+
           '<section class="bj-book-page bj-book-recorded"><div class="bj-book-page-inner">'+
             '<small>THE LITTLE RITUALS OF THIS MONTH</small>'+
+              '<section class="bj-period-section"><h2>My reflection</h2><div id="bjBookMonthReflectionText" class="bj-period-writing"></div><button type="button" data-bj-action="month-reflection">Edit monthly reflection</button></section>'+
             '<h2 class="bj-book-week-right-title">A month in bloom</h2>'+
             '<div id="bjBookMonthCollection" aria-label="Monthly Habit collection"></div>'+
           '</div></section>'+
@@ -465,6 +550,13 @@
     daily.classList.add("bj-responsive-notebook");
     bookView.querySelector("#bjPersonalArchive").addEventListener("change",e=>{if(e.target.value)changeDate(e.target.value);});
 
+    bookView.addEventListener("change",e=>{
+      const box=e.target.closest?.("[data-bj-recap-module]");if(!box)return;
+      const {bjRecapKind:kind,bjRecapModule:id}=box.dataset;
+      const saved=setPeriodModule(kind,id,box.checked);
+      renderPeriod(kind);
+      box.closest("details").querySelector("[role=status]").textContent=saved?"Saved":"Could not save recap settings.";
+    });
     bookView.addEventListener("click",e=>{
       const chapterButton=e.target.closest?.("[data-bj-chapter]");
       if(chapterButton){showChapter(chapterButton.dataset.bjChapter);return;}
@@ -980,5 +1072,5 @@
   window.addEventListener("beforeunload",e=>{if(dirty||pendingPrompts.size||pendingExtras.size){e.preventDefault();e.returnValue="";}});
   if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",initialize,{once:true});
   else initialize();
-  window.LifeRPGBulletJournalBook={version:VERSION,projectDay,projectPeriod,isoWeekKey,open,openReflection,openWeekly,openMonth,openCollections,openThreeYear:(date=today())=>{if(!open(date))return false;return showChapter("three-year");},close,save,changeDate,changeWeek,changeMonth,showChapter,getDate:()=>activeDay,getWeek:()=>activeWeek,getMonth:()=>activeMonth,getChapter:()=>chapter,refreshDesign:()=>{design()?.apply(activeDay,get("bjBookDailySpread"));updateOverview();},openAtelier:()=>{beginEdit();window.LifeRPGJournalAtelier?.openCurrent?.();}};
+  window.LifeRPGBulletJournalBook={version:VERSION,projectDay,projectPeriod,setPeriodModule,isoWeekKey,open,openReflection,openWeekly,openMonth,openCollections,openThreeYear:(date=today())=>{if(!open(date))return false;return showChapter("three-year");},close,save,changeDate,changeWeek,changeMonth,showChapter,getDate:()=>activeDay,getWeek:()=>activeWeek,getMonth:()=>activeMonth,getChapter:()=>chapter,refreshDesign:()=>{design()?.apply(activeDay,get("bjBookDailySpread"));updateOverview();},openAtelier:()=>{beginEdit();window.LifeRPGJournalAtelier?.openCurrent?.();}};
 })();
