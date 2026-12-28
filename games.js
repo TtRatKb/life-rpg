@@ -334,6 +334,8 @@
     });
 
     document.addEventListener("click", event => {
+      const pause = event.target.closest?.("[data-game-toggle-pause]");
+      if (pause) { togglePause(pause.dataset.gameTogglePause); return; }
       const edit = event.target.closest?.("[data-game-edit]");
       if (edit) {
         openGameDialog(edit.dataset.gameEdit);
@@ -746,6 +748,21 @@
     }
   }
 
+  function togglePause(id) {
+    const game = findGame(id);
+    if (!game || !["playing","endless","paused"].includes(game.status)) return false;
+    if (game.status === "paused") {
+      game.status = game.pausedFrom === "endless" ? "endless" : "playing";
+      delete game.pausedFrom;
+    } else {
+      game.pausedFrom = game.status;
+      game.status = "paused";
+    }
+    game.updatedAt = Date.now();
+    persist("game-pause");
+    return true;
+  }
+
   function dispatchChange(source) {
     try { window.dispatchEvent(new CustomEvent("life-rpg:game-change", { detail: { source } })); } catch { /* no-op */ }
   }
@@ -979,6 +996,7 @@
             ${game.status === "backlog" ? `<button class="primary-button" data-game-quick-log="${escAttr(game.id)}" data-game-amount="${Number(sessionAmount)}" data-game-preserve-backlog="true" type="button">${esc(playButtonLabel(game, sessionAmount).replace(/^▶ /, "▶ Try · "))}</button>` : ""}
             ${game.steamAppId && game.steamSource !== "family-manual" ? `<button class="secondary-button game-steam-sync-button-v314t" data-game-steam-sync="${escAttr(game.id)}" type="button" ${steamSyncInFlight.has(game.id) ? "disabled" : ""}>${steamSyncInFlight.has(game.id) ? "Syncing Steam…" : steamConnectionReady() ? "↻ Sync Steam" : "⚙ Set up Steam"}</button>` : ""}
             ${steamPlaytimeBaselineReviewNeeded(game) ? `<button class="text-button game-steam-baseline-review-v314bf" data-game-steam-baseline-repair="${escAttr(game.id)}" type="button">Repair playtime baseline…</button>` : ""}
+            ${["playing","endless","paused"].includes(game.status) ? `<button class="secondary-button" data-game-toggle-pause="${escAttr(game.id)}" type="button">${game.status === "paused" ? "▶ Resume game" : "Ⅱ Pause game"}</button>` : ""}
             <button class="secondary-button" data-game-log="${escAttr(game.id)}" type="button">Log session</button>
             <button class="text-button" data-game-edit="${escAttr(game.id)}" type="button">Edit details</button>
           </div>
@@ -1296,7 +1314,10 @@
       sessions: Number(existing?.sessions || 0)
     };
 
-    if (game.progressMode === "percent" && game.progress >= 100 && game.status !== "endless") game.status = "finished";
+    if (game.status === "paused" && ["playing","endless"].includes(existing?.status)) game.pausedFrom = existing.status;
+    if (existing?.status === "paused" && status === "playing" && existing.pausedFrom === "endless") game.status = "endless";
+    if (game.status !== "paused") delete game.pausedFrom;
+    if (game.progressMode === "percent" && game.progress >= 100 && !["endless","paused"].includes(game.status)) game.status = "finished";
     if (existing) {
       const index = model().items.findIndex(item => item.id === existing.id);
       if (index >= 0) model().items[index] = game;
@@ -1627,7 +1648,10 @@
     game.updatedAt = now;
     if (goalId) game.lastGoalId = goalId;
     if (progressAfter !== null) game.progress = progressAfter;
-    if (game.status === "paused" || (game.status === "backlog" && !activeLogContext.preserveBacklog)) game.status = "playing";
+    if (game.status === "paused") {
+      game.status = game.pausedFrom === "endless" ? "endless" : "playing";
+      delete game.pausedFrom;
+    } else if (game.status === "backlog" && !activeLogContext.preserveBacklog) game.status = "playing";
     if (game.progressMode === "percent" && game.progress >= 100 && game.status !== "endless") game.status = "finished";
 
     let finishReward = null;
@@ -3519,6 +3543,7 @@
       getItems: () => [...model().items],
       getLogs: id => id ? gameLogs(id) : [...model().logs],
       getGame: findGame,
+      togglePause,
       touchedToday,
       openCreate: () => openGameDialog(),
       openEdit: openGameDialog,

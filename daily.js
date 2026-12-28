@@ -733,8 +733,24 @@
         return;
       }
 
+      const seriesDone=event.target.closest?.("[data-daily-series-done]");
+      if(seriesDone){
+        const pick=todayRecord()?.picks?.find(p=>p.slot===seriesDone.dataset.dailySeriesDone && p.sourceType==="series" && ["comfort","background"].includes(p.seriesMode));
+        if(pick&&!pick.untrackedDoneAt){pick.untrackedDoneAt=Date.now();persist("daily-untracked-viewing");}
+        return;
+      }
       const series = event.target.closest?.("[data-daily-series]");
-      if (series) { window.LifeRPGSeries?.open?.(series.dataset.dailySeries, series.dataset.dailySeriesEpisode, {startWatching:true}); return; }
+      if (series) {
+        const api=window.LifeRPGSeries, item=api?.find(series.dataset.dailySeries);
+        const pick=todayRecord()?.picks?.find(p=>p.sourceType==="series"&&p.sourceId===item?.id);
+        if(pick?.seriesMode==="rewatch-start"){
+          if(!window.confirm("Start a separate tracked rewatch? Existing history stays intact."))return;
+          const result=api.startRewatch(item.id);
+          if(!result?.ok)return;
+          pick.seriesMode="episode";pick.seriesCycleId=result.cycle.id;pick.seriesEpisodeId=api.nextEpisode(item)?.id;persist("daily-series-rewatch");
+        }
+        api?.open?.(series.dataset.dailySeries,pick?.seriesEpisodeId||series.dataset.dailySeriesEpisode,{startWatching:!["comfort","background"].includes(pick?.seriesMode)});return;
+      }
       const bookLog = event.target.closest?.("[data-daily-book-log]");
       if (bookLog) {
         window.LifeRPGLibrary?.openLog?.(bookLog.dataset.dailyBookLog, {
@@ -1306,11 +1322,16 @@
     if (pick.sourceType === "series") {
       const item = window.LifeRPGSeries?.find?.(pick.sourceId);
       if (!item) return unavailablePickMarkup(pick, slot, "This series is unavailable.");
+      if(["comfort","background"].includes(pick.seriesMode)){
+        const done=pickCompletion(pick).done;
+        if(!done && seriesRecommendation(item,todayRecord()?.checkIn||{})?.mode!==pick.seriesMode)return unavailablePickMarkup(pick,slot,"This viewing preference is no longer available.");
+        return `<article class="daily-pick-v14 ${slot.className} ${done?"done":""}"><div class="daily-pick-body-v14"><small>${esc(slot.title)} · Optional</small><h3>${pick.seriesMode==="background"?"Background viewing":"Comfort rewatch"} · ${esc(item.title)}</h3><p>~${Number(pick.seriesMinutes)} min · no episode logging required</p><button class="secondary-button" data-daily-series="${escAttr(item.id)}" type="button">Open series</button> ${done?"✓ Enjoyed":`<button class="primary-button" data-daily-series-done="${escAttr(pick.slot)}" type="button">Done without episode log</button>`}</div><button class="secondary-button" data-daily-swap="${escAttr(pick.slot)}" type="button">↻ Swap</button></article>`;
+      }
       const episode = item.seasons.flatMap(s => s.episodes).find(e => e.id === pick.seriesEpisodeId);
       if (!episode) return unavailablePickMarkup(pick, slot, "This episode is unavailable.");
       const completion = pickCompletion(pick);
-      if (!completion.done && (item.archivedAt || !["want","watching","paused"].includes(item.status) || window.LifeRPGSeries.nextEpisode(item)?.id !== episode.id || item.activeCycleId !== pick.seriesCycleId)) return unavailablePickMarkup(pick, slot, "This episode is no longer the next available one. Swap this invitation.");
-      return `<article class="daily-pick-v14 ${slot.className} ${completion.done ? "done" : ""}"><div class="daily-pick-body-v14"><small>${esc(slot.title)} · Series · Optional</small><h3>Watch ${esc(window.LifeRPGSeries.label(item, episode))} of ${esc(item.title)}</h3><p>${pick.seriesMinutes ? `~${Number(pick.seriesMinutes)} min estimated` : "Duration unknown"} · ${esc(pick.reason)}</p><p>${esc(completion.progressText)}</p><button type="button" class="primary-button" data-daily-series="${escAttr(item.id)}" data-daily-series-episode="${escAttr(episode.id)}">Open episode</button></div><div class="daily-pick-actions-v14"><button class="secondary-button" type="button" data-daily-swap="${escAttr(pick.slot)}">↻ Swap</button></div></article>`;
+      if (!completion.done && (item.archivedAt || (pick.seriesMode==="rewatch-start" ? seriesRecommendation(item,todayRecord()?.checkIn||{})?.mode!=="rewatch-start" : !["want","watching","paused"].includes(item.status) || window.LifeRPGSeries.nextEpisode(item)?.id !== episode.id || item.activeCycleId !== pick.seriesCycleId))) return unavailablePickMarkup(pick, slot, "This episode is no longer the next available one. Swap this invitation.");
+      return `<article class="daily-pick-v14 ${slot.className} ${completion.done ? "done" : ""}"><div class="daily-pick-body-v14"><small>${esc(slot.title)} · Series · Optional</small><h3>Watch ${esc(window.LifeRPGSeries.label(item, episode))} of ${esc(item.title)}</h3><p>${pick.seriesMinutes ? `~${Number(pick.seriesMinutes)} min estimated` : "Duration unknown"} · ${esc(pick.reason)}</p><p>${esc(completion.progressText)}</p><button type="button" class="primary-button" data-daily-series="${escAttr(item.id)}" data-daily-series-episode="${escAttr(episode.id)}">${pick.seriesMode==="rewatch-start"?"Start tracked rewatch":"Open episode"}</button></div><div class="daily-pick-actions-v14"><button class="secondary-button" type="button" data-daily-swap="${escAttr(pick.slot)}">↻ Swap</button></div></article>`;
     }
     if (pick.sourceType === "book") {
       const book = findBook(pick.sourceId);
@@ -1356,7 +1377,7 @@
       if (!game) return unavailablePickMarkup(pick, slot, "This game is no longer in the Games shelf. Reroll this card to replace it.");
       const completion = pickCompletion(pick);
       const done = completion.done;
-      if (!isEligibleGame(game) && !done) return unavailablePickMarkup(pick, slot, "This game is no longer available for today. Reroll this card to replace it.");
+      if ((!isEligibleGame(game) || intentExclusion("game",game,todayRecord()?.checkIn||{})) && !done) return unavailablePickMarkup(pick, slot, "This game is no longer available for today. Reroll this card to replace it.");
       const role = gameRoleMeta(game.role);
       const motivation = window.LifeRPGGames?.motivationMeta?.(game.motivation) || { icon: "🙂", label: "Okay" };
       const goal = (pick.gameGoal?.amount ? pick.gameGoal : gameGoal(game, pick.slot, todayRecord()?.checkIn || {}));
@@ -2326,7 +2347,7 @@
     const intent=checkIn.intent||{}, detail=intent.detail||{}, category=intentCategory(type,item);
     const selected=Array.isArray(intent.interests)?intent.interests:[];
     const label=String(item?.name||item?.title||"").toLowerCase(), role=String(item?.systemRole||"");
-    if (!item || item.hidden || item.active===false || item.status==="paused" || item.manualStatus==="Archived")return "unavailable or paused";
+    if (!item || item.hidden || item.active===false || (item.status==="paused" && !(type==="game" && detail.gaming?.kind==="resume") && !(type==="series" && ["rewatch","comfort","background"].includes(detail.watching?.kind))) || item.manualStatus==="Archived")return "unavailable or paused";
     if(intent.mode==="none")return "no suggestions requested";
     if(intent.mode==="selected" && !selected.includes(category) && !(type==="adventure" && selected.includes("learning") && ["practical","creative"].includes(detail.learning?.kind)))return "outside selected interests";
     if(category==="home" && detail.home?.willing==="no")return "no consent to clean";
@@ -2350,16 +2371,17 @@
     if(type==="quest" && category==="reading" && detail.reading?.purpose)return "use a concrete book for the selected purpose";
     if(type==="game"){
       const pref=detail.gaming;
-      if(pref?.kind==="familiar" && item.status==="backlog")return "new game, not familiar";
+      if(pref?.kind==="familiar" && !["playing","endless"].includes(item.status))return "not a familiar active game";
+      if(pref?.kind==="resume" && item.status!=="paused")return "not a paused game";
       if(pref?.kind==="new" && item.status!=="backlog")return "not a new game";
       if(pref?.genre && ![item.genre,...(Array.isArray(item.genres)?item.genres:[])].filter(Boolean).some(g=>String(g).toLowerCase().includes(pref.genre.trim().toLowerCase())))return "genre not matched";
     }
+    if(type==="quest" && ((category==="gaming" && (detail.gaming?.kind || detail.gaming?.genre || detail.gaming?.minutes)) || (category==="watching" && detail.watching?.kind)))return "use a concrete saved title";
     if(type==="series"){
       const kind=detail.watching?.kind;
       if(kind==="continue" && item.status!=="watching")return "not currently watching";
       if(kind==="new" && item.status!=="want")return "not a new series";
-      if(kind==="rewatch" && !item.watchCycles?.some(c=>c.id===item.activeCycleId&&c.kind==="rewatch"))return "no active rewatch available";
-      if(kind==="background")return "background viewing not yet supported";
+      if(!seriesRecommendation(item,checkIn))return "no matching viewing session";
     }
     if(category==="beauty" && /new-hairstyle|makeup-look/.test(role) && !concreteQuestContext(item,checkIn))return "no suitable saved look";
     if(category==="learning" && detail.learning?.kind){
@@ -2492,7 +2514,30 @@
     return {score:(positive ? 0.8 : 0)-penalty, reason:reasons.join(" ")};
   }
 
-  function eligibleSeries() { return window.LifeRPGSeries?.eligibleItems?.() || []; }
+  function seriesRecommendation(item,checkIn={}) {
+    if (!item || item.archivedAt || item.status==="dropped" || item.motivation==="low") return null;
+    const api=window.LifeRPGSeries, kind=checkIn.intent?.detail?.watching?.kind;
+    const rewatch=item.watchCycles?.some(c=>c.id===item.activeCycleId&&c.kind==="rewatch");
+    const familiar=item.comfort || item.status==="completed" || rewatch || api?.getLogs?.().some(l=>l.seriesId===item.id&&!l.undone);
+    const budget=TIME_BUDGET[checkIn.time]??30;
+    if(kind==="background" || kind==="comfort" || (kind==="rewatch" && item.rewatchTracking===false)){
+      if(kind==="background" ? !item.backgroundSuitable : !familiar || (kind==="comfort" && !item.comfort))return null;
+      return {mode:kind==="background"?"background":"comfort",episodeId:null,cycleId:null,minutes:Math.min(20,budget)};
+    }
+    if(kind==="rewatch" && (!rewatch || !api?.nextEpisode(item))){
+      if(!familiar)return null;
+      const first=item.seasons?.filter(s=>!s.special).flatMap(s=>s.episodes.filter(e=>!e.special))[0];
+      return first?{mode:"rewatch-start",episodeId:first.id,cycleId:null,minutes:first.minutes||0}:null;
+    }
+    if(!["want","watching","paused"].includes(item.status))return null;
+    if(kind==="rewatch"&&!rewatch)return null;
+    const episode=api?.nextEpisode(item);
+    return episode?{mode:"episode",episodeId:episode.id,cycleId:item.activeCycleId,minutes:episode.minutes||0}:null;
+  }
+  function eligibleSeries(checkIn) {
+    const api=window.LifeRPGSeries;
+    return (api?.getItems?.() || api?.eligibleItems?.() || []).filter(item=>seriesRecommendation(item,checkIn));
+  }
   function scoreSeries(item, slot, checkIn) {
     if (slot === "focus") return -100;
     return 3.6 + (item.status === "watching" ? 0.8 : item.status === "paused" ? -0.5 : 0) + (item.motivation === "high" ? 1.5 : 0) + (item.priority === "favorite" ? 0.5 : 0) +
@@ -2540,7 +2585,7 @@
     if (!target) return false;
 
     const remaining=Math.max(0,(TIME_BUDGET[day.checkIn.time]??30)-day.picks.filter(p=>p!==target&&!pickCompletion(p).done).reduce((n,p)=>n+pickEstimatedMinutes(p,sourceItemForCandidate(p.sourceType||"quest",p.sourceId)),0));
-    if(candidateMinutes("game",game,target.slot,day.checkIn)>remaining)return false;
+    if(candidateMinutes("game",game,target.slot,day.checkIn)>Math.min(remaining,Number(day.checkIn.intent?.detail?.gaming?.minutes)||Infinity))return false;
     const replacement = makePickFromCandidate(target.slot, { sourceType: "game", item: game, score: scoreGame(game, target.slot, day.checkIn) }, day.checkIn, target);
     day.picks = day.picks.map(pick => pick === target ? replacement : pick);
     day.updatedAt = Date.now();
@@ -2592,7 +2637,7 @@
       });
       books.forEach(book => push("book", book, scoreBook(book, slot, checkIn)));
       games.forEach(game => push("game", game, scoreGame(game, slot, checkIn)));
-      eligibleSeries().forEach(item => push("series", item, scoreSeries(item, slot, checkIn)));
+      eligibleSeries(checkIn).forEach(item => push("series", item, scoreSeries(item, slot, checkIn)));
       kotoba.forEach(item => push("kotoba", item, scoreKotoba(item, slot, checkIn)));
       japaneseMedia.forEach(item => push("japanese-media", item, scoreJapaneseMedia(item, slot, checkIn)));
       (window.LifeRPGHoliday?.eligibleForDaily?.() || []).forEach(item => push("holiday", item, window.LifeRPGHoliday.scoreForDaily(item, slot, checkIn)));
@@ -2630,6 +2675,7 @@
       return bookGoalMinutes(goal);
     }
     if (type === "game") return gameGoal(item,slot,checkIn).minutesEstimate || 0;
+    if (type === "series") return seriesRecommendation(item,checkIn)?.minutes || 0;
     if (type === "adventure") return adventureGoal(item,slot,checkIn).minutes;
     if (type === "quest") {
       const context=concreteQuestContext(item,checkIn);
@@ -2664,7 +2710,7 @@
     if (realm==="Work" && (normalizedHealth(checkIn).dayCleared || ((holidayToday() || checkIn.gentle) && ["low","fumes"].includes(checkIn.energy)))) return false;
     if (type === "holiday") return window.LifeRPGHoliday?.scoreForDaily?.(item, slot, checkIn) > -100;
     if (type === "todoist") return window.LifeRPGTodoist?.scoreForDaily?.(item, slot, checkIn) > -100;
-    if (type === "series") return slot !== "focus" && (slot !== "gentle" || item.status === "want" || item.comfort || item.recovery);
+    if (type === "series") return slot !== "focus" && (slot !== "gentle" || item.status === "want" || item.comfort || item.recovery || Boolean(checkIn.intent?.detail?.watching?.kind));
     if (type === "quest") {
       const allowed = Array.isArray(item?.plannerRoles) ? item.plannerRoles : [];
       return !allowed.length || allowed.includes(role);
@@ -2862,10 +2908,12 @@
       if (candidate.sourceType === "adventure") {
         if ((previous.roadmapStepId || previous.nextActionId || null) === adventureActionId(candidate.item) && previous.adventureGoal?.label === adventureGoal(candidate.item,slot,checkIn).label) return previous;
       } else if (candidate.sourceType === "series") {
-        if (previous.seriesEpisodeId === window.LifeRPGSeries.nextEpisode(candidate.item)?.id && previous.seriesCycleId === candidate.item.activeCycleId) return previous;
+        const rec=seriesRecommendation(candidate.item,checkIn);
+        if (rec && (previous.seriesMode||"episode")===rec.mode && previous.seriesEpisodeId===rec.episodeId && previous.seriesCycleId===rec.cycleId && previous.seriesMinutes===rec.minutes) return previous;
       } else if (pickEstimatedMinutes(previous,candidate.item)<=candidateMinutes(candidate.sourceType,candidate.item,slot,checkIn) &&
         (candidate.sourceType!=="quest" || JSON.stringify(previous.questContext||null)===JSON.stringify(concreteQuestContext(candidate.item,checkIn))) &&
-        (candidate.sourceType!=="book" || JSON.stringify(previous.bookGoal||null)===JSON.stringify(bookGoal(candidate.item,slot,checkIn)))) {
+        (candidate.sourceType!=="book" || JSON.stringify(previous.bookGoal||null)===JSON.stringify(bookGoal(candidate.item,slot,checkIn))) &&
+        (candidate.sourceType!=="game" || JSON.stringify(previous.gameGoal||null)===JSON.stringify(gameGoal(candidate.item,slot,checkIn)))) {
         const reason=intentReason(candidate.sourceType,candidate.item,checkIn,candidateMinutes(candidate.sourceType,candidate.item,slot,checkIn));
         return reason?{...previous,reason}:previous;
       }
@@ -2887,9 +2935,9 @@
 
   function makeRawPick(slot, candidate, checkIn, previous = null) {
     if (candidate.sourceType === "series") {
-      const item = candidate.item, episode = window.LifeRPGSeries.nextEpisode(item);
-      return {slot,sourceType:"series",sourceId:item.id,seriesEpisodeId:episode.id,seriesCycleId:item.activeCycleId,
-        seriesMinutes:episode.minutes,reason:item.comfort?"A familiar world, if it would feel good today.":item.status==="want"?"Try one episode, only if it sounds good today.":item.status==="paused"?"An optional return to a paused series.":"One episode of a series you want to return to.",
+      const item = candidate.item, rec = seriesRecommendation(item,checkIn);
+      return {slot,sourceType:"series",sourceId:item.id,seriesEpisodeId:rec.episodeId,seriesCycleId:rec.cycleId,
+        seriesMode:rec.mode,seriesMinutes:rec.minutes,reason:item.comfort?"A familiar world, if it would feel good today.":item.status==="want"?"Try one episode, only if it sounds good today.":item.status==="paused"?"An optional return to a paused series.":"One episode of a series you want to return to.",
         pickedAt:Date.now(),rerolls:Number(previous?.rerolls || 0)};
     }
     if (candidate.sourceType === "todoist") return {slot,sourceType:"todoist",sourceId:candidate.item.id,reason:"Eine konkrete fällige Todoist-Aufgabe – ohne den Freizeit-Slot zu verdrängen.",rerolls:Number(previous?.rerolls||0),pickedAt:Date.now()};
@@ -3197,12 +3245,12 @@
     const role = game.role || "fun";
     const backlog = game.status === "backlog";
     const capacity = effectiveCapacity(checkIn);
-    const duration = gameEstimatedMinutes(game, gameSessionAmount(game));
+    const duration = gameGoal(game,slot,checkIn).minutesEstimate;
     const timeBudget = TIME_BUDGET[checkIn.time] || 30;
     const days = daysSinceTimestamp(gameLastPlayedAt(game) || game.createdAt);
     const openGoals = Array.isArray(game.goals) ? game.goals.filter(goal => !goal.done) : [];
     const progress = game.progressMode === "percent" ? Number(game.progress || 0) : null;
-    let demand = 0.75;
+    let demand = backlog ? 1.15 : 0.75;
     if (role === "challenge") demand += 0.25;
     if (role === "japanese") demand += 0.2;
     if (duration >= 90) demand += 0.55;
@@ -3343,7 +3391,10 @@
   }
 
   function gameGoal(game, slot, checkIn) {
-    const budget = TIME_BUDGET[checkIn.time] || 30;
+    const requested=Number(checkIn.intent?.detail?.gaming?.minutes);
+    const budget = Math.min(TIME_BUDGET[checkIn.time] || 30, requested>0?requested:Infinity);
+    const onboarding=game.status==="backlog"?15:0;
+    const playBudget=Math.max(0,budget-onboarding);
     const capacity = effectiveCapacity(checkIn);
     const gentle = slot === "gentle" || checkIn.gentle || capacity < 1;
     const meta = gameTrackingMeta(game);
@@ -3351,15 +3402,15 @@
     let estimate = gameEstimatedMinutes(game, amount);
 
     if (meta.mode === "minutes") {
-      if (gentle) amount = Math.min(amount, 30, budget);
-      else if (budget <= 15) amount = Math.min(amount, 15);
-      else if (budget <= 30) amount = Math.min(amount, 30);
-      else if (budget <= 45) amount = Math.min(amount, 45);
-      else if (budget <= 60) amount = Math.min(amount, 60);
-      amount = Math.max(10, amount);
+      if (gentle) amount = Math.min(amount, 30, playBudget);
+      else if (playBudget <= 15) amount = Math.min(amount, 15);
+      else if (playBudget <= 30) amount = Math.min(amount, 30);
+      else if (playBudget <= 45) amount = Math.min(amount, 45);
+      else if (playBudget <= 60) amount = Math.min(amount, 60);
+      amount = Math.max(10, Math.min(amount,playBudget));
       estimate = amount;
-    } else if (estimate > budget && amount > 1) {
-      amount = Math.max(1, Math.floor(amount * Math.max(0.35, budget / estimate)));
+    } else if (estimate > playBudget && amount > 1) {
+      amount = Math.max(1, Math.floor(amount * Math.max(0.35, playBudget / estimate)));
       estimate = gameEstimatedMinutes(game, amount);
     }
 
@@ -3369,11 +3420,11 @@
     const base = meta.mode === "minutes"
       ? `Play ${game.title} for ${gameAmountLabel(game, amount)}`
       : `${game.title}: complete ${gameAmountLabel(game, amount)}`;
-    const trialSuffix = game.status === "backlog" ? " Then decide whether it belongs in your active rotation." : "";
+    const trialSuffix = game.status === "backlog" ? " Allow ~15 min extra for getting started. Then decide whether it belongs in your active rotation." : "";
     return {
       trackingMode: meta.mode,
       amount,
-      minutesEstimate: estimate,
+      minutesEstimate: estimate + onboarding,
       goalId: goal?.id || null,
       label: `${goal ? `${base} while working toward “${safeGoalText}”` : base}.${trialSuffix}`.replace(/\.\./g, ".")
     };
@@ -4037,6 +4088,7 @@
     const start = pickStartMs(pick);
     const type = pick.sourceType || "quest";
 
+    if (type === "series" && ["comfort","background"].includes(pick.seriesMode)) return {done:Boolean(pick.untrackedDoneAt),progress:pick.untrackedDoneAt?1:0,progressText:pick.untrackedDoneAt?"Enjoyed ✓":"Optional, without episode log"};
     if (type === "series") return window.LifeRPGSeries?.completion?.(pick) || {done:false,progress:0,progressText:"Episode unavailable"};
     if (type === "kotoba") {
       if (pick.kotobaKind === "reviews") {
@@ -4438,7 +4490,7 @@
     if (type === "kotoba") return item?.kind === "dungeon" ? "Medium effort" : "Low effort";
     if (type === "japanese-media") return item?.difficulty === "hard" ? "Medium effort" : "Low-medium effort";
     if (type === "game") {
-      if (item?.status === "backlog") return "Low-medium effort";
+      if (item?.status === "backlog") return "Medium effort · new game setup";
       const role = item?.role || "fun";
       return ["challenge", "japanese"].includes(role) ? "Medium effort" : "Low effort";
     }

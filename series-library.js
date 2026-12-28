@@ -98,7 +98,7 @@
   function updateItem(id, changes, {manualStatus = false} = {}) {
     return transaction(() => {
       const item = find(id); if (!item) throw new Error('Series unavailable.');
-      ['title','aliases','year','comfort','recovery','motivation','priority','ended'].forEach(key => {if (key in changes) item[key]=changes[key];});
+      ['title','aliases','year','comfort','recovery','motivation','priority','ended','rewatchTracking','backgroundSuitable'].forEach(key => {if (key in changes) item[key]=changes[key];});
       if (!String(item.title).trim()) throw new Error('A title is required.');
       if ('cover' in changes) item.cover=safeURL(changes.cover);
       if ('status' in changes && statuses[changes.status]) {
@@ -139,7 +139,8 @@
       const item=find(id),season=item?.seasons.find(s=>s.episodes.some(e=>e.id===episodeId)),episode=season?.episodes.find(e=>e.id===episodeId);
       if(!episode)throw new Error('Episode unavailable.');
       if(item.archivedAt)throw new Error('Restore this archived title before logging an episode.');
-      const existing=model().logs.find(log=>log.seriesId===id && log.episodeId===episodeId && log.watchCycleId===item.activeCycleId);
+      const matches=model().logs.filter(log=>log.seriesId===id && log.episodeId===episodeId && log.watchCycleId===item.activeCycleId);
+      const existing=matches.find(log=>!log.undone) || matches.find(log=>!options.historical || log.historical);
       if(existing && !existing.undone)return {ok:true,duplicate:true,log:existing};
       const at=options.at?new Date(options.at):new Date();
       if(!Number.isFinite(+at) || +at>Date.now()+60000)throw new Error('Choose a valid completed-at date in the past.');
@@ -192,6 +193,24 @@
         logs.push(...batch.logs);
       }
       return {ok:true,logs};
+    });
+  }
+
+  function markSeriesHistorical(id) {
+    return transaction(()=>{
+      const item=find(id);
+      if(!item || item.archivedAt)throw new Error('Restore this title before importing history.');
+      const first=item.watchCycles.find(c=>c.kind==='first');
+      if(!first)throw new Error('First watch cycle unavailable.');
+      const active=item.activeCycleId,status=item.status,statusSource=item.statusSource;
+      item.activeCycleId=first.id;
+      const logs=[];
+      for(const season of item.seasons.filter(s=>!s.special))logs.push(...markSeasonHistorical(id,season.id).logs);
+      if(active!==first.id){
+        item.activeCycleId=active;item.status=status;
+        if(statusSource===undefined)delete item.statusSource;else item.statusSource=statusSource;
+      }
+      return {ok:true,duplicate:!logs.length,logs};
     });
   }
 
@@ -398,8 +417,8 @@
     const item=find(selected),host=document.getElementById('seriesDetailBody');if(!item||!host)return;
     const episode=item.seasons.flatMap(s=>s.episodes).find(e=>e.id===document.getElementById('seriesDetail').dataset.episodeId)||nextEpisode(item);
     host.innerHTML=`<div class="series-detail-header">${cover(item)}<div><h2>${escape(item.title)}</h2>${attribution(item)}<p>${item.ended?'Known series end':'Ongoing / ending unknown'} · ${item.watchCycles.length} watch cycle(s)</p></div></div><button type="button" class="secondary-button" data-series-enrich>↻ Find seasons & poster</button> <button type="button" class="primary-button" data-series-log-next ${!nextEpisode(item)||item.archivedAt?'disabled':''}>✓ Log next episode${nextEpisode(item)?` · ${escape(label(item,nextEpisode(item)))}`:''}</button><p>Catalog updates add missing metadata without replacing watched episodes, rewards or manually entered details. Quick log uses the current time only.</p><button class="secondary-button" type="button" ${item.archivedAt?'data-series-restore':'data-series-archive'}>${item.archivedAt?'Restore title':'Archive title · keep all history'}</button><p>Archive hides this title from suggestions. Logs, reviews and rewards stay intact.</p>
-      <form id="seriesEditForm" class="series-form"><label>Title<input name="title" value="${escape(item.title)}" required></label><label>Original / English / romanized titles<input name="aliases" value="${escape(item.aliases)}"></label><label>Year<input name="year" type="number" min="1900" max="2200" value="${item.year||''}"></label><label>Cover URL<input name="cover" type="url" value="${escape(item.cover)}"></label><label>Shelf status<select name="status">${options(statuses,item.status)}</select></label><p class="muted">Set your own status, including Completed. This does not mark episodes watched, add time, or unlock completion rewards.</p><label>Interest in watching next<select name="motivation">${options({low:'Not feeling it',medium:'Maybe',high:'Looking forward to it'},item.motivation)}</select></label><p class="muted">Used for optional Daily Plan suggestions: “Not feeling it” hides this title from suggestions. It never changes your watch status or progress.</p><label>Priority<select name="priority">${options({optional:'Optional',favorite:'Favorite'},item.priority)}</select></label><label><input name="ended" type="checkbox" ${item.ended?'checked':''}> Series ending and all seasons are known</label><label><input name="comfort" type="checkbox" ${item.comfort?'checked':''}> Comfort favorite</label><label><input name="recovery" type="checkbox" ${item.recovery?'checked':''}> Intentional recovery (one reward route)</label><button class="secondary-button">Save details</button></form>
-      <h3>Seasons & episodes</h3>${item.seasons.map(s=>`<section class="series-season"><h4>${s.special?'Specials (optional)':`Season ${s.number}`} · ${s.episodeCount??'unknown'} episodes · ${s.ended?'ended':'ending unknown'}</h4>
+      <form id="seriesEditForm" class="series-form"><label>Title<input name="title" value="${escape(item.title)}" required></label><label>Original / English / romanized titles<input name="aliases" value="${escape(item.aliases)}"></label><label>Year<input name="year" type="number" min="1900" max="2200" value="${item.year||''}"></label><label>Cover URL<input name="cover" type="url" value="${escape(item.cover)}"></label><label>Shelf status<select name="status">${options(statuses,item.status)}</select></label><p class="muted">Set your own status, including Completed. This does not mark episodes watched, add time, or unlock completion rewards.</p><label>Interest in watching next<select name="motivation">${options({low:'Not feeling it',medium:'Maybe',high:'Looking forward to it'},item.motivation)}</select></label><p class="muted">Used for optional Daily Plan suggestions: “Not feeling it” hides this title from suggestions. It never changes your watch status or progress.</p><label>Priority<select name="priority">${options({optional:'Optional',favorite:'Favorite'},item.priority)}</select></label><label><input name="ended" type="checkbox" ${item.ended?'checked':''}> Series ending and all seasons are known</label><label><input name="comfort" type="checkbox" ${item.comfort?'checked':''}> Comfort favorite</label><label><input name="rewatchTracking" type="checkbox" ${item.rewatchTracking!==false?'checked':''}> Track rewatch episodes by default</label><label><input name="backgroundSuitable" type="checkbox" ${item.backgroundSuitable?'checked':''}> Suitable for background viewing</label><label><input name="recovery" type="checkbox" ${item.recovery?'checked':''}> Intentional recovery (one reward route)</label><button class="secondary-button">Save details</button></form>
+      <h3>Seasons & episodes</h3><button type="button" class="secondary-button" data-series-historical-all ${item.archivedAt||!regular(item).some(e=>!seen(item,e,item.watchCycles.find(c=>c.kind==='first')?.id))?'disabled':''}>✓ Mark entire series previously watched · no XP</button><p class="muted">Imports known regular episodes into the first watch only. Current rewatch and existing rewards stay intact.</p>${item.seasons.map(s=>`<section class="series-season"><h4>${s.special?'Specials (optional)':`Season ${s.number}`} · ${s.episodeCount??'unknown'} episodes · ${s.ended?'ended':'ending unknown'}</h4>
         <form data-series-season-edit="${escape(s.id)}" class="series-form"><label>Number<input name="number" type="number" min="0" value="${s.number}"></label><label>Regular episode total (blank = unknown)<input name="episodeCount" type="number" min="1" max="1000" value="${s.episodeCount||''}"></label><label>Typical minutes (blank = unknown)<input name="minutes" type="number" min="1" value="${s.episodes.find(e=>e.minutes)?.minutes||''}"></label><label><input name="ended" type="checkbox" ${s.ended?'checked':''}> Season has ended</label><button class="secondary-button">Save season</button></form>
         <p class="series-history-hint">Seen this season before? Import its episodes as previous history, with no retroactive XP or time entry.</p><button type="button" class="secondary-button" data-series-historical-season="${escape(s.id)}" ${item.archivedAt||s.special||!s.episodes.some(e=>!e.special&&!seen(item,e))?'disabled':''}>✓ Mark this season previously watched · no XP</button><div class="series-episodes">${s.episodes.map(e=>{const log=logsFor(item).find(l=>l.episodeId===e.id);return `<button type="button" class="secondary-button ${log?'is-seen':''}" ${log?`data-series-undo="${escape(log.id)}"`:`data-series-episode="${escape(e.id)}"`} aria-label="${escape(log?'Undo':'Select')} ${escape(label(item,e))}">${log?'✓ ':''}${e.special?'Special':escape(label(item,e))} · ${e.minutes?`${e.minutes} min`:'duration unknown'}</button>`;}).join('')}</div><button class="secondary-button" type="button" data-series-add-episode="${escape(s.id)}">＋ Another episode (unknown total stays unknown)</button></section>`).join('')}
       <form id="seriesSeasonForm" class="series-form"><h4>Add a season / part manually</h4><label>Season number<input name="number" type="number" min="0" value="${item.seasons.length+1}"></label><label>Regular episode total (optional)<input name="episodeCount" type="number" min="1" max="1000"></label><label>Typical minutes (optional)<input name="minutes" type="number" min="1"></label><label><input name="ended" type="checkbox"> Season ended</label><label><input name="special" type="checkbox"> Specials only (optional)</label><button class="secondary-button">Add season</button></form>
@@ -508,6 +527,9 @@
         const item=find(selected),next=item&&nextEpisode(item);
         if(next)showResult(logEpisode(item.id,next.id));
       }
+      if(b.hasAttribute('data-series-historical-all')){
+        if(window.confirm('Mark all known regular episodes previously watched? No XP or recent watch time will be added.'))showResult(markSeriesHistorical(selected));
+      }
       if(b.dataset.seriesHistoricalSeason){
         const item=find(selected),season=item?.seasons.find(s=>s.id===b.dataset.seriesHistoricalSeason);
         if(season && window.confirm(`Mark Season ${season.number} previously watched? No XP or recent watch time will be added.`))
@@ -556,7 +578,8 @@
     }
     if(result)showResult(result);
   }
-  window.LifeRPGSeries={find,nextEpisode,label,complete,eligibleItems,completion,open,addItem,updateItem,addSeason,updateSeason,addEpisode,updateEpisode,logEpisode,logEpisodes,undo,startRewatch,activateCycle,archiveItem,saveReview,linkSequel,planEpisode,removePlan,searchCatalog,catalogDetails,mergeCatalog,markSeasonHistorical,
+  window.LifeRPGSeries={find,nextEpisode,label,complete,eligibleItems,completion,open,addItem,updateItem,addSeason,updateSeason,addEpisode,updateEpisode,logEpisode,logEpisodes,undo,startRewatch,activateCycle,archiveItem,saveReview,linkSequel,planEpisode,removePlan,searchCatalog,catalogDetails,mergeCatalog,markSeasonHistorical,markSeriesHistorical,
+    getItems:()=>app.getState().seriesLibrary?.schemaVersion===1?model().items:[],
     getLogs:()=>model().logs,getPlans:()=>model().plans};
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })();
