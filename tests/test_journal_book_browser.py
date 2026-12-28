@@ -681,3 +681,75 @@ class JournalBookBrowserTests(unittest.TestCase):
         self.assertIn("state-done",cell("2020-04-20",month).get_attribute("class"))
         self.assertEqual(ids,p.evaluate("LifeRPGHabits.getCompletions().map(c=>c.id)"))
         self.assertEqual("Keep my original entry",p.evaluate("LifeRPGApp.getState().journal.entries['2020-04-20'].bookNote"))
+
+    def test_j3_three_year_questions_answers_import_and_reload(self):
+        import json
+        p=self.page
+        self.html=self.html.replace('<link rel="stylesheet" href="/book-journal.css">',
+            '<link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/bullet-journal-book.css">'
+            '<link rel="stylesheet" href="/journal-three-year.css"><link rel="stylesheet" href="/book-journal.css">')
+        self.html=self.html.replace('<script src="/journal.js"></script>',
+            '<script src="/data/year-journal-questions.js"></script><script src="/journal-three-year.js"></script><script src="/journal.js"></script>')
+        p.set_viewport_size({"width":1440,"height":950})
+        p.reload(wait_until="domcontentloaded")
+        p.add_style_tag(content="#mobileCloudGate{display:none!important}.life-rpg-hydrating body{visibility:visible!important}")
+        p.evaluate("""()=>{
+          window.LifeRPGTalentV2={isContentUnlocked:(_realm,id)=>id==='year-question'};
+          const s=LifeRPGApp.getState();
+          s.journal.entries['2018-04-17']={date:'2018-04-17',yearQuestion:'**First old answer**',bookNote:'Keep note'};
+          s.journal.entries['2019-04-17']={date:'2019-04-17',yearQuestion:'Second old answer',yearQuestionPrompt:'Original alternative?'};
+          LifeRPGApp.saveState();LifeRPGBulletJournalBook.openThreeYear('2020-04-17');
+        }""")
+        spread="#bjBookThreeYearSpread"
+        p.locator(spread).wait_for(state="visible")
+        self.assertEqual(p.locator(spread+" .bj-j3-answer").count(),3)
+        self.assertEqual(p.locator('[data-j3-year="2018"] strong').inner_text(),"First old answer")
+        old_question=p.evaluate("LifeRPGThreeYearJournal.promptForDate('2018-04-17')")
+        p.locator(spread+' [data-j3="question"]').click()
+        d=p.locator("#bjThreeYearDialog")
+        d.get_by_label("Calendar-date question").fill("My own recurring question?")
+        d.get_by_role("button",name="Save question").click()
+        self.assertIn("My own recurring question?",p.locator(spread+" .bj-j3-question").inner_text())
+        self.assertIn(old_question,p.locator('[data-j3-year="2018"] .bj-j3-original').inner_text())
+        self.assertIn("Original alternative?",p.locator('[data-j3-year="2019"] .bj-j3-original').inner_text())
+        before=p.evaluate("JSON.stringify(LifeRPGApp.getState().rewardLedger.events)")
+        p.locator('[data-j3-year="2020"] [data-j3=answer]').click()
+        d=p.locator("#bjThreeYearDialog")
+        long="**A long answer**\n\n"+("Synthetic reflection. "*220)
+        d.get_by_label("Three-Year Journal answer").fill(long)
+        d.get_by_role("button",name="Save answer").click()
+        self.assertEqual(long.strip(),p.evaluate("LifeRPGApp.getState().journal.entries['2020-04-17'].yearQuestion"))
+        self.assertEqual("A long answer",p.locator('[data-j3-year="2020"] .bj-j3-answer-text strong').inner_text())
+        p.locator(spread+' [data-j3="import-questions"]').click()
+        d=p.locator("#bjThreeYearDialog")
+        d.get_by_label("Questions to import").fill("04-17 | New imported wording?\n02-29 | Leap day question?")
+        d.get_by_role("button",name="Preview questions").click()
+        self.assertEqual("My own recurring question?",p.evaluate("LifeRPGThreeYearJournal.defaultQuestion('04-17')"))
+        check=d.locator(".bj-j3-import-preview label").filter(has_text="04-17").locator("input")
+        self.assertFalse(check.is_checked());check.check()
+        d.get_by_role("button",name="Apply selected questions").click()
+        self.assertIn("New imported wording?",p.locator(spread+" .bj-j3-question").inner_text())
+        self.assertIn("My own recurring question?",p.locator('[data-j3-year="2020"] .bj-j3-original').inner_text())
+        p.locator("#bjThreeYearDate").fill("2020-02-29")
+        self.assertEqual(p.locator(spread+" .bj-j3-answer").filter(has_text="No February 29").count(),2)
+        self.assertIn("Leap day question?",p.locator(spread+" .bj-j3-question").inner_text())
+        p.locator(spread+' [data-j3="import-answer"]').click()
+        d=p.locator("#bjPersonalWritingDialog")
+        payload={"schema":"life-rpg-personal-journal-v1","date":"2020-02-29","yearQuestion":{"question":"Leap day question?","answer":"**Leap answer**"}}
+        d.get_by_label("Paste the returned JSON").fill(json.dumps(payload))
+        d.get_by_role("button",name="Validate & review").click()
+        d.get_by_role("button",name="Preview result").click()
+        d.get_by_text("Preview only. Nothing has been saved.").wait_for()
+        self.assertIsNone(p.evaluate("LifeRPGApp.getState().journal.entries['2020-02-29']?.yearQuestion||null"))
+        d.get_by_role("button",name="Apply selected content").click()
+        p.wait_for_function("!document.querySelector('#bjPersonalWritingDialog')")
+        self.assertEqual("**Leap answer**",p.evaluate("LifeRPGApp.getState().journal.entries['2020-02-29'].yearQuestion"))
+        self.assertEqual(before,p.evaluate("JSON.stringify(LifeRPGApp.getState().rewardLedger.events)"))
+        p.set_viewport_size({"width":390,"height":844})
+        self.assertTrue(p.locator(spread).evaluate("el=>el.getBoundingClientRect().width<=innerWidth+2"))
+        p.reload(wait_until="domcontentloaded")
+        p.evaluate("window.LifeRPGTalentV2={isContentUnlocked:(_realm,id)=>id==='year-question'}; LifeRPGBulletJournalBook.openThreeYear('2020-04-17')")
+        self.assertIn("New imported wording?",p.locator(spread+" .bj-j3-question").inner_text())
+        self.assertEqual(long.strip(),p.evaluate("LifeRPGApp.getState().journal.entries['2020-04-17'].yearQuestion"))
+        self.assertEqual("Keep note",p.evaluate("LifeRPGApp.getState().journal.entries['2018-04-17'].bookNote"))
+        self.assertEqual("**Leap answer**",p.evaluate("LifeRPGApp.getState().journal.entries['2020-02-29'].yearQuestion"))
