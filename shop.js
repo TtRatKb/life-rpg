@@ -576,7 +576,7 @@
 
   // A price review is mandatory at redemption AND at the final real-world purchase.
   // It cannot issue rewards: the wallet changes only inside confirmPriceAction.
-  const wishRate=()=>window.LifeRPGEconomy?.wishRate?.(app.getState())||0;
+  function wishRate(){return window.LifeRPGEconomy?.wishRate?.(app.getState())||0;}
   function quoteWish(item,action,price){
     const rate=action==="purchase"?Number(item.redemptionDiscountV1||0):wishRate();
     const cost=window.LifeRPGEconomy?.wishCost?.(price,rate)??Math.max(0,Math.round(Number(price)||0));
