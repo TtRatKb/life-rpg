@@ -12,7 +12,7 @@
     return;
   }
 
-  const VERSION = "0.31.4-refocus-mastery1";
+  const VERSION = "0.31.4-s1";
   const SCHEMA = 7;
   const REALMS = ["Work", "Knowledge", "Japanese", "Health", "Recovery", "Home", "Hobbies"];
 
@@ -57,7 +57,7 @@
           { content: "kakuro" }, "Open Takuzu", () => window.LifeRPGTalentV3?.open?.("takuzu")),
         linkedContent("journal-reading-media-collection", "📚", "Journal Collection · Reading & Media", 1,
           "Permanent Knowledge unlock: pin four favourites on each illustrated Books, Series and Games shelf, plus save a private keepsake note. The full bookshelf design is visible in the free live preview; buying enables personal curation and writing, not a hidden new visual style. Existing media libraries remain free.",
-          {}, "Open Reading & Media Collection", () => window.LifeRPGBulletJournalBook?.openCollections?.()),
+          {}, "Open Reading & Media Collection", () => window.LifeRPGBulletJournalCollections?.openPreview?.()),
         linkedContent("knowledge-moments", "◇", "Puzzle Table · Companion Moments", 1,
           "Three optional VN moments around puzzles, shared curiosity and different ways of thinking. The scene is the reward; never purchases affection or Main Story progress.",
           { content: "takuzu", story: "SC_011" }, "Open Puzzle Table", () => window.LifeRPGCompanionMoments?.open?.("Knowledge"))
@@ -696,6 +696,100 @@
     window.LifeRPGTalentContentV2?.refresh?.();
   }
 
+  // The graph is a read-only projection of the existing catalog and ledger.
+  // Stable purchase IDs and all persisted allocations remain unchanged.
+  const selectedNodes = new Map();
+
+  function graphNodes(realm, points = skills.getRealmPoints(realm)) {
+    const meta = META[realm], nodes = [];
+    const add = node => {
+      node.parents ||= [];
+      node.status = node.planned ? "planned" : node.max !== null && node.rank >= node.max ? "bought" :
+        !node.ready ? "locked" : points.available >= node.cost ? "available" : "short";
+      nodes.push(node);
+    };
+    const core = (id, icon, title, max, parent, prereq, ready, permanent = false) => {
+      const rank = v2.getRank(realm,id);
+      const cfg = {icon,title,rank,max,permanent,requires:ready,prereq,branch:permanent?"REWARDS":"PASSIVE",copy:
+        `Current: ${v2.getRankEffect(realm,id,rank)}${rank<max?` Next: ${v2.getRankEffect(realm,id,rank+1)}`:""}`};
+      add({id,icon,title,rank,max,cost:1,ready,parents:parent?[parent]:[],requirements:prereq||"Available immediately",detail:()=>rankNode(realm,id,cfg)});
+    };
+    core("reward-cache","🎁","Reward Cache",5,null,null,true,true);
+    core("resonance","✨","Resonance",5,null,null,true);
+    core("momentum","⚡","Momentum",3,"resonance","Resonance I",v2.getRank(realm,"resonance")>=1);
+    core(meta.special.id,meta.special.icon,meta.special.title,meta.special.max,"momentum","Momentum I",v2.getRank(realm,"momentum")>=1);
+    add({id:"mastery",icon:"✦",title:MASTERY_TITLES[realm],rank:masteryRank(realm),max:null,cost:MASTERY_COST,ready:!masterySaveBlocked()&&Boolean(economy),requirements:"Repeatable · permanent",detail:()=>masteryNode(realm,points)});
+    for (const item of meta.content) {
+      add({id:item.id,icon:item.icon,title:item.title,rank:getContentRank(realm,item),max:item.rankable?item.maxRank:1,
+        cost:item.cost,planned:item.planned,ready:prereqStatus(realm,item).ok,
+        parents:[item.requires?.content,item.requires?.special?meta.special.id:null].filter(Boolean),
+        requirements:requirementLabel(realm,item),detail:()=>contentNode(realm,item,0)});
+    }
+    const first = firstRealContent(realm);
+    for (const target of [1,2]) {
+      add({id:`dream-${target}`,icon:"🌙",title:`Dream Thread ${roman(target)}`,rank:Number(getDreamThreadRank(realm)>=target),
+        max:1,cost:2,ready:dreamPrereqStatus(realm,target).ok,
+        parents:[meta.special.id,first?.id,target===2?"dream-1":null].filter(Boolean),
+        requirements:`${meta.special.title} ${roman(target+1)} + ${first?.title||"first content"}${target===2?" + Thread I":""}`,
+        detail:()=>dreamBranchNodes(realm,target)});
+    }
+    return nodes;
+  }
+
+  function graphLayout(nodes) {
+    const byId = new Map(nodes.map(node=>[node.id,node]));
+    const depths = new Map();
+    function depth(id, path = new Set()) {
+      if(depths.has(id))return depths.get(id);
+      if(path.has(id))return 1;
+      const node=byId.get(id);
+      const value=1+Math.max(0,...(node?.parents||[]).filter(p=>byId.has(p)).map(p=>depth(p,new Set([...path,id]))));
+      depths.set(id,value); return value;
+    }
+    const layers = new Map();
+    for(const node of nodes) {
+      const layer=depth(node.id); if(!layers.has(layer))layers.set(layer,[]);
+      layers.get(layer).push(node);
+    }
+    const rows=Math.max(1,...Array.from(layers.values(),v=>Math.min(7,v.length)));
+    const width=124,height=94,rowStride=108,colStride=142;
+    const canvasHeight=rows*rowStride+20;
+    const positions=new Map([["$root",{x:12,y:(canvasHeight-height)/2}]]);
+    let x=174;
+    for(const [,layer] of [...layers].sort((a,b)=>a[0]-b[0])){
+      const columns=Math.ceil(layer.length/7), count=Math.ceil(layer.length/columns);
+      layer.forEach((node,i)=>{
+        const col=Math.floor(i/count), row=i%count;
+        const actual=Math.min(count,layer.length-col*count);
+        positions.set(node.id,{x:x+col*colStride,y:10+(rows-actual)*rowStride/2+row*rowStride});
+      });
+      x+=columns*colStride+40;
+    }
+    return {positions,width,height,canvasWidth:x-28,canvasHeight};
+  }
+
+  function renderGraph(realm,nodes,selected) {
+    const meta=META[realm], layout=graphLayout(nodes), {positions,width,height}=layout;
+    const edges=nodes.flatMap(node=>(node.parents.length?node.parents:["$root"]).map(parent=>{
+      const a=positions.get(parent), b=positions.get(node.id); if(!a||!b)return "";
+      const x=a.x+width,y=a.y+height/2, bx=b.x,by=b.y+height/2,mid=x+(bx-x)/2;
+      return `<path class="${node.status==="bought"?"is-owned":node.ready&&!node.planned?"is-open":""}" d="M${x} ${y} C${mid} ${y} ${mid} ${by} ${bx} ${by}"/>`;
+    })).join("");
+    const style=id=>{const p=positions.get(id);return `left:${p.x}px;top:${p.y}px`;};
+    const labels={bought:"✓ Owned",available:"✦ Ready",short:"Need points",locked:"🔒 Locked",planned:"Later"};
+    return `<div class="s1-scroll" tabindex="0" aria-label="${escAttr(realm)} skill tree, scroll to explore">
+      <div class="s1-graph" style="width:${layout.canvasWidth}px;height:${layout.canvasHeight}px">
+      <svg class="s1-edges" viewBox="0 0 ${layout.canvasWidth} ${layout.canvasHeight}" aria-hidden="true">${edges}</svg>
+      <div class="s1-root" style="${style("$root")}"><span>${meta.icon}</span><strong>${esc(realm)}</strong></div>
+      ${nodes.map(node=>{
+        const counted=!node.planned&&node.max!==null;
+        const label=`${node.title} · ${labels[node.status]} · ${node.max===null?`Rank ${node.rank}`:`${node.rank}/${node.max}`}${node.status==="bought"||node.planned?"":` · ${node.cost} pt`} · ${node.requirements}`;
+        return `<article id="talent-v3-content-${escAttr(realm)}-${escAttr(node.id)}" class="s1-node ${counted?"is-"+node.status:"s1-"+node.status}" style="${style(node.id)}" ${counted?`data-talent-max-rank="${node.max}" data-talent-current-rank="${node.rank}" data-talent-full-cost="${node.cost*node.max}" data-talent-next-cost="${node.cost}"`:""}>
+          <h3 class="s1-sr">${esc(node.title)}</h3><span><button type="button" class="s1-node-button" data-s1-select="${escAttr(realm)}|${escAttr(node.id)}" aria-pressed="${selected===node.id}" aria-label="${escAttr(label)}" title="${escAttr(label)}"><span class="s1-icon">${node.icon}</span><strong>${esc(node.title)}</strong><small>${node.planned?"Future unlock":node.max===null?`Rank ${node.rank}`:`${node.rank}/${node.max}`}${node.planned?"": " · "+labels[node.status]}${node.status==="available"||node.status==="short"?` · ${node.cost}pt`:""}</small></button></span>
+        </article>`;
+      }).join("")}</div></div>`;
+  }
+
   function renderRealm(realm) {
     const section = document.getElementById(treeId(realm));
     if (!section) return;
@@ -711,129 +805,24 @@
     const dreamRank = getDreamThreadRank(realm);
     if (dreamRank) effects.push(`🌙 Dream Thread ${dreamRank}/2 · ${meta.dream.title} pool · global cadence every ${dreamCadenceDays()} day${dreamCadenceDays() === 1 ? "" : "s"}`);
 
-    const rewardNode = rankNode(realm, "reward-cache", {
-      icon: "🎁",
-      title: "Reward Cache",
-      branch: "REWARDS",
-      rank: v2.getRank(realm, "reward-cache"),
-      max: 5,
-      permanent: true,
-      copy: "Spend one point per rank for an immediate permanent Coin + Story Energy cache. No XP. Each rank can only pay once."
-    });
-
-    const resonanceNode = rankNode(realm, "resonance", {
-      icon: "✨",
-      title: "Resonance",
-      branch: "CORE PATH",
-      rank: v2.getRank(realm, "resonance"),
-      max: 5,
-      copy: `10% → 20% → 30% → 40% → 50% chance for a small visible ${realm} bonus proc.`
-    });
-
-    const resonanceRank = Number(v2.getRank(realm, "resonance") || 0);
-    const momentumNode = rankNode(realm, "momentum", {
-      icon: "⚡",
-      title: "Momentum",
-      branch: "CORE PATH",
-      rank: v2.getRank(realm, "momentum"),
-      max: 3,
-      requires: resonanceRank >= 1,
-      prereq: "Resonance I",
-      copy: `First rewarded ${realm} action of the day gets +25% → +50% → +75% Realm XP.`
-    });
-
-    const momentumRank = Number(v2.getRank(realm, "momentum") || 0);
-    const specialNode = rankNode(realm, meta.special.id, {
-      icon: meta.special.icon,
-      title: meta.special.title,
-      branch: "REALM SPECIAL",
-      rank: v2.getRank(realm, meta.special.id),
-      max: meta.special.max,
-      requires: momentumRank >= 1,
-      prereq: "Momentum I",
-      copy: specialCopy(realm)
-    });
-
-    const renderContents = items => items.map((item, index) => {
-      if (realm !== "Japanese") return contentNode(realm, item, index);
-      const group = item.group || "extras";
-      const titles = { extras:"CHARACTER READING", kanji:"KANJI & RECALL",grammar:"GRAMMAR",reading:"READING",listening:"LISTENING",speaking:"SPEAKING / PRODUCTION",future:"FUTURE AUDIO",story:"COMPANION STORIES" };
-      const heading = `<div class="ja-talent-path-dz48" role="heading" aria-level="4"><span>${item.icon}</span><strong>${esc(titles[group] || group)}</strong><small>${item.rankable ? "Independent branch · 3 ranks" : "Additional content"}</small></div>`;
-      // Each Japanese talent is a separate path tile, not an implied linear
-      // chain. Individual prerequisites are still enforced by prereqStatus.
-      return `<div class="ja-talent-tile-dz48">${heading}${contentNode(realm,item,0)}</div>`;
-    }).join("");
-    const permanentItems=meta.content.filter(item=>!isCollection(item));
-    const collectionItems=meta.content.filter(isCollection);
-    const contentNodes=renderContents(permanentItems);
-    const collectionNodes=collectionItems.length?`<div class="talent-v3-content-origin"><span>❖</span><strong>Collections · ${collectionItems.filter(item=>isOwned(realm,item)).length}/${collectionItems.length} entries owned</strong></div>${renderContents(collectionItems)}`:"";
-    const dreamNodes = dreamBranchNodes(realm);
-
-    section.innerHTML = `
-      <div class="talent-v3-head">
-        <div>
-          <p class="eyebrow">${esc(realm.toUpperCase())} · TALENT TREE</p>
-          <h2>${meta.icon} ${esc(realm)}</h2>
-          <p>${esc(meta.subtitle)}</p>
-        </div>
-        <div class="talent-v3-bank">
-          <small>AVAILABLE ${esc(realm.toUpperCase())} POINTS</small>
-          <strong>${Number(points.available || 0)}</strong>
-          <span>${Number(points.spent || 0)} spent · ${Number(points.earned || 0)} earned</span>
-        </div>
-      </div>
-
-      <section class="talent-v3-active">
-        <div><small>ACTIVE / OWNED</small><strong>${effects.length ? `${effects.length} effect${effects.length === 1 ? "" : "s"}` : "Nothing bought yet"}</strong></div>
-        <div class="talent-v3-effect-list">
-          ${effects.length ? effects.map(effect => `<span>${esc(effect)}</span>`).join("") : `<span class="is-empty">Bought effects and permanent content show up here.</span>`}
-        </div>
-      </section>
-
-      ${masteryNode(realm,points)}
-      <div class="talent-v3-tree">
-        <div class="talent-v3-root">
-          <span>${meta.icon}</span>
-          <div><small>REALM POINTS</small><strong>Choose a path</strong></div>
-        </div>
-        <div class="talent-v3-root-trunk" aria-hidden="true"></div>
-
-        <div class="talent-v3-branches">
-          <section class="talent-v3-branch is-reward">
-            <header><span>🎁</span><div><small>BRANCH A</small><strong>Rewards</strong><p>Independent permanent claims.</p></div></header>
-            <div class="talent-v3-drop" aria-hidden="true">↓</div>
-            ${rewardNode}
-          </section>
-
-          <section class="talent-v3-branch is-core">
-            <header><span>⚡</span><div><small>BRANCH B</small><strong>Power & Momentum</strong><p>This is the prerequisite spine.</p></div></header>
-            <div class="talent-v3-drop" aria-hidden="true">↓</div>
-            ${resonanceNode}
-            ${treeLink("Resonance I unlocks Momentum")}
-            ${momentumNode}
-            ${treeLink("Momentum I unlocks the Realm Special")}
-            ${specialNode}
-          </section>
-
-          <section class="talent-v3-branch is-content">
-            <header><span>🔓</span><div><small>BRANCH C</small><strong>Permanent unlocks &amp; collections</strong><p>Unlock a feature once; expand real collections individually.</p></div></header>
-            <div class="talent-v3-content-origin"><span>↳</span><strong>Starter content is available immediately · 1 point</strong></div>
-            ${contentNodes}
-            ${collectionNodes}
-          </section>
-
-          <section class="talent-v3-branch is-dream">
-            <header><span>🌙</span><div><small>BRANCH D · META STORY</small><strong>${esc(meta.dream.title)}</strong><p>${esc(meta.dream.copy)}</p></div></header>
-            <div class="talent-v3-content-origin"><span>↳</span><strong>Deep branch · Dreamscape ${totalDreamThreads()}/14</strong></div>
-            ${dreamNodes}
-          </section>
-        </div>
-      </div>
-
-      <footer class="talent-v3-footer">
-        <span>Passive ranks can still be respecced for free. Reward Cache claims, content, collections and Mastery remain permanent.</span>
-        <button class="text-button" type="button" data-talent-v3-reset="${escAttr(realm)}">Reset passive build</button>
-      </footer>`;
+    const nodes=graphNodes(realm,points);
+    const selected=nodes.find(node=>node.id===selectedNodes.get(realm))||nodes.find(node=>node.id==="mastery");
+    const scroll=section.querySelector(".s1-scroll");
+    const oldScroll=scroll?[scroll.scrollLeft,scroll.scrollTop]:null;
+    const focused=document.activeElement?.dataset?.s1Select;
+    const refund=v2.getBuildRefund(realm);
+    const after=Math.max(0,points.earned-points.spent+refund);
+    section.innerHTML=`
+      <div class="talent-v3-head"><div><h2>${meta.icon} ${esc(realm)}</h2><p>${esc(meta.subtitle)}</p></div>
+        <div class="talent-v3-bank"><small>AVAILABLE POINTS</small><strong>${points.available}</strong><span>${points.spent} spent · ${points.earned} earned</span></div></div>
+      <div class="s1-legend"><span>✓ Owned</span><span>✦ Ready</span><span>Need points</span><span>🔒 Path locked</span><span>Later</span></div>
+      <div class="s1-layout">${renderGraph(realm,nodes,selected.id)}
+      <div class="s1-detail" data-s1-detail aria-label="Selected talent details"><p class="s1-requirements">Path: ${esc(selected.requirements)}</p>${selected.detail().replace(/<article(?=[ >])/g,"<section").replace(/<\/article>/g,"</section>").replace(/ id="talent-v3-content-[^"]+"/g,"")}</div></div>
+      <details class="talent-v3-active s1-effects"><summary>Active effects &amp; permanent unlocks (${effects.length})</summary><div class="talent-v3-effect-list">${effects.length?effects.map(effect=>`<span>${esc(effect)}</span>`).join(""):"<span>No purchased effects yet.</span>"}</div></details>
+      <footer class="talent-v3-footer"><span>Keep your current build, or voluntarily release ${refund} passive points (available: ${points.available} → ${after}). Claimed rewards, permanent content, Dream Threads, Mastery and exchanges stay unchanged.</span><button class="text-button" type="button" data-talent-v3-reset="${escAttr(realm)}" ${refund?"":"disabled"}>Reset passive build</button></footer>`;
+    const nextScroll=section.querySelector(".s1-scroll");
+    if(oldScroll){nextScroll.scrollLeft=oldScroll[0];nextScroll.scrollTop=oldScroll[1];}
+    if(focused)Array.from(section.querySelectorAll("[data-s1-select]")).find(el=>el.dataset.s1Select===focused)?.focus({preventScroll:true});
   }
 
   function rankNode(realm, id, cfg) {
@@ -862,7 +851,7 @@
   }
 
 
-  function dreamBranchNodes(realm) {
+  function dreamBranchNodes(realm, only) {
     const rank = getDreamThreadRank(realm);
     const meta = META[realm];
     const points = skills.getRealmPoints(realm);
@@ -902,6 +891,8 @@
       </article>`;
     };
 
+    if(only===1)return make(1,firstReq, "Unlock this Realm’s dream pool. The first Dream Thread anywhere also makes one dream available immediately.");
+    if(only===2)return make(2,secondReq, "Adds more intimate dream variants and contributes toward the global 1-day Dreamscape cadence.");
     return make(1, firstReq, `Unlock this Realm's ${meta.dream.title} dream pool. The very first Dream Thread anywhere also makes one dream available immediately.`)
       + treeLink("Thread I + Realm Special III + first content unlock + 2 unspent points")
       + make(2, secondReq, `Adds more intimate variants to the ${meta.dream.title} pool and contributes another step toward the global 1-day Dreamscape cadence.`);
@@ -996,6 +987,14 @@
 
   function bind() {
     document.addEventListener("click", event => {
+      const selected=event.target.closest?.("[data-s1-select]");
+      if(selected){
+        const [realm,id]=selected.dataset.s1Select.split("|");
+        selectedNodes.set(realm,id);
+        renderRealm(realm);
+        if(event.detail>0&&window.matchMedia?.("(max-width: 760px)").matches)document.getElementById(treeId(realm))?.querySelector("[data-s1-detail]")?.scrollIntoView?.({block:"nearest",behavior:"smooth"});
+        return;
+      }
       const mastery = event.target.closest?.("[data-talent-v3-mastery]");
       if(mastery){
         event.preventDefault();
@@ -1063,10 +1062,12 @@
 
   function focusContent(realm, id) {
     if (!META[realm] || !(META[realm].content || []).some(item => item.id === id)) return false;
+    selectedNodes.set(realm,id);
     focusRealm(realm);
     window.setTimeout(() => {
       const target = document.getElementById(`talent-v3-content-${realm}-${id}`);
-      target?.scrollIntoView?.({behavior:"smooth",block:"center"});
+      target?.scrollIntoView?.({behavior:"smooth",block:"nearest",inline:"center"});
+      target?.querySelector("button")?.focus({preventScroll:true});
     }, 250);
     return true;
   }
@@ -1101,6 +1102,8 @@
     purchaseDreamThread,
     focusRealm,
     focusContent,
-    refresh: renderAll
+    graphNodes,
+    graphLayout,
+    refresh: () => scheduleRender(0)
   };
 })();
