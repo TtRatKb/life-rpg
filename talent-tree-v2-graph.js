@@ -12,7 +12,7 @@
     return;
   }
 
-  const VERSION = "0.31.4-s1";
+  const VERSION = "0.31.4-s2";
   const SCHEMA = 7;
   const REALMS = ["Work", "Knowledge", "Japanese", "Health", "Recovery", "Home", "Hobbies"];
 
@@ -691,21 +691,121 @@
   }
 
   function renderAll() {
-    for (const realm of REALMS) renderRealm(realm);
+    const pointMap=Object.fromEntries(REALMS.map(realm=>[realm,skills.getRealmPoints(realm)]));
+    for (const realm of REALMS) renderRealm(realm,pointMap);
     skills.refreshTalentHub?.();
     window.LifeRPGTalentContentV2?.refresh?.();
+  }
+
+  // S2: themes are presentation metadata, not extra prerequisites or
+  // purchases. Every published node retains its existing cost and ID.
+  const PATHS = {
+    Work: [
+      ["Professional Fortune", "Deep Work, Resonance, Momentum and Craft Mastery", ["resonance","momentum","deep-work","mastery"]],
+      ["After Hours", "Work reflections, teaching stories and companion moments", ["work-debrief","school-moments","work-moments","lesson-spark","dream-1","dream-2"]],
+      ["Wishmaker", "Reward Cache today; wish-related perks are planned for the economy phase", ["reward-cache"]]
+    ],
+    Knowledge: [
+      ["Curious Mind", "Logic games and puzzle bonuses", ["resonance","momentum","puzzle-spark","slitherlink","nurikabe","kakuro","takuzu"]],
+      ["Discovery", "Reward Cache, companion moments and dreams", ["reward-cache","knowledge-moments","dream-1","dream-2"]],
+      ["Scholar's Studio", "Reading and media collection; Insight Mastery", ["journal-reading-media-collection","mastery"]]
+    ],
+    Japanese: [
+      ["Language Mastery", "Kanji, grammar, character cards and Language Mastery", ["resonance","momentum","dynariot-japanese","japanese-atlas-kanji","japanese-atlas-grammar","mastery"]],
+      ["Journey to Japan", "Reading, listening and speaking practice; no travel purchase", ["immersion-echo","japanese-atlas-reading","japanese-atlas-listening","japanese-atlas-speaking","shadowing-sprint"]],
+      ["Sakura Studio", "Reward Cache, companion conversations and dreams", ["reward-cache","japanese-moments","dream-1","dream-2"]]
+    ],
+    Health: [
+      ["Little Rituals", "Daily and weekly Habit Tracker inserts", ["journal-daily-mini-habit-tracker","journal-weekly-habit-tracker"]],
+      ["Personal Growth", "Reflection Bloom, questions, letters and Care Mastery", ["resonance","momentum","reflection-bloom","year-question","future-letter","mastery"]],
+      ["Bloom", "Reward Cache, supportive companion moments and dreams", ["reward-cache","health-moments","dream-1","dream-2"]]
+    ],
+    Recovery: [
+      ["Inner Sanctuary", "Grounding and regulation tools", ["grounding-54321","recovery-toolkit"]],
+      ["Rest & Restore", "Rested Charge, core passives and Rest Mastery", ["resonance","momentum","rested-charge","mastery"]],
+      ["Soft Landing", "Reward Cache, quiet company and dreams", ["reward-cache","recovery-moments","dream-1","dream-2"]]
+    ],
+    Home: [
+      ["Cozy Homemaker", "Home Oracle and Pantry Deck", ["home-oracle","cozy-kitchen"]],
+      ["Domestic Adventure", "Shared apartment moments and dreams", ["home-moments","dream-1","dream-2"]],
+      ["Hearthkeeper", "Quick Win, Reward Cache, core passives and Hearth Mastery", ["resonance","momentum","quick-win","reward-cache","mastery"]]
+    ],
+    Hobbies: [
+      ["Joyful Fortune", "Joy Spark, Reward Cache, core passives and Joy Mastery", ["resonance","momentum","joy-spark","reward-cache","mastery"]],
+      ["Shared Adventures", "Game-night companion moments and dreams", ["hobbies-moments","dream-1","dream-2"]],
+      ["Creative Playground", "Coloring Studio, every collectible card and Palette Atelier", ["coloring-studio","palette-atelier","moodboard-mixer"]]
+    ]
+  };
+  const pathIndex = (realm,id) => {
+    if(realm==="Hobbies"&&id.startsWith("color-card-"))return 2;
+    return PATHS[realm]?.findIndex(p=>p[2].includes(id))??-1;
+  };
+
+  // Proposed prices were approved in S2; economic coefficients will be set
+  // and tested in S3. Until a real effect exists these are read-only previews.
+  // Gates use permanent ownership, never a daily combo or resettable rank.
+  const SYNERGIES = [
+    {id:"cultural-explorer",icon:"🌸",title:"Cultural Explorer",effect:"Additional Coins for eligible learning activities.",
+      needs:[["Knowledge","journal-reading-media-collection",1,1],["Japanese","japanese-atlas-reading",1,1]]},
+    {id:"work-hard-play-cozy",icon:"🎮",title:"Work Hard, Play Cozy",effect:"Higher Coin rewards for eligible leisure activities.",
+      needs:[["Work","work-debrief",1,1],["Hobbies","coloring-studio",1,1]]},
+    {id:"creative-bloom",icon:"🌷",title:"Creative Bloom",effect:"Additional rewards for eligible journaling and creative activities.",
+      needs:[["Health","journal-daily-mini-habit-tracker",1,2],["Hobbies","palette-atelier",1,2]]},
+    {id:"applied-wisdom",icon:"💡",title:"Applied Wisdom",effect:"Improved Realm XP for eligible learning and work activities.",
+      needs:[["Knowledge","nurikabe",1,2],["Work","school-moments",1,2]]},
+    {id:"immersion",icon:"🎧",title:"Immersion",effect:"Additional rewards for eligible Japanese-language media and games.",
+      needs:[["Japanese","japanese-atlas-listening",1,2],["Hobbies","mastery",1,2]]},
+    {id:"a-life-well-lived",icon:"🌈",title:"A Life Well Lived",effect:"A passive Coin bonus across all seven Realms.",
+      needs:REALMS.map(realm=>[realm,"mastery",1,1])}
+  ];
+  function synergyStatus(id, pointMap) {
+    const def=SYNERGIES.find(item=>item.id===id);
+    if(!def)return null;
+    const rows=def.needs.map(([realm,node,needed,cost])=>{
+      const owned=node==="mastery"?masteryRank(realm):getContentRank(realm,node);
+      const available=Number((pointMap?.[realm]||skills.getRealmPoints(realm)).available||0);
+      return {realm,node,title:node==="mastery"?MASTERY_TITLES[realm]:contentTitle(realm,node),needed,owned,cost,available,
+        requirementMet:owned>=needed,pointsMet:available>=cost};
+    });
+    const revealed=rows.some(row=>row.requirementMet);
+    const requirementsMet=rows.every(row=>row.requirementMet);
+    const affordable=rows.every(row=>row.pointsMet);
+    return {id:def.id,icon:def.icon,title:def.title,effect:def.effect,rows,totalCost:rows.reduce((sum,row)=>sum+row.cost,0),
+      revealed,requirementsMet,affordable,eligible:requirementsMet&&affordable,purchasable:false};
+  }
+  function synergyDetail(status) {
+    const {revealed,rows}=status;
+    const title=revealed?status.title:"Hidden synergy";
+    return `<section class="talent-v3-node s2-synergy-detail">
+      <div class="talent-v3-node-top"><span class="talent-v3-node-icon">${revealed?status.icon:"✧"}</span><div><small>SYNERGY · PREVIEW</small><h3>${esc(title)}</h3></div></div>
+      <p>${revealed?esc(status.effect):"Reveal this future synergy by permanently unlocking one of its listed prerequisites."}</p>
+      <ul class="s2-synergy-requirements">${rows.map(row=>`<li><strong>${META[row.realm].icon} ${esc(row.realm)}</strong><span>${row.requirementMet?"✓":"○"} ${esc(row.title)} · Rank ${row.owned}/${row.needed}</span><span>${row.pointsMet?"✓":"○"} ${row.cost} SP · ${row.available} available</span></li>`).join("")}</ul>
+      <p><strong>${status.totalCost} SP total · ${status.eligible?"Requirements and points met":!status.requirementsMet?"Prerequisites missing":"More points needed"}</strong></p>
+      <p>Reward values and eligibility rules for activities will be balanced in S3. No points can be spent here yet.</p>
+    </section>`;
+  }
+  const pathFocus = new Map();
+  function stageFor(node) {
+    if(node.synergy||node.id.startsWith("dream-")||node.id.endsWith("-moments"))return "Milestone";
+    if(node.id==="mastery")return "Mastery";
+    return node.parents.length?"Specialization":"Foundation";
+  }
+  function pathName(realm,node) {
+    return node.synergy?"Synergies":PATHS[realm]?.[node.path]?.[0]||"Foundation";
   }
 
   // The graph is a read-only projection of the existing catalog and ledger.
   // Stable purchase IDs and all persisted allocations remain unchanged.
   const selectedNodes = new Map();
 
-  function graphNodes(realm, points = skills.getRealmPoints(realm)) {
+  function graphNodes(realm, points = skills.getRealmPoints(realm), pointMap) {
     const meta = META[realm], nodes = [];
     const add = node => {
       node.parents ||= [];
       node.status = node.planned ? "planned" : node.max !== null && node.rank >= node.max ? "bought" :
         !node.ready ? "locked" : points.available >= node.cost ? "available" : "short";
+      node.path = node.synergy ? "synergy" : pathIndex(realm,node.id);
+      node.stage = stageFor(node);
       nodes.push(node);
     };
     const core = (id, icon, title, max, parent, prereq, ready, permanent = false) => {
@@ -733,6 +833,15 @@
         requirements:`${meta.special.title} ${roman(target+1)} + ${first?.title||"first content"}${target===2?" + Thread I":""}`,
         detail:()=>dreamBranchNodes(realm,target)});
     }
+    for(const def of SYNERGIES.filter(def=>def.needs.some(row=>row[0]===realm))){
+      const status=synergyStatus(def.id,pointMap);
+      const local=status.rows.find(row=>row.realm===realm);
+      add({id:"synergy-"+def.id,icon:status.revealed?def.icon:"✧",title:status.revealed?def.title:"Hidden synergy",
+        rank:0,max:1,cost:local.cost,planned:true,synergy:true,ready:false,parents:[local.node],
+        requirements:status.rows.map(row=>row.realm).join(" + "),
+        previewStatus:status.eligible?"Eligible · S3":status.requirementsMet?"Need points · S3":"Preview · S3",
+        detail:()=>synergyDetail(status)});
+    }
     return nodes;
   }
 
@@ -757,6 +866,7 @@
     const positions=new Map([["$root",{x:12,y:(canvasHeight-height)/2}]]);
     let x=174;
     for(const [,layer] of [...layers].sort((a,b)=>a[0]-b[0])){
+      layer.sort((a,b)=>(a.path==="synergy"?3:a.path??-1)-(b.path==="synergy"?3:b.path??-1));
       const columns=Math.ceil(layer.length/7), count=Math.ceil(layer.length/columns);
       layer.forEach((node,i)=>{
         const col=Math.floor(i/count), row=i%count;
@@ -768,7 +878,7 @@
     return {positions,width,height,canvasWidth:x-28,canvasHeight};
   }
 
-  function renderGraph(realm,nodes,selected) {
+  function renderGraph(realm,nodes,selected,focus) {
     const meta=META[realm], layout=graphLayout(nodes), {positions,width,height}=layout;
     const edges=nodes.flatMap(node=>(node.parents.length?node.parents:["$root"]).map(parent=>{
       const a=positions.get(parent), b=positions.get(node.id); if(!a||!b)return "";
@@ -783,19 +893,19 @@
       <div class="s1-root" style="${style("$root")}"><span>${meta.icon}</span><strong>${esc(realm)}</strong></div>
       ${nodes.map(node=>{
         const counted=!node.planned&&node.max!==null;
-        const label=`${node.title} · ${labels[node.status]} · ${node.max===null?`Rank ${node.rank}`:`${node.rank}/${node.max}`}${node.status==="bought"||node.planned?"":` · ${node.cost} pt`} · ${node.requirements}`;
-        return `<article id="talent-v3-content-${escAttr(realm)}-${escAttr(node.id)}" class="s1-node ${counted?"is-"+node.status:"s1-"+node.status}" style="${style(node.id)}" ${counted?`data-talent-max-rank="${node.max}" data-talent-current-rank="${node.rank}" data-talent-full-cost="${node.cost*node.max}" data-talent-next-cost="${node.cost}"`:""}>
-          <h3 class="s1-sr">${esc(node.title)}</h3><span><button type="button" class="s1-node-button" data-s1-select="${escAttr(realm)}|${escAttr(node.id)}" aria-pressed="${selected===node.id}" aria-label="${escAttr(label)}" title="${escAttr(label)}"><span class="s1-icon">${node.icon}</span><strong>${esc(node.title)}</strong><small>${node.planned?"Future unlock":node.max===null?`Rank ${node.rank}`:`${node.rank}/${node.max}`}${node.planned?"": " · "+labels[node.status]}${node.status==="available"||node.status==="short"?` · ${node.cost}pt`:""}</small></button></span>
+        const label=`${node.title} · ${pathName(realm,node)} · ${node.stage} · ${node.synergy?node.previewStatus:labels[node.status]} · ${node.max===null?`Rank ${node.rank}`:`${node.rank}/${node.max}`}${node.status==="bought"||node.planned?"":` · ${node.cost} pt`} · ${node.requirements}`;
+        return `<article id="talent-v3-content-${escAttr(realm)}-${escAttr(node.id)}" class="s1-node ${counted?"is-"+node.status:"s1-"+node.status} ${focus!=="all"&&String(node.path)!==focus?"s2-muted":""}" data-s2-node-path="${node.path}" style="${style(node.id)}" ${counted?`data-talent-max-rank="${node.max}" data-talent-current-rank="${node.rank}" data-talent-full-cost="${node.cost*node.max}" data-talent-next-cost="${node.cost}"`:""}>
+          <h3 class="s1-sr">${esc(node.title)}</h3><span><button type="button" class="s1-node-button" data-s1-select="${escAttr(realm)}|${escAttr(node.id)}" aria-pressed="${selected===node.id}" aria-label="${escAttr(label)}" title="${escAttr(label)}"><span class="s1-icon">${node.icon}</span><strong>${esc(node.title)}</strong><small>${node.synergy?node.previewStatus:node.planned?"Future unlock":node.max===null?`Rank ${node.rank}`:`${node.rank}/${node.max}`}${node.planned?"": " · "+labels[node.status]}${node.status==="available"||node.status==="short"?` · ${node.cost}pt`:""}</small></button></span>
         </article>`;
       }).join("")}</div></div>`;
   }
 
-  function renderRealm(realm) {
+  function renderRealm(realm,pointMap) {
     const section = document.getElementById(treeId(realm));
     if (!section) return;
 
     const meta = META[realm];
-    const points = skills.getRealmPoints(realm);
+    const points = pointMap?.[realm]||skills.getRealmPoints(realm);
     const effects = [
       ...(v2.getActiveEffects?.(realm) || []),
       ...customContentDefs(realm).filter(item => isOwned(realm, item)).map(item => `${item.icon} ${item.title}${item.rankable ? ` ${roman(getContentRank(realm, item))}/${item.maxRank}` : ""} · permanently unlocked`)
@@ -805,24 +915,31 @@
     const dreamRank = getDreamThreadRank(realm);
     if (dreamRank) effects.push(`🌙 Dream Thread ${dreamRank}/2 · ${meta.dream.title} pool · global cadence every ${dreamCadenceDays()} day${dreamCadenceDays() === 1 ? "" : "s"}`);
 
-    const nodes=graphNodes(realm,points);
+    const nodes=graphNodes(realm,points,pointMap);
+    const focus=pathFocus.get(realm)||"all";
     const selected=nodes.find(node=>node.id===selectedNodes.get(realm))||nodes.find(node=>node.id==="mastery");
     const scroll=section.querySelector(".s1-scroll");
     const oldScroll=scroll?[scroll.scrollLeft,scroll.scrollTop]:null;
     const focused=document.activeElement?.dataset?.s1Select;
+    const focusedPath=document.activeElement?.dataset?.s2Path;
     const refund=v2.getBuildRefund(realm);
     const after=Math.max(0,points.earned-points.spent+refund);
     section.innerHTML=`
       <div class="talent-v3-head"><div><h2>${meta.icon} ${esc(realm)}</h2><p>${esc(meta.subtitle)}</p></div>
         <div class="talent-v3-bank"><small>AVAILABLE POINTS</small><strong>${points.available}</strong><span>${points.spent} spent · ${points.earned} earned</span></div></div>
+      <nav class="s2-paths" aria-label="Specialization paths">
+        ${[["all","All paths"],...PATHS[realm].map((p,i)=>[String(i),p[0]]),["synergy","Synergies"]].map(([key,title])=>`<button type="button" data-s2-path="${escAttr(realm)}|${key}" data-s2-color="${key}" aria-pressed="${focus===key}">${esc(title)}</button>`).join("")}
+      </nav>
+      ${focus==="all"?"":`<p class="s2-path-description">${focus==="synergy"?"Learn which permanent unlocks and points your future synergies require.":esc(PATHS[realm][Number(focus)][1])}</p>`}
       <div class="s1-legend"><span>✓ Owned</span><span>✦ Ready</span><span>Need points</span><span>🔒 Path locked</span><span>Later</span></div>
-      <div class="s1-layout">${renderGraph(realm,nodes,selected.id)}
-      <div class="s1-detail" data-s1-detail aria-label="Selected talent details"><p class="s1-requirements">Path: ${esc(selected.requirements)}</p>${selected.detail().replace(/<article(?=[ >])/g,"<section").replace(/<\/article>/g,"</section>").replace(/ id="talent-v3-content-[^"]+"/g,"")}</div></div>
+      <div class="s1-layout">${renderGraph(realm,nodes,selected.id,focus)}
+      <div class="s1-detail" data-s1-detail aria-label="Selected talent details"><p class="s1-requirements">${esc(pathName(realm,selected))} · ${esc(selected.stage)}<br>Path: ${esc(selected.requirements)}</p>${selected.detail().replace(/<article(?=[ >])/g,"<section").replace(/<\/article>/g,"</section>").replace(/ id="talent-v3-content-[^"]+"/g,"")}</div></div>
       <details class="talent-v3-active s1-effects"><summary>Active effects &amp; permanent unlocks (${effects.length})</summary><div class="talent-v3-effect-list">${effects.length?effects.map(effect=>`<span>${esc(effect)}</span>`).join(""):"<span>No purchased effects yet.</span>"}</div></details>
       <footer class="talent-v3-footer"><span>Keep your current build, or voluntarily release ${refund} passive points (available: ${points.available} → ${after}). Claimed rewards, permanent content, Dream Threads, Mastery and exchanges stay unchanged.</span><button class="text-button" type="button" data-talent-v3-reset="${escAttr(realm)}" ${refund?"":"disabled"}>Reset passive build</button></footer>`;
     const nextScroll=section.querySelector(".s1-scroll");
     if(oldScroll){nextScroll.scrollLeft=oldScroll[0];nextScroll.scrollTop=oldScroll[1];}
     if(focused)Array.from(section.querySelectorAll("[data-s1-select]")).find(el=>el.dataset.s1Select===focused)?.focus({preventScroll:true});
+    if(focusedPath)Array.from(section.querySelectorAll("[data-s2-path]")).find(el=>el.dataset.s2Path===focusedPath)?.focus({preventScroll:true});
   }
 
   function rankNode(realm, id, cfg) {
@@ -987,10 +1104,30 @@
 
   function bind() {
     document.addEventListener("click", event => {
+      const path=event.target.closest?.("[data-s2-path]");
+      if(path){
+        const [realm,key]=path.dataset.s2Path.split("|");
+        if(!META[realm]||!["all","0","1","2","synergy"].includes(key))return;
+        pathFocus.set(realm,key);
+        const nodes=graphNodes(realm);
+        const first=nodes.find(node=>String(node.path)===key&&!node.planned)||nodes.find(node=>String(node.path)===key);
+        if(first)selectedNodes.set(realm,first.id);
+        renderRealm(realm);
+        if(first){
+          const section=document.getElementById(treeId(realm));
+          const target=document.getElementById(`talent-v3-content-${realm}-${first.id}`);
+          const scroll=section?.querySelector(".s1-scroll");
+          if(scroll&&target){scroll.scrollLeft=Math.max(0,target.offsetLeft-16);scroll.scrollTop=Math.max(0,target.offsetTop-16);}
+        }
+        return;
+      }
       const selected=event.target.closest?.("[data-s1-select]");
       if(selected){
         const [realm,id]=selected.dataset.s1Select.split("|");
         selectedNodes.set(realm,id);
+        const node=graphNodes(realm).find(node=>node.id===id);
+        const focus=pathFocus.get(realm);
+        if(focus&&focus!=="all"&&String(node?.path)!==focus)pathFocus.set(realm,"all");
         renderRealm(realm);
         if(event.detail>0&&window.matchMedia?.("(max-width: 760px)").matches)document.getElementById(treeId(realm))?.querySelector("[data-s1-detail]")?.scrollIntoView?.({block:"nearest",behavior:"smooth"});
         return;
@@ -1063,6 +1200,7 @@
   function focusContent(realm, id) {
     if (!META[realm] || !(META[realm].content || []).some(item => item.id === id)) return false;
     selectedNodes.set(realm,id);
+    pathFocus.set(realm,"all");
     focusRealm(realm);
     window.setTimeout(() => {
       const target = document.getElementById(`talent-v3-content-${realm}-${id}`);
@@ -1103,6 +1241,9 @@
     focusRealm,
     focusContent,
     graphNodes,
+    synergyStatus,
+    getPaths: realm => (PATHS[realm]||[]).map(([title,description])=>({title,description})),
+    getSynergyIds: () => SYNERGIES.map(def=>def.id),
     graphLayout,
     scheduleRefresh: () => scheduleRender(0),
     refresh: renderAll

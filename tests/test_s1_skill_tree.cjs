@@ -51,3 +51,42 @@ assert.equal(root.coins,125);assert.equal(v2.getRank("Work","reward-cache"),1);
 assert(v2.purchase("Work","reward-cache"));assert.equal(root.coins,165);
 assert(v2.getRankEffect("Work","resonance",3).includes("30%"));
 console.log("S1: stable IDs, actual dependencies, no node overlaps, old save normalization idempotent, canonical points, voluntary reset/rollback, claims, permanent ownership and rewards preserved.");
+
+// S2: every old talent belongs to one theme; no theme is exclusive.
+for(const realm of v2.realms){
+ const nodes=g.graphNodes(realm),paths=g.getPaths(realm);
+ assert.equal(paths.length,3);
+ for(const n of nodes.filter(n=>!n.synergy))assert(Number.isInteger(n.path)&&n.path>=0&&n.path<3,n.id+" missing specialization");
+ assert.equal(new Set(nodes.filter(n=>!n.synergy).map(n=>n.path)).size,3);
+ assert(nodes.some(n=>n.stage==="Foundation")&&nodes.some(n=>n.stage==="Mastery"));
+ for(const n of nodes.filter(n=>n.synergy))assert(n.planned&&n.status==="planned"&&!n.ready);
+}
+const ids=g.getSynergyIds();assert.equal(ids.length,6);
+assert.equal(g.synergyStatus("creative-bloom").totalCost,4);
+assert.equal(g.synergyStatus("a-life-well-lived").totalCost,7);
+assert.equal(g.synergyStatus("unknown"),null);
+for(const realm of v2.realms)root.skills.realmBonusPoints[realm]=100;
+const viewBefore=json(root);
+const hidden=g.synergyStatus("cultural-explorer");
+assert(!hidden.revealed&&!hidden.requirementsMet&&hidden.affordable&&!hidden.purchasable);
+assert(g.graphNodes("Knowledge").some(n=>n.id==="synergy-cultural-explorer"&&n.title==="Hidden synergy"));
+assert(!g.purchaseContent("Knowledge","synergy-cultural-explorer"));
+assert(!v2.purchase("Knowledge","synergy-cultural-explorer"));
+assert.equal(json(root),viewBefore,"synergy preview or buy attempt must not mutate progress");
+assert(g.purchaseContent("Knowledge","journal-reading-media-collection"));
+const half=g.synergyStatus("cultural-explorer");
+assert(half.revealed&&!half.requirementsMet);
+assert(g.purchaseContent("Japanese","japanese-atlas-reading"));
+const ready=g.synergyStatus("cultural-explorer");
+assert(ready.eligible&&!ready.purchasable&&ready.requirementsMet);
+const japaneseBonus=root.skills.realmBonusPoints.Japanese;
+root.skills.realmBonusPoints.Japanese=0;
+assert(!g.synergyStatus("cultural-explorer").eligible,"points checked per realm");
+root.skills.realmBonusPoints.Japanese=japaneseBonus;
+for(const realm of v2.realms)if(!g.getMasteryRank(realm))assert(g.purchaseMastery(realm,1));
+assert(g.synergyStatus("a-life-well-lived").eligible);
+const views=json(root);
+for(const id of ids)g.synergyStatus(id);
+for(const realm of v2.realms)g.graphNodes(realm);
+assert.equal(json(root),views,"all previews are read-only");
+console.log("S2: seven complete nonexclusive path catalogs, six cross-Realm gates, per-Realm costs, hidden reveal, permanent prerequisites, mastery gate and read-only previews.");
