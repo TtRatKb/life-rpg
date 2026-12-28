@@ -4,7 +4,7 @@
   const app = window.LifeRPGApp;
   if (!app) return;
 
-  const VERSION = "0.31.4ba";
+  const VERSION = "0.31.4-s3";
   const SCHEMA_VERSION = 2;
   const WEEKLY_REWARD_FIND_THRESHOLDS = [3, 8];
   const MAX_HISTORY = 180;
@@ -217,11 +217,11 @@
       metadata: { giftId: item.id, giftName: item.name, giftIcon: item.icon, giftSource: source, giftSourceLabel: sourceLabel, ...metadata }
     };
     state.rewardLedger.events.push(event);
-    if (state.rewardLedger.events.length > 2500) state.rewardLedger.events = state.rewardLedger.events.slice(-2500);
+    if (source !== "serendipity" && state.rewardLedger.events.length > 2500) state.rewardLedger.events = state.rewardLedger.events.slice(-2500);
     return event.id;
   }
 
-  function grantGift(giftId, { source = "special", sourceLabel = "Gift reward", sourceEventId = null, silent = false } = {}) {
+  function grantGift(giftId, { source = "special", sourceLabel = "Gift reward", sourceEventId = null, silent = false, deferSave = false } = {}) {
     const item = GIFT_BY_ID[giftId];
     if (!item) return null;
     const s = ensureState();
@@ -229,8 +229,7 @@
     s.history.push({ at:new Date().toISOString(), type:"found", giftId:item.id, source, sourceLabel });
     s.history = s.history.slice(-MAX_HISTORY);
     addLedgerGiftEvent(item, source, sourceLabel, { sourceEventId });
-    app.saveState({ source: "gift-find" });
-    renderGiftShelf();
+    if (!deferSave) {app.saveState({ source: "gift-find" });renderGiftShelf();}
     if (!silent) app.showToast?.(`Gift Find ✦ ${item.icon} ${item.name} added to your Gift Shelf.`);
     return { ...item };
   }

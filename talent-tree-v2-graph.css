@@ -597,7 +597,7 @@
 .s1-node-button .s1-icon{font-size:23px;line-height:1}
 .s1-node-button strong{font-size:11px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
 .s1-node-button small{font-size:10px;color:inherit;opacity:.95}
-.s1-node.is-bought .s1-node-button{border-color:#9ccead;background:#304b42}
+.s1-node.is-bought .s1-node-button,.s1-node.s1-bought .s1-node-button{border-color:#9ccead;background:#304b42}
 .s1-node.is-available .s1-node-button,.s1-node.s1-available .s1-node-button{border-color:#e4bed7;background:#624568}
 .s1-node.is-short .s1-node-button,.s1-node.s1-short .s1-node-button{border-color:#d6bd87;background:#514537}
 .s1-node.is-locked .s1-node-button,.s1-node.s1-locked .s1-node-button{border-style:dashed;background:#37333e}

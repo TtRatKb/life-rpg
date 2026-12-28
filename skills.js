@@ -853,6 +853,10 @@
 
   function skillForRewardEvent(reward) {
     const source = String(reward.source || "");
+    // Ascension bonuses accelerate Character/Realm ranks, never the canonical
+    // Skill practice projection (including old sources derived from XP).
+    const baseCharacterXP=Math.max(0,Number(reward.xp||0)-Number(reward.metadata?.s3BonusV1?.xp?.paid||0));
+    const baseRealmXP=Math.max(0,Number(reward.realmXP||0)-Number(reward.metadata?.s3BonusV1?.realmXP?.paid||0));
     const label = String(reward.label || "");
     // A payout explicitly marked non-progression is not a second learning
     // session. Stewardship is the one deliberate exception: cataloguing an
@@ -888,7 +892,7 @@
       const type = String(reward.metadata?.type || "");
       const id = ({book:"learning-inquiry",game:"recreation-play",gameDetails:"recreation-play",gameSteam:"recreation-play",
         habit:"life-management",adventure:"life-management"})[type] || "life-management";
-      return nativeSkill(id, Number(reward.xp || 0) > 0 ? 1 : 0, source);
+      return nativeSkill(id, baseCharacterXP > 0 ? 1 : 0, source);
     }
     if (source === "external") {
       const chosen = validSkillId(reward.metadata?.skillId);
@@ -908,7 +912,7 @@
       // Workshop itself while a Focus Dock timer is running. Do not use the
       // *cumulative* eligibleSeconds as a new session or award the same time
       // through a second source.
-      return nativeSkill("learning-inquiry", Math.min(8, Math.max(0, Number(reward.xp || 0))), source);
+      return nativeSkill("learning-inquiry", Math.min(8, Math.max(0, baseCharacterXP)), source);
     }
     if (source === "adventure-output") {
       // Saved notes/decisions/materials are concrete work on a particular
@@ -1004,7 +1008,7 @@
       const id = modeSkills[String(reward.metadata?.practiceMode || "")];
       if (id) return nativeSkill(id, Math.max(0, Math.min(5, Number(reward.metadata?.skillXP || 0))), "japanese-atlas-dz48");
     }
-    if (source === "kotoba-dungeon") return nativeSkill(useRankBreadthTaxonomy(reward.at) ? "japanese-vocabulary-kanji" : "language-learning", Math.max(1, Math.min(12, Number(reward.realmXP || reward.xp || 4))), "kotoba-dungeon");
+    if (source === "kotoba-dungeon") return nativeSkill(useRankBreadthTaxonomy(reward.at) ? "japanese-vocabulary-kanji" : "language-learning", Math.max(1, Math.min(12, (baseRealmXP || baseCharacterXP || 4))), "kotoba-dungeon");
     if (source === "kotoba-quest" || /^Kotoba(?: Quick)?\b/i.test(label) || /kotoba quick/i.test(label)) {
       const skillId = useSpecializedJapaneseSkills(reward.at)
         ? japaneseSkillForKotobaReward(reward)
@@ -1047,7 +1051,7 @@
     // Unknown free-text effort can use the explicit Skill selector instead.
     const from = Number(state().migrations?.activityCoverageDZ50At || 0);
     if (timestamp(reward.at) >= from && !/^(?:talent-|story-|social-)/.test(source) &&
-        (Number(reward.xp || 0) > 0 || Number(reward.realmXP || 0) > 0)) {
+        (baseCharacterXP > 0 || baseRealmXP > 0)) {
       const skillId = skillForActivityText(label, reward.realm);
       if (skillId) return nativeSkill(skillId, Math.max(1, Math.min(6, Number(reward.statXP || 3))), `${source}-skill`);
     }

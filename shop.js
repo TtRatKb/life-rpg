@@ -168,6 +168,8 @@
       currency: clean(item.currency) || "EUR",
       listPriceCents: finiteOrNull(item.listPriceCents),
       redemptionCoins: finiteOrNull(item.redemptionCoins),
+      ...(item.redemptionDiscountV1!=null?{redemptionDiscountV1:[0,5,10,15].includes(item.redemptionDiscountV1)?item.redemptionDiscountV1:0}:{}),
+      ...(item.purchaseDiscountV1!=null?{purchaseDiscountV1:[0,5,10,15].includes(item.purchaseDiscountV1)?item.purchaseDiscountV1:0}:{}),
       initialPriceCents: finiteOrNull(item.initialPriceCents) ?? (realPriceCents ?? (cost > 0 ? cost : null)),
       priceHistory: Array.isArray(item.priceHistory) ? item.priceHistory.filter(Boolean).slice(-30) : [],
       purchasePriceCents: finiteOrNull(item.purchasePriceCents),
@@ -574,16 +576,55 @@
 
   // A price review is mandatory at redemption AND at the final real-world purchase.
   // It cannot issue rewards: the wallet changes only inside confirmPriceAction.
+  const wishRate=()=>window.LifeRPGEconomy?.wishRate?.(app.getState())||0;
+  function quoteWish(item,action,price){
+    const rate=action==="purchase"?Number(item.redemptionDiscountV1||0):wishRate();
+    const cost=window.LifeRPGEconomy?.wishCost?.(price,rate)??Math.max(0,Math.round(Number(price)||0));
+    return {rate,cost};
+  }
+  function displayWishCost(item){
+    if(item.status==="redeemed")return Number(item.redemptionCoins??item.coinCost??0);
+    if(item.status==="purchased")return Number(item.purchaseCoins??item.coinCost??0);
+    return quoteWish(item,"redeem",item.coinCost).cost;
+  }
+  function discountMarkup(item){
+    const rate=item.status==="redeemed"?Number(item.redemptionDiscountV1||0):item.status==="purchased"?Number(item.purchaseDiscountV1||0):wishRate();
+    return rate?`<span>Wishkeeper −${rate}% Coins · actual price unchanged</span>`:"";
+  }
+  function walletBlocked(){
+    const cloud=window.LifeRPGCloudStatus?.snapshot?.();
+    return app.hasPendingLocalSave?.()||Boolean(cloud?.uid&&!cloud.ready);
+  }
+  // One wallet transaction, including linked ownership and its saved discount.
+  // Never leave an unsaved redemption/refund that can be replayed.
+  function walletSnapshot(root,shop,item){
+    const entity=linkedEntity(item), fields=["updatedAt","owned","status","ownership","ownedSource"];
+    const previous=entity?fields.map(key=>[key,Object.hasOwn(entity,key),entity[key]]):[];
+    return {coins:root.coins,shop:JSON.parse(JSON.stringify(shop)),entity,previous};
+  }
+  function commitWallet(root,snapshot,source){
+    try{
+      if(app.saveState({source,suppressUiRefresh:true,recoverOnFailure:false})===false)throw Error("save failed");
+    }catch{
+      root.coins=snapshot.coins;root.shop=snapshot.shop;
+      if(snapshot.entity)for(const [key,had,value] of snapshot.previous){if(had)snapshot.entity[key]=value;else delete snapshot.entity[key];}
+      app.showToast?.("Could not save this transaction. Your wallet and wish are unchanged.");
+      return false;
+    }
+    app.renderAll?.();render();window.dispatchEvent(new CustomEvent("life-rpg:shop-changed"));
+    return true;
+  }
+
   function openPriceReview(itemId, action) {
     const item = state().items.find(entry => entry.id === itemId);
     if (!item || (action === "redeem" && !["wishlist", "available"].includes(item.status)) ||
         (action === "purchase" && item.status !== "redeemed")) return;
     pendingPriceAction = { itemId, action };
-    const reference = action === "purchase" ? Number(item.redemptionCoins ?? item.coinCost) : Number(item.coinCost);
+    const reference = action === "purchase" ? Number(item.redemptionCoins ?? item.coinCost) : displayWishCost(item);
     els.priceTitle.textContent = action === "purchase" ? `Bought ${item.name}?` : `Redeem ${item.name}`;
     els.priceOriginal.textContent = money(item.initialPriceCents ?? item.realPriceCents ?? item.coinCost);
-    els.priceCurrent.textContent = money(reference);
-    els.priceActual.value = (Number(item.realPriceCents ?? reference) / 100).toFixed(2).replace(".", ",");
+    els.priceCurrent.textContent = `${reference} Coins`;
+    els.priceActual.value = (Number(item.realPriceCents ?? item.coinCost ?? 0) / 100).toFixed(2).replace(".", ",");
     els.priceError.textContent = "";
     els.priceSubmit.textContent = action === "purchase" ? "Confirm purchase & reconcile" : "Confirm price & redeem";
     refreshPricePreview();
@@ -596,11 +637,12 @@
     if (!item) return;
     const price = parseStrictPrice(els.priceActual?.value);
     const existingSpend = pendingPriceAction.action === "purchase" ? Number(item.redemptionCoins ?? item.coinCost) : 0;
-    const extra = price == null ? 0 : price - existingSpend;
+    const quote=price==null?null:quoteWish(item,pendingPriceAction.action,price);
+    const extra = quote==null?0:quote.cost-existingSpend;
     const wallet = Math.max(0, Number(app.getState().coins || 0));
     els.priceBalance.textContent = price == null ? "Enter a valid price, e.g. 59,99" :
-      `Wallet: ${money(wallet)} · ${extra > 0 ? `Need ${money(extra)}` : extra < 0 ? `Return ${money(-extra)} to wallet` : "No adjustment"}`;
-    els.priceError.textContent = price != null && extra > wallet ? `Still need ${money(extra - wallet)}. The wish will stay open until you have enough.` : "";
+      `Wallet: ${wallet} Coins · ${quote.cost} Coins${quote.rate?` (−${quote.rate}% Wishkeeper)`:""} · ${extra > 0 ? `Need ${extra} Coins` : extra < 0 ? `Return ${-extra} Coins to wallet` : "No adjustment"}`;
+    els.priceError.textContent = price != null && extra > wallet ? `Still need ${extra-wallet} Coins. The wish will stay open until you have enough.` : "";
     els.priceSubmit.disabled = price == null || extra > wallet || (pendingPriceAction.action === "redeem" && price === 0);
   }
 
@@ -614,7 +656,7 @@
 
   function confirmPriceAction(event) {
     event.preventDefault();
-    if (!pendingPriceAction) return;
+    if (!pendingPriceAction || walletBlocked()) return;
     const { itemId, action } = pendingPriceAction;
     const root = app.getState(), shop = state();
     const item = shop.items.find(entry => entry.id === itemId);
@@ -625,10 +667,12 @@
     const now = new Date().toISOString();
     const previousPrice = Number(item.realPriceCents ?? item.coinCost);
     const originallySpent = action === "purchase" ? Number(item.redemptionCoins ?? item.coinCost) : 0;
-    const walletDelta = action === "purchase" ? originallySpent - price : -price;
+    const quote=quoteWish(item,action,price);
+    const walletDelta = action === "purchase" ? originallySpent - quote.cost : -quote.cost;
     if (Math.max(0, Number(root.coins || 0)) + walletDelta < 0) {
       refreshPricePreview(); return;
     }
+    const snapshot=walletSnapshot(root,shop,item);
     root.coins = Math.max(0, Number(root.coins || 0) + walletDelta);
     item.realPriceCents = price;
     item.coinCost = price;
@@ -639,43 +683,49 @@
     if (action === "redeem") {
       item.status = "redeemed";
       item.redeemedAt = now;
-      item.redemptionCoins = price;
+      item.redemptionCoins = quote.cost;
+      item.redemptionDiscountV1=quote.rate;
       shop.transactions.push({ id: id("shop-tx"), itemId: item.id, itemName: item.name,
-        type: "redeem", coins: walletDelta, actualPriceCents: price, originalTargetCents: item.initialPriceCents, at: now });
+        type: "redeem", coins: walletDelta, actualPriceCents: price, wishkeeperRateV1:quote.rate, originalTargetCents: item.initialPriceCents, at: now });
       if (shop.currentWishId === item.id) shop.currentWishId = null;
     } else {
       item.purchasePriceCents = price;
-      item.purchaseCoins = price;
+      item.purchaseCoins = quote.cost;
+      item.purchaseDiscountV1=quote.rate;
+      delete item.redemptionDiscountV1;
       item.purchasedAt = now;
       item.redeemedAt = null;
       item.redemptionCoins = null;
       item.status = item.mode === "repeatable" ? "wishlist" : "purchased";
       if (item.autoManaged && item.status === "purchased") applyLinkedPurchase(item, true);
       if (walletDelta) shop.transactions.push({ id: id("shop-tx"), itemId: item.id, itemName: item.name,
-        type: "price-adjustment", coins: walletDelta, actualPriceCents: price, at: now });
+        type: "price-adjustment", coins: walletDelta, actualPriceCents: price, wishkeeperRateV1:quote.rate, at: now });
       shop.transactions.push({ id: id("shop-tx"), itemId: item.id, itemName: item.name,
-        type: "purchase", coins: 0, actualPriceCents: price, at: now });
+        type: "purchase", coins: 0, actualPriceCents: price, wishkeeperRateV1:quote.rate, at: now });
     }
+    if(!commitWallet(root,snapshot,action === "redeem" ? "shop-redeem-reviewed" : "shop-purchased-reviewed")){refreshPricePreview();return;}
     els.priceDialog.close();
-    persist(action === "redeem" ? "shop-redeem-reviewed" : "shop-purchased-reviewed");
-    app.showToast?.(action === "redeem" ? `✨ ${money(price)} redeemed at the confirmed price.` :
-      `🛍️ Purchase logged at ${money(price)}${walletDelta > 0 ? ` · ${money(walletDelta)} returned` : walletDelta < 0 ? ` · ${money(-walletDelta)} extra` : ""}.`);
+    app.showToast?.(action === "redeem" ? `✨ ${quote.cost} Coins redeemed · real price ${money(price)}.` :
+      `🛍️ Purchase logged at ${money(price)}${walletDelta > 0 ? ` · ${walletDelta} Coins returned` : walletDelta < 0 ? ` · ${-walletDelta} extra Coins` : ""}.`);
   }
 
   function refund(itemId) {
     const root = app.getState();
     const shop = state();
     const item = shop.items.find(entry => entry.id === itemId);
-    if (!item || item.status !== "redeemed") return;
+    if (!item || item.status !== "redeemed"||walletBlocked()) return;
     const coins = Math.max(0, Number(item.redemptionCoins ?? item.coinCost ?? 0));
     if (!window.confirm(`Cancel this redemption and return ${coinLabel(coins)}?`)) return;
+    if(walletBlocked())return;
+    const snapshot=walletSnapshot(root,shop,item);
     root.coins = Math.max(0, Number(root.coins || 0)) + coins;
     item.status = "wishlist";
     item.redeemedAt = null;
     item.redemptionCoins = null;
+    delete item.redemptionDiscountV1;
     item.updatedAt = new Date().toISOString();
     shop.transactions.push({ id: id("shop-tx"), itemId: item.id, itemName: item.name, type: "refund", coins, at: item.updatedAt });
-    persist("shop-refund");
+    if(!commitWallet(root,snapshot,"shop-refund"))return;
     app.showToast?.(`↻ ${coinLabel(coins)} returned to your wallet.`);
   }
 
@@ -780,7 +830,7 @@
     if (els.currentWishEmpty) els.currentWishEmpty.classList.toggle("hidden", Boolean(item));
     if (!item) { els.currentWish.innerHTML = ""; return; }
     const coins = Math.max(0, Number(app.getState().coins || 0));
-    const cost = Math.max(1, Number(item.coinCost || 0));
+    const cost = Math.max(1, displayWishCost(item));
     const percent = Math.min(100, coins / cost * 100);
     const missing = Math.max(0, cost - coins);
     els.currentWish.innerHTML = `
@@ -789,7 +839,7 @@
         <div class="shop-current-wish-copy-v306">
           <small>CURRENT WISH · ${item.mode === "repeatable" ? "REPEATABLE" : "ONE-TIME"}</small>
           <h3>${esc(item.name)}</h3>
-          <div class="shop-price-pair-v306"><strong>${coinLabel(item.coinCost)}</strong>${item.realPriceCents != null ? `<span>Real price ${money(item.realPriceCents)}</span>` : ""}</div>
+          <div class="shop-price-pair-v306"><strong>${cost} Coins</strong>${item.realPriceCents != null ? `<span>Real price ${money(item.realPriceCents)}</span>` : ""}${discountMarkup(item)}</div>
           <div class="shop-wish-progress-v306"><div><span>${Math.round(percent)}% earned</span><strong>${missing > 0 ? `${coinLabel(missing)} to go` : "Ready to redeem ✨"}</strong></div><div class="progress large"><span style="width:${percent}%"></span></div></div>
           <div class="shop-card-actions-v306">
             <button class="primary-button" data-shop-action="redeem" data-shop-item="${attr(item.id)}" type="button">${coins >= cost ? "Review price & redeem" : "Check current price"}</button>
@@ -809,11 +859,11 @@
       return;
     }
     const coins = Math.max(0, Number(app.getState().coins || 0));
-    const cost = Math.max(1, Number(item.coinCost || 0));
+    const cost = Math.max(1, displayWishCost(item));
     const percent = Math.min(100, coins / cost * 100);
     els.dashboardWish.innerHTML = `<button class="dashboard-shop-target-v306" type="button" onclick="window.LifeRPGApp?.showView('shop')">
       ${item.imageUrl ? `<span class="dashboard-shop-thumb-v306"><img src="${attr(item.imageUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer" /></span>` : `<span class="dashboard-shop-thumb-v306 placeholder">🛍️</span>`}
-      <span class="dashboard-shop-copy-v306"><small>CURRENT WISH · ${Math.round(percent)}%</small><strong>${esc(item.name)}</strong><em>${coinLabel(coins)} in wallet · target ${coinLabel(item.coinCost)}</em><i class="achievement-mini-progress-v306"><b style="width:${percent}%"></b></i></span>
+      <span class="dashboard-shop-copy-v306"><small>CURRENT WISH · ${Math.round(percent)}%</small><strong>${esc(item.name)}</strong><em>${coinLabel(coins)} in wallet · target ${cost} Coins</em><i class="achievement-mini-progress-v306"><b style="width:${percent}%"></b></i></span>
       <b>›</b>
     </button>`;
   }
@@ -849,7 +899,7 @@
     const shop = state();
     const coins = Math.max(0, Number(app.getState().coins || 0));
     const priced = item.realPriceCents != null || Number(item.coinCost || 0) > 0;
-    const cost = Math.max(0, Number(item.coinCost || 0));
+    const cost = Math.max(0, displayWishCost(item));
     const affordable = priced && cost > 0 && coins >= cost;
     const redeemed = item.status === "redeemed";
     const purchased = item.status === "purchased";
@@ -860,7 +910,7 @@
     const priceMeta = item.realPriceCents != null
       ? item.realPriceCents === 0
         ? `<strong>Free</strong><span>${esc(item.priceSource || "Current store price")}</span>`
-        : `<strong>${coinLabel(item.coinCost)}</strong><span>${money(item.realPriceCents)}${item.priceSource ? ` · ${esc(item.priceSource)}` : ""}</span>`
+        : `<strong>${cost} Coins</strong><span>${money(item.realPriceCents)}${item.priceSource ? ` · ${esc(item.priceSource)}` : ""}</span>`
       : `<strong>Preis offen</strong><span>${item.autoManaged ? "Automatisch prüfen oder manuell ergänzen" : "Reward value"}</span>`;
     const checked = item.priceCheckedAt ? ` · checked ${shortDate(item.priceCheckedAt)}` : "";
     return `
@@ -870,7 +920,7 @@
           <div class="shop-item-meta-v306"><span>${sourceLabel}</span><b>${stateLabel}</b></div>
           <h3>${esc(item.name)}</h3>
           ${item.description ? `<p>${esc(item.description)}</p>` : ""}
-          <div class="shop-price-pair-v306">${priceMeta}</div>
+          <div class="shop-price-pair-v306">${priceMeta}${discountMarkup(item)}</div>
           ${item.autoManaged && item.priceSource ? `<small class="muted">${esc(item.priceSource)}${checked}</small>` : ""}
           ${cost > 0 ? `<div class="shop-item-progress-v306"><div class="progress"><span style="width:${progress}%"></span></div><small>${affordable ? "You can afford this reward." : `${coinLabel(Math.max(0, cost - coins))} left`}</small></div>` : ""}
           <div class="shop-card-actions-v306">
@@ -936,9 +986,9 @@
     getTransactions: () => state().transactions.map(tx => ({ ...tx })),
     getCurrentWish: () => {
       const item = state().items.find(entry => entry.id === state().currentWishId);
-      return item ? { ...item } : null;
+      return item ? { ...item,baseCoinCost:item.coinCost,coinCost:displayWishCost(item) } : null;
     },
     refreshLinkedPrices: refreshAllLinkedPrices,
-    _test: { syncLinkedLibraryItems, gameOwned, bookNeedsShop, applyLinkedPurchase, linkedEntity }
+    _test: { quoteWish,displayWishCost,syncLinkedLibraryItems, gameOwned, bookNeedsShop, applyLinkedPurchase, linkedEntity }
   };
 })();
