@@ -111,3 +111,42 @@ body.creative-canvas-focus-v314dz19 .creative-hub-view iframe[data-creative-fram
     height: calc(100dvh - 54px);
   }
 }
+
+
+/* U1: scalable rem-based interface, retaining viewport breakpoints and browser zoom. */
+html[data-ui-scale="100"] { font-size: 100%; }
+html[data-ui-scale="110"] { font-size: 110%; }
+html[data-ui-scale="120"] { font-size: 120%; }
+html[data-ui-scale="130"] { font-size: 130%; }
+html[data-ui-scale="150"] { font-size: 150%; }
+.ui-scale-settings { display:grid; gap:.65rem; }
+.ui-scale-settings select, .nonogram-size-control select { font:inherit; max-width:100%; padding:.45rem; }
+.ui-scale-settings h2, .ui-scale-settings p { margin:0; }
+@media(min-width:1850px) and (min-height:700px) {
+  .app-shell > main { width:100%; max-width: none; }
+}
+@media(min-width:721px) {
+  html[data-ui-scale] .app-shell button:not(.nav-button), html[data-ui-scale] .app-shell input,
+  html[data-ui-scale] .app-shell select, html[data-ui-scale] .app-shell textarea { min-height:2rem; }
+}
+#view-basecamp .p2a-today, #view-basecamp .p2a-today-details { min-width:0; overflow-wrap:anywhere; }
+html[data-ui-scale] .p2a-nav-button { overflow-wrap:anywhere; }
+.nonogram-size-control { display:flex; flex-wrap:wrap; align-items:center; gap:.6rem; justify-content:center; font-weight:700; }
+/* Keep clue and grid columns aligned; oversized boards scroll from the first clue. */
+#nonogramBoard {
+  --nono-base: clamp(32px, 6.5vh, 68px);
+  --cell: calc(var(--nono-base) * var(--nono-scale, 1));
+  width:100%; min-width:0; max-width:100%; justify-content:safe center;
+}
+#nonogramBoard.is-advanced-v2 { --nono-base:clamp(28px,4.7vh,54px); }
+#nonogramBoard.is-xl-v2 { --nono-base:clamp(27px,4vh,46px); }
+#nonogramBoard .nonogram-row-clues-v314k > div,
+#nonogramBoard .nonogram-col-clues-v314k > div { font-size:clamp(.65rem,calc(var(--cell) * .32),1.2rem); }
+#nonogramBoard .nonogram-grid-v314k button { font-size:clamp(.75rem,calc(var(--cell) * .5),1.8rem); }
+.training-focus-mount-v314o > .nonogram-play-panel-v314o { width:100%; min-width:0; }
+@media(max-width:620px) {
+  #nonogramBoard { --nono-base:30px; justify-content:start; }
+  #nonogramBoard.is-advanced-v2, #nonogramBoard.is-xl-v2 { --nono-base:27px; }
+}
+.game-card-cover-v305 .lr-image-unavailable { display:grid; place-items:center; height:100%; min-height:40px; font-size:1.5rem; color:#987188; }
+.lr-image-unavailable { background:#f4e3ea; color:#76516b; }

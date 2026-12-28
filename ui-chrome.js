@@ -81,7 +81,26 @@
     updateToggle();
   }
 
+  function installScale() {
+    const select = document.getElementById("lifeRpgUiScale");
+    if (!select) return;
+    const valid = ["auto", "100", "110", "120", "130", "150"];
+    let saved = "auto";
+    try { saved = localStorage.getItem("lifeRpgUiScaleV1") || "auto"; } catch {}
+    function apply(value, persist) {
+      value = valid.includes(value) ? value : "auto";
+      if (value === "auto") delete document.documentElement.dataset.uiScale;
+      else document.documentElement.dataset.uiScale = value;
+      select.value = value;
+      if (persist) { try { localStorage.setItem("lifeRpgUiScaleV1", value); } catch {} }
+      requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
+    }
+    apply(saved, false);
+    select.addEventListener("change", () => apply(select.value, true));
+  }
+
   function init() {
+    installScale();
     sidebarCollapsed = readPreference();
     installToggle();
     applySidebar(sidebarCollapsed, false);

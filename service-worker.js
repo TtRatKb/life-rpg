@@ -1,4 +1,4 @@
-const CACHE_NAME = "life-rpg-v0.31.4-daily-life4";
+const CACHE_NAME = "life-rpg-v0.31.4-ui12";
 const ASSET_CACHE_NAME = "life-rpg-assets-v6";
 const MAX_RUNTIME_ASSETS = 96;
 const CORE = [
@@ -20,14 +20,14 @@ const CORE = [
   "./qol-dz50c.css?v=0.31.4dz50c",
   "./habit-quest-link-dz32.css?v=0.31.4dz32",
   "./play-qol-dz28.css?v=0.31.4dz28",
-  "./nonogram.js?v=0.31.4-nono80b",
+  "./nonogram.js?v=0.31.4-ui12",
   "./sudoku.js?v=0.31.4dz28",
   "./focus-dock.js?v=0.31.4dz50c",
   "./life-hub-v314dk.js?v=0.31.4-renewal-chapter1",
   "./creative-hub-v314dl.js?v=0.31.4-refocus-data1",
   "./creative-hub-v314dl.css?v=0.31.4dz19",
-  "./ui-chrome.css?v=0.31.4dz19",
-  "./ui-chrome.js?v=0.31.4dz19",
+  "./ui-chrome.css?v=0.31.4-ui12",
+  "./ui-chrome.js?v=0.31.4-ui12",
   "./knowledge-workshop.js?v=0.31.4-daily-life3",
   "./dashboard-v2.js?v=0.31.4-daily-life1",
   "./knowledge-workshop.css?v=0.31.4do",
@@ -197,10 +197,10 @@ const CORE = [
   "./bullet-journal-daily-tracker.css?v=0.31.4-atelier-preview1",
   "./weekly-review.js?v=0.31.4ag",
   "./manifest.webmanifest?v=0.30.3a",
-  "./pwa.js?v=0.31.4-daily-life4",
+  "./pwa.js?v=0.31.4-ui12",
   "./focus-dock.css?v=0.31.4dz16",
   "./focus-dock.js?v=0.31.4dz50c",
-  "./visual-performance.js?v=0.31.4bu",
+  "./visual-performance.js?v=0.31.4-ui12",
   "./modal-manager.js?v=0.31.4-readingmap1",
   "./training-focus.js?v=0.31.4o",
   "./pako.min.js?v=0.31.4dz30",
@@ -222,7 +222,7 @@ const CORE = [
   "./book-journal.css?v=16",
   "./journal-paper-notebook.css?v=7",
   "./book-catalog.css?v=19",
-  "./games.js?v=0.31.4-daily-life4",
+  "./games.js?v=0.31.4-ui12",
   "./time.js?v=0.31.4-refocus-economy1",
   "./my-week.css?v=0.31.4-refocus-week1",
   "./my-week.js?v=0.31.4-refocus-week1",
@@ -232,7 +232,7 @@ const CORE = [
   "./sudoku.js?v=0.31.4dz28",
   "./data/nonogram-levels.js?v=0.31.4-nono80b",
   "./data/nonogram-levels-chapter2.js?v=0.31.4-nono80b",
-  "./nonogram.js?v=0.31.4-nono80b",
+  "./nonogram.js?v=0.31.4-ui12",
   "./logic-expansion.js?v=0.31.4ar",
   "./data/number-sense-levels.js?v=0.31.4l",
   "./number-sense.js?v=0.31.4z",
@@ -293,7 +293,7 @@ const CORE = [
 self.addEventListener("install", event => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE_NAME);
-    await Promise.all(CORE.map(async asset => {
+    await Promise.all([...new Set(CORE)].map(async asset => {
       try {
         await cache.add(asset);
       } catch (error) {
@@ -327,6 +327,9 @@ async function cacheFirstAsset(request) {
   const assetCache = await caches.open(ASSET_CACHE_NAME);
   const cached = await assetCache.match(request, { ignoreSearch: false });
   if (cached) return cached;
+  const coreCache = await caches.open(CACHE_NAME);
+  const precached = await coreCache.match(request);
+  if (precached) return precached;
 
   const response = await fetch(request);
   if (response && response.ok) {
@@ -339,7 +342,8 @@ async function cacheFirstAsset(request) {
 
 async function networkFirst(request) {
   try {
-    const response = await fetch(request, { cache: "no-store" });
+    const versionedSource = ["script", "style"].includes(request.destination) && new URL(request.url).searchParams.has("v");
+    const response = await fetch(request, { cache: versionedSource ? "default" : "no-store" });
     if (response && response.ok) {
       const cache = await caches.open(CACHE_NAME);
       cache.put(request, response.clone()).catch(() => {});
