@@ -3,6 +3,10 @@ on:
   pull_request:
     paths:
       - "index.html"
+      - "ui-chrome.*"
+      - "visual-performance.js"
+      - "games.js"
+      - "tests/test_ui12*"
       - "life-hub-v314dk.js"
       - "journal.js"
       - "bullet-journal-book.js"
@@ -38,3 +42,11 @@ jobs:
         run: node tests/test_journal_soft_floral_v1.cjs
       - name: Test editability and safety of original watercolor journal canvas
         run: node tests/test_journal_art_editable.cjs
+      - name: Test asset recovery and cache policy
+        run: node tests/test_ui12.cjs
+      - name: Install focused browser test dependencies
+        run: |
+          python -m pip install playwright
+          python -m playwright install --with-deps chromium
+      - name: Test interface and Nonogram sizes, input and reload
+        run: python tests/test_ui12_browser.py

@@ -212,6 +212,7 @@
   let selectedSort = safeStorageGet("life-rpg-games-sort-v291") || "smart";
   let viewMode = safeStorageGet("life-rpg-games-view-v291") || "grid";
   let initialized = false;
+  let lastGameBoardMarkup = null;
   let toastTimer = null;
   let activeLogContext = {};
   let selectedCatalog = null;
@@ -847,7 +848,8 @@
 
     els.board.classList.toggle("collection-list-mode-v291", viewMode === "list");
     els.board.classList.toggle("collection-grid-mode-v291", viewMode !== "list");
-    els.board.innerHTML = games.map(gameCardMarkup).join("");
+    const markup = games.map(gameCardMarkup).join("");
+    if (markup !== lastGameBoardMarkup) { els.board.innerHTML = markup; lastGameBoardMarkup = markup; }
     els.empty.classList.toggle("hidden", games.length > 0);
   }
 
@@ -869,6 +871,7 @@
     // during every background Steam request made covers briefly disappear while
     // the new image node decoded, which caused the visible card/page twitch.
     currentBody.replaceWith(freshBody);
+    lastGameBoardMarkup = null;
     current.className = fresh.className;
     return true;
   }
@@ -924,7 +927,7 @@
     const typeMeta = GAME_TYPES[effectiveType] || GAME_TYPES.other;
     const tracking = trackingMeta(game);
     const sessionAmount = configuredSessionAmount(game);
-    const cover = safeGameCoverUrl(game.coverUrl);
+    const cover = safeGameCoverUrl(game.coverUrl) || (/^\d+$/.test(game.steamAppId || "") ? "https://cdn.akamai.steamstatic.com/steam/apps/"+game.steamAppId+"/header.jpg" : "");
     const genreChips = (game.genres || []).slice(0, 3).map(label => `<span class="game-genre-chip-v305">${esc(label)}</span>`).join("");
     const steamGoals = game.goals.filter(goal => goal.source === "steam");
     const trackingSummary = tracking.mode === "minutes"
@@ -933,7 +936,7 @@
 
     return `
       <article class="game-card-v17 ${active ? "active" : ""} ${cover ? "has-cover-v305" : ""}" data-game-card-id="${escAttr(game.id)}">
-        ${cover ? `<div class="game-card-cover-v305"><img src="${escAttr(cover)}" alt="" width="460" height="215" loading="lazy" decoding="async" /></div>` : `<div class="game-card-accent-v17"><span>${esc(role.icon)}</span></div>`}
+        ${cover ? `<div class="game-card-cover-v305"><img src="${escAttr(cover)}" alt="" width="460" height="215" data-steam-app-id="${escAttr(game.steamAppId || "")}" loading="lazy" decoding="async" /></div>` : `<div class="game-card-accent-v17"><span>${esc(role.icon)}</span></div>`}
         <div class="game-card-body-v17">
           <div class="game-card-top-v17">
             <div class="game-card-heading-v17">
@@ -3508,7 +3511,7 @@
     try {
       const url = new URL(raw, window.location.href);
       const host = url.hostname.toLowerCase();
-      if (["cdn.akamai.steamstatic.com", "shared.akamai.steamstatic.com", "commons.wikimedia.org", "upload.wikimedia.org"].includes(host)) return url.href;
+      if (["cdn.akamai.steamstatic.com", "shared.akamai.steamstatic.com", "shared.fastly.steamstatic.com", "cdn.cloudflare.steamstatic.com", "cdn.fastly.steamstatic.com", "commons.wikimedia.org", "upload.wikimedia.org"].includes(host)) return url.href;
     } catch { /* ignore */ }
     return "";
   }

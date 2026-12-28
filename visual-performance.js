@@ -80,5 +80,46 @@
     return THUMBNAILS[key] || key;
   }
 
+  // Recover failed UI thumbnails from the approved original; never generate or
+  // substitute character artwork. Steam covers can use their mirrored CDN.
+  const originals = new Map(Object.entries(THUMBNAILS).map(([src,thumb])=>[thumb,src]));
+  const attempts = new WeakMap();
+  function fallbackCandidates(raw, steamId) {
+    try {
+      const url = new URL(raw, document.baseURI);
+      if (url.origin === location.origin) {
+        const path = [...originals.keys()].find(key=>url.pathname.endsWith("/"+key));
+        return path ? [originals.get(path)] : [];
+      }
+      const steam = /(?:^|\.)steamstatic\.com$/.test(url.hostname) && url.pathname.match(/\/steam\/apps\/(\d+)\/header\.jpg$/);
+      const id = /^\d+$/.test(steamId||"") ? steamId : steam?.[1];
+      if (id) return [
+        "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/"+id+"/header.jpg",
+        "https://cdn.akamai.steamstatic.com/steam/apps/"+id+"/header.jpg"
+      ];
+    } catch {}
+    return [];
+  }
+  document.addEventListener("error", event => {
+    const img=event.target;
+    if (!img || img.tagName !== "IMG") return;
+    const raw=img.getAttribute("src")||"";
+    const game=img.closest(".game-card-cover-v305,.game-preview-cover-v305,.game-catalog-result-v305,.game-catalog-selected-v305") || img.classList.contains("game-preview-cover-v305");
+    let tried=attempts.get(img);
+    if (!tried) { tried=new Set(); attempts.set(img,tried); }
+    tried.add(img.src);
+    const next=fallbackCandidates(raw,img.dataset?.steamAppId).find(candidate=>!tried.has(new URL(candidate,document.baseURI).href));
+    if(next){img.src=next;return;}
+    if(game){
+      const fallback=document.createElement("span");
+      fallback.className="lr-image-unavailable"; fallback.setAttribute("role","img");
+      fallback.setAttribute("aria-label","Game cover unavailable");fallback.textContent="🎮";
+      img.replaceWith(fallback);
+    }else if([...originals.keys(),...originals.values()].some(path=>raw.endsWith(path))){
+      img.classList.add("lr-image-unavailable");
+      if(!img.alt)img.alt="Portrait or artwork unavailable";
+    }
+  },true);
+
   window.LifeRPGVisuals = Object.freeze({ thumbnail, thumbnails: THUMBNAILS });
 })();

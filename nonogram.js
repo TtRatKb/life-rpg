@@ -5,7 +5,7 @@
   const LEVELS = Array.isArray(window.LIFE_RPG_NONOGRAM_LEVELS) ? window.LIFE_RPG_NONOGRAM_LEVELS : [];
   if (!app?.getState || !app?.awardActivity || !LEVELS.length) return;
 
-  const VERSION = "0.31.4-nono80b";
+  const VERSION = "0.31.4-ui12";
   const SCHEMA = 1;
   const TOTAL = LEVELS.length;
   const REPEAT_SCALES = [1, .75, .5, .35];
@@ -27,10 +27,25 @@
     board:byId("nonogramBoard"), tools:byId("nonogramTools"), status:byId("nonogramStatus"), check:byId("nonogramCheckButton"),
     undo:byId("nonogramUndoButton"), checkpoint:byId("nonogramCheckpointButton"), restore:byId("nonogramRestoreButton"), reset:byId("nonogramResetButton"), growthStats:byId("nonogramGrowthStats"), trainingStats:byId("trainingGroundsNonogramStatus"), quickStatus:byId("nonogramQuickStatus")
   };
-  let mode="fill";
+  let mode="fill", boardKey=null;
+  function installBoardScale(){
+    const select=byId("nonogramScale");
+    if(!select||!els.board)return;
+    const valid=["auto","75","100","125","150","200"];
+    let saved="auto";
+    try{saved=localStorage.getItem("lifeRpgNonogramScaleV1")||"auto";}catch{}
+    function apply(value,persist){
+      value=valid.includes(value)?value:"auto";
+      select.value=value;
+      els.board.style.setProperty("--nono-scale",value==="auto"?"1":String(Number(value)/100));
+      if(persist)try{localStorage.setItem("lifeRpgNonogramScaleV1",value);}catch{}
+    }
+    apply(saved,false);
+    select.addEventListener("change",()=>apply(select.value,true));
+  }
   init();
 
-  function init(){ensureState();bind();render();window.addEventListener("life-rpg:render",render);}
+  function init(){ensureState();installBoardScale();bind();render();window.addEventListener("life-rpg:render",render);}
   function defaults(){return{schemaVersion:SCHEMA,journey:{completedLevels:[],active:null},stats:{solved:0},completed:[]};}
   function ensureState(){const root=app.getState();if(!root.nonogram||typeof root.nonogram!=="object"||Array.isArray(root.nonogram))root.nonogram=defaults();const s=root.nonogram;s.schemaVersion=SCHEMA;s.journey||=defaults().journey;s.stats||={solved:0};s.completed=Array.isArray(s.completed)?s.completed.slice(-300):[];s.journey.completedLevels=[...new Set((s.journey.completedLevels||[]).map(Number).filter(n=>n>=1&&n<=TOTAL))].sort((a,b)=>a-b);s.journey.active=normalizeActive(s.journey.active);return s;}
   function state(){return ensureState();}
@@ -77,9 +92,9 @@
     els.daily.innerHTML=`<div><small>DAILY NONOGRAM</small><strong>${done?"Today's logic training is already done ✓":`Continue your Journey · Level ${next}`}</strong><span>${levelDef(next).size}×${levelDef(next).size} · ${TIERS[tier(next)].label}. Missing a day never removes rewards; consistency only adds a bonus.</span><em class="training-streak-line-v314z">${streak}</em></div><button type="button" data-nonogram-daily-start>${state().journey.active?.level===next&&!state().journey.active?.completedAt?"Continue":"Start"} Level ${next}</button>`;
   }
   function renderProgress(){if(!els.progress)return;const n=state().journey.completedLevels.length,p=Math.round(n/TOTAL*100);els.progress.innerHTML=`<div><span><strong>${n}/${TOTAL}</strong> completed</span><span>${p}%</span></div><div class="bar"><span style="width:${p}%"></span></div>`;}
-  function renderLevels(){if(!els.levels)return;const set=completedSet(),next=nextLevel();els.levels.innerHTML=Array.from({length:TOTAL},(_,i)=>i+1).map(level=>{const done=set.has(level),unlocked=done||level===1||set.has(level-1);const active=current()?.level===level&&!current()?.completedAt;return`<button type="button" data-nonogram-level="${level}" ${unlocked?"":"disabled"} class="${done?"done":""} ${active?"active":""}"><span>${done?"✓":active?"▶":unlocked?level:"🔒"}</span><small>${levelDef(level).size}×${levelDef(level).size}</small></button>`;}).join("");}
+  function renderLevels(){if(!els.levels)return;const set=completedSet(),next=nextLevel(),activePuzzle=current();els.levels.innerHTML=Array.from({length:TOTAL},(_,i)=>i+1).map(level=>{const done=set.has(level),unlocked=done||level===1||set.has(level-1);const active=activePuzzle?.level===level&&!activePuzzle.completedAt;return`<button type="button" data-nonogram-level="${level}" ${unlocked?"":"disabled"} class="${done?"done":""} ${active?"active":""}"><span>${done?"✓":active?"▶":unlocked?level:"🔒"}</span><small>${levelDef(level).size}×${levelDef(level).size}</small></button>`;}).join("");}
   function renderTools(){if(!els.tools)return;els.tools.querySelectorAll?.("[data-nonogram-tool]").forEach(btn=>btn.classList.toggle("active",btn.dataset.nonogramTool===mode));}
-  function renderBoard(){if(!els.board)return;const a=current();if(!a){if(els.check)els.check.disabled=true;if(els.reset)els.reset.disabled=true;if(els.checkpoint)els.checkpoint.disabled=true;if(els.restore)els.restore.disabled=true;els.board.innerHTML=`<div class="nonogram-empty-v314k"><span>◩</span><strong>Your next picture puzzle is waiting.</strong><p>Fill cells from the row and column clues. Mark impossible cells with ×.</p><button class="primary-button" type="button" data-nonogram-daily-start>Start Level ${nextLevel()||TOTAL}</button></div>`;updateStatus(null);return;}if(els.check)els.check.disabled=Boolean(a.completedAt);if(els.undo)els.undo.disabled=Boolean(a.completedAt)||!(a.history?.length);if(els.reset)els.reset.disabled=Boolean(a.completedAt);if(els.checkpoint)els.checkpoint.disabled=Boolean(a.completedAt);if(els.restore)els.restore.disabled=Boolean(a.completedAt)||!a.checkpoint;const rc=computeClues(a.solution,a.size,true),cc=computeClues(a.solution,a.size,false);const maxRow=Math.max(...rc.map(c=>c.length)),maxCol=Math.max(...cc.map(c=>c.length));els.board.style.setProperty("--nonogram-size",a.size);els.board.classList.toggle("is-advanced-v2",a.size>=12);els.board.classList.toggle("is-xl-v2",a.size>=15);els.board.style.setProperty("--nonogram-row-clues",maxRow);els.board.style.setProperty("--nonogram-col-clues",maxCol);els.board.innerHTML=`<div class="nonogram-corner-v314k"></div><div class="nonogram-col-clues-v314k">${cc.map((clue,c)=>`<div data-nonogram-col-clue="${c}">${clue.map(n=>`<span>${n}</span>`).join("")}</div>`).join("")}</div><div class="nonogram-row-clues-v314k">${rc.map((clue,r)=>`<div data-nonogram-row-clue="${r}">${clue.map(n=>`<span>${n}</span>`).join("")}</div>`).join("")}</div><div class="nonogram-grid-v314k">${a.marks.map((mark,index)=>`<button type="button" data-nonogram-cell="${index}" class="${mark===1?"filled":mark===2?"crossed":""} ${(index%a.size+1)%5===0&&(index%a.size+1)<a.size?"nonogram-block-right":""} ${Math.floor(index/a.size)%5===4&&Math.floor(index/a.size)!==a.size-1?"nonogram-block-bottom":""}" aria-label="Row ${Math.floor(index/a.size)+1}, column ${index%a.size+1}">${mark===2?"×":""}</button>`).join("")}</div>`;updateClueCompletion(a,rc,cc);updateStatus(a);}
+  function renderBoard(){if(!els.board)return;const a=current();if(!a){boardKey=null;if(els.check)els.check.disabled=true;if(els.reset)els.reset.disabled=true;if(els.checkpoint)els.checkpoint.disabled=true;if(els.restore)els.restore.disabled=true;els.board.innerHTML=`<div class="nonogram-empty-v314k"><span>◩</span><strong>Your next picture puzzle is waiting.</strong><p>Fill cells from the row and column clues. Mark impossible cells with ×.</p><button class="primary-button" type="button" data-nonogram-daily-start>Start Level ${nextLevel()||TOTAL}</button></div>`;updateStatus(null);return;}if(els.check)els.check.disabled=Boolean(a.completedAt);if(els.undo)els.undo.disabled=Boolean(a.completedAt)||!(a.history?.length);if(els.reset)els.reset.disabled=Boolean(a.completedAt);if(els.checkpoint)els.checkpoint.disabled=Boolean(a.completedAt);if(els.restore)els.restore.disabled=Boolean(a.completedAt)||!a.checkpoint;const rc=computeClues(a.solution,a.size,true),cc=computeClues(a.solution,a.size,false);const maxRow=Math.max(...rc.map(c=>c.length)),maxCol=Math.max(...cc.map(c=>c.length));els.board.style.setProperty("--nonogram-size",a.size);els.board.classList.toggle("is-advanced-v2",a.size>=12);els.board.classList.toggle("is-xl-v2",a.size>=15);els.board.style.setProperty("--nonogram-row-clues",maxRow);els.board.style.setProperty("--nonogram-col-clues",maxCol);const key=a.id+":"+a.solution; if(boardKey!==key||!els.board.querySelector(".nonogram-grid-v314k")){boardKey=key;els.board.innerHTML=`<div class="nonogram-corner-v314k"></div><div class="nonogram-col-clues-v314k">${cc.map((clue,c)=>`<div data-nonogram-col-clue="${c}">${clue.map(n=>`<span>${n}</span>`).join("")}</div>`).join("")}</div><div class="nonogram-row-clues-v314k">${rc.map((clue,r)=>`<div data-nonogram-row-clue="${r}">${clue.map(n=>`<span>${n}</span>`).join("")}</div>`).join("")}</div><div class="nonogram-grid-v314k">${a.marks.map((mark,index)=>`<button type="button" data-nonogram-cell="${index}" class="${mark===1?"filled":mark===2?"crossed":""} ${(index%a.size+1)%5===0&&(index%a.size+1)<a.size?"nonogram-block-right":""} ${Math.floor(index/a.size)%5===4&&Math.floor(index/a.size)!==a.size-1?"nonogram-block-bottom":""}" aria-label="Row ${Math.floor(index/a.size)+1}, column ${index%a.size+1}">${mark===2?"×":""}</button>`).join("")}</div>`;}else{els.board.querySelectorAll("[data-nonogram-cell]").forEach((cell,index)=>{const mark=a.marks[index];cell.classList.toggle("filled",mark===1);cell.classList.toggle("crossed",mark===2);const text=mark===2?"×":"";if(cell.textContent!==text)cell.textContent=text;});}updateClueCompletion(a,rc,cc);updateStatus(a);}
 
   function enterFocus(a=current()){if(!a||!els.play||!window.LifeRPGTrainingFocus?.enter)return false;if(els.dialog?.open)els.dialog.close();return window.LifeRPGTrainingFocus.enter({id:"nonogram",node:els.play,title:`Nonogram Journey · Level ${a.level}`,subtitle:`${a.size}×${a.size} · ${TIERS[tier(a.level)].label}${a.replay?" · Replay":""}`,tone:"light",onExit:()=>{render();if(els.dialog&&!els.dialog.open)els.dialog.showModal();}});}
   function syncFocusHeader(){const a=current();if(!a||!window.LifeRPGTrainingFocus?.isActive?.("nonogram"))return;window.LifeRPGTrainingFocus.update({title:`Nonogram Journey · Level ${a.level}`,subtitle:a.completedAt?"Solved ✓":`${a.size}×${a.size} · ${TIERS[tier(a.level)].label}${a.replay?" · Replay":""}`});}
@@ -136,14 +151,16 @@
     for(let r=0;r<a.size;r++){
       const line=a.marks.slice(r*a.size,(r+1)*a.size),got=clueFromMarks(line.map(v=>v===1?1:0));
       const node=els.board.querySelector(`[data-nonogram-row-clue="${r}"]`);
-      node?.classList.toggle("complete",sameClue(got,rc[r])&&feasibleLine(rc[r],line));
-      node?.classList.toggle("contradiction",!feasibleLine(rc[r],line));
+      const feasible=feasibleLine(rc[r],line);
+      node?.classList.toggle("complete",sameClue(got,rc[r])&&feasible);
+      node?.classList.toggle("contradiction",!feasible);
     }
     for(let c=0;c<a.size;c++){
       const line=Array.from({length:a.size},(_,r)=>a.marks[r*a.size+c]);
       const node=els.board.querySelector(`[data-nonogram-col-clue="${c}"]`);
-      node?.classList.toggle("complete",sameClue(clueFromMarks(line.map(v=>v===1?1:0)),cc[c])&&feasibleLine(cc[c],line));
-      node?.classList.toggle("contradiction",!feasibleLine(cc[c],line));
+      const feasible=feasibleLine(cc[c],line);
+      node?.classList.toggle("complete",sameClue(clueFromMarks(line.map(v=>v===1?1:0)),cc[c])&&feasible);
+      node?.classList.toggle("contradiction",!feasible);
     }
   }
   function clueFromMarks(line){const out=[];let run=0;for(const v of line){if(v)run++;else if(run){out.push(run);run=0;}}if(run)out.push(run);return out.length?out:[0];}
