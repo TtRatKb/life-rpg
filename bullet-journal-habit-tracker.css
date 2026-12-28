@@ -174,3 +174,51 @@ button.bj-habit-cell:disabled{cursor:default}
 .bj-habit-layout-preview button:focus-visible{
  outline:2px solid #896b82;outline-offset:2px
 }
+
+/* J2 · quiet ink marks, shared by weekly, monthly and wheel layouts. */
+#view-bullet-journal .bj-j2-brush,#view-bullet-journal .bj-j2-tabs,#view-bullet-journal .bj-j2-year-nav{
+ display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0;
+}
+#view-bullet-journal :is(.bj-j2-brush,.bj-j2-tabs,.bj-j2-year-nav) button{
+ color:#624e58;background:#fff9f5;border:1px solid #d6bdc2;border-radius:7px;padding:7px 10px;
+ font:600 .77rem Quicksand,system-ui,sans-serif;cursor:pointer;min-height:34px;
+}
+#view-bullet-journal :is(.bj-j2-brush,.bj-j2-tabs) button[aria-pressed=true]{background:#eedde3;border-color:#a98090;color:#543745}
+#view-bullet-journal .bj-j2-note{font:500 .75rem/1.5 Quicksand,system-ui,sans-serif;color:#79636a;margin:5px 0 10px}
+#view-bullet-journal .bj-habit-cell.state-incomplete{background:#f3e7d5;color:#795e38;border:1px solid #c7a87a}
+#view-bullet-journal .bj-habit-cell.state-open{color:#796c70}
+#view-bullet-journal .bj-habit-cell:focus-visible,#view-bullet-journal .bj-j2-pixel:focus-visible{outline:2px solid #966b80;outline-offset:2px}
+#view-bullet-journal .bj-j2-habit-select{display:flex;align-items:center;gap:8px;font:600 .82rem Quicksand,system-ui,sans-serif;color:#624e58}
+#view-bullet-journal .bj-j2-habit-select select{min-width:0;max-width:100%;flex:1;background:#fff9f5;color:#624e58;border:1px solid #d6bdc2;border-radius:7px;padding:8px;font:inherit}
+#view-bullet-journal .bj-j2-month-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;padding:8px 0}
+#view-bullet-journal .bj-j2-weekday{text-align:center;color:#795f6b;font:600 .7rem Quicksand,system-ui,sans-serif}
+#view-bullet-journal :is(.bj-j2-month-grid,.bj-j2-wheel) .bj-habit-cell{
+ display:flex;flex-direction:column;justify-content:center;align-items:center;gap:1px;max-width:none;transform:none;
+ font:600 .95rem Quicksand,system-ui,sans-serif;margin:0;
+}
+#view-bullet-journal .bj-j2-month-grid .bj-habit-cell{min-height:40px;aspect-ratio:auto}
+#view-bullet-journal .bj-j2-day-num{font:500 .67rem Quicksand,system-ui,sans-serif;color:#624e58;line-height:1}
+#view-bullet-journal .bj-j2-wheel{position:relative;max-width:420px;width:100%;aspect-ratio:1;margin:8px auto;background:radial-gradient(circle,#fffaf5 0 55%,#f0e2e4 55% 56%,#fffaf5 56% 78%,transparent 78%);border-radius:50%}
+#view-bullet-journal .bj-j2-wheel .bj-habit-cell{
+ position:absolute;left:var(--wheel-x);top:var(--wheel-y);width:7.7%;height:7.7%;min-height:0;
+ border-radius:50%;font-size:.76rem;transform:translate(-50%,-50%);z-index:1;
+}
+#view-bullet-journal .bj-j2-wheel .bj-j2-day-num{font-size:.56rem}
+#view-bullet-journal .bj-j2-wheel-center{position:absolute;inset:30%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:6px;overflow-wrap:anywhere;color:#71505e}
+#view-bullet-journal .bj-j2-wheel-center strong{font:400 clamp(.95rem,2vw,1.35rem) "DM Serif Display",Georgia,serif}
+#view-bullet-journal .bj-j2-wheel-center span{font:500 .73rem Quicksand,system-ui,sans-serif}
+#view-bullet-journal .bj-j2-year-nav{justify-content:center}
+#view-bullet-journal .bj-j2-pixels-scroll{max-width:100%;overflow-x:auto}
+#view-bullet-journal .bj-j2-pixels{border-collapse:separate;border-spacing:2px;width:100%;min-width:335px;table-layout:fixed;color:#624e58}
+#view-bullet-journal .bj-j2-pixels th{font:500 .61rem Quicksand,system-ui,sans-serif;text-align:center}
+#view-bullet-journal .bj-j2-pixels td{padding:0}
+#view-bullet-journal .bj-j2-pixel{display:block;width:100%;min-height:19px;aspect-ratio:1;box-sizing:border-box;padding:0!important;
+ background:var(--pixel)!important;color:#493b3e!important;border:1px solid #d8c8c0!important;border-radius:3px!important;font:600 .61rem Quicksand,system-ui,sans-serif;cursor:pointer;box-shadow:none!important}
+#view-bullet-journal .bj-j2-pixel.is-future{opacity:.55;cursor:default}
+#view-bullet-journal .bj-j2-pixel-legend{display:flex;flex-wrap:wrap;gap:8px;margin:9px 0;font:500 .68rem Quicksand,system-ui,sans-serif;color:#624e58}
+#view-bullet-journal .bj-j2-pixel-legend span{display:inline-flex;align-items:center;gap:4px}
+#view-bullet-journal .bj-j2-pixel-legend i{width:12px;height:12px;border:1px solid #d8c8c0;border-radius:2px}
+#view-bullet-journal .bj-j2-rituals{margin-top:12px;border-top:1px dashed #d6bdc2;padding-top:10px;color:#624e58}
+#view-bullet-journal .bj-j2-rituals summary{cursor:pointer;font:600 .8rem Quicksand,system-ui,sans-serif}
+.habit-day-status-j2{display:flex;align-items:center;gap:8px;font-size:.8rem;margin:5px 0}
+.habit-day-status-j2 select{min-width:0;max-width:100%;font:inherit;padding:5px;border-radius:6px}

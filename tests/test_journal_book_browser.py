@@ -616,3 +616,68 @@ class JournalBookBrowserTests(unittest.TestCase):
         p.set_viewport_size({"width":390,"height":844})
         p.wait_for_function("document.querySelectorAll('#bjPersonalReader .bj-reading-page').length===1")
         self.assertTrue(p.evaluate("document.documentElement.scrollWidth<=innerWidth+2"))
+
+    def test_j2_habit_week_month_wheel_pixels_and_native_sync(self):
+        p=self.page
+        self.html=self.html.replace('<link rel="stylesheet" href="/book-journal.css">',
+            '<link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/bullet-journal-book.css">'
+            '<link rel="stylesheet" href="/bullet-journal-monthly.css"><link rel="stylesheet" href="/bullet-journal-habit-tracker.css">'
+            '<link rel="stylesheet" href="/book-journal.css">')
+        self.html=self.html.replace('<script src="/bullet-journal-book.js"></script>',
+            '<script src="/habits.js"></script><script src="/bullet-journal-book.js"></script>'
+            '<script src="/bullet-journal-monthly.js"></script><script src="/bullet-journal-habit-tracker.js"></script>')
+        p.set_viewport_size({"width":1440,"height":950})
+        p.reload(wait_until="domcontentloaded")
+        p.add_style_tag(content="#mobileCloudGate{display:none!important}.life-rpg-hydrating body{visibility:visible!important}")
+        p.evaluate("""()=>{
+          const s=LifeRPGApp.getState();
+          s.habits={schemaVersion:4,items:[{id:'j2-habit',name:'Read a little',active:true,realm:'Hobbies',daypart:'anytime',effort:'low',schedule:{type:'daily'},createdDate:'2020-04-01',scheduleStartDate:'2020-04-01',trackingFrom:1}],completions:[],reminders:{}};
+          s.journal.entries['2020-04-20']={date:'2020-04-20',mood:'good',bookNote:'Keep my original entry'};
+          LifeRPGApp.saveState();LifeRPGBulletJournalBook.openWeekly('2020-04-20');
+        }""")
+        week="#bjBookHabitTracker"
+        def cell(date,scope=week):
+            return p.locator(scope+' [data-bj-j2-habit="j2-habit"][data-bj-habit-date="'+date+'"]')
+        cell("2020-04-20").click()
+        self.assertIn("state-done",cell("2020-04-20").get_attribute("class"))
+        p.locator(week+' [data-bj-j2-brush=incomplete]').click()
+        cell("2020-04-21").click()
+        self.assertIn("state-incomplete",cell("2020-04-21").get_attribute("class"))
+        p.evaluate("LifeRPGHabits.openFromJournal('j2-habit','2020-04-21')")
+        native=p.locator('#habitBoard [data-habit-day-status="j2-habit"]')
+        self.assertEqual(native.input_value(),"incomplete")
+        native.select_option("done")
+        self.assertEqual(native.input_value(),"done")
+        p.evaluate("LifeRPGBulletJournalBook.openWeekly('2020-04-20')")
+        self.assertIn("state-done",cell("2020-04-21").get_attribute("class"))
+        before=p.evaluate("JSON.stringify(LifeRPGApp.getState().rewardLedger.events)")
+        ids=p.evaluate("LifeRPGHabits.getCompletions().map(c=>c.id)")
+        p.evaluate("LifeRPGBulletJournalBook.openMonth('2020-04-01')")
+        month="#bjBookMonthCollection"
+        p.locator(month+' [data-bj-j2-brush=missing]').click()
+        cell("2020-04-20",month).click()
+        self.assertIn("state-open",cell("2020-04-20",month).get_attribute("class"))
+        p.evaluate("LifeRPGHabits.openFromJournal('j2-habit','2020-04-20')")
+        self.assertEqual(native.input_value(),"missing")
+        native.select_option("done")
+        self.assertEqual(native.input_value(),"done")
+        self.assertEqual(before,p.evaluate("JSON.stringify(LifeRPGApp.getState().rewardLedger.events)"))
+        self.assertEqual(ids,p.evaluate("LifeRPGHabits.getCompletions().map(c=>c.id)"))
+        p.evaluate("LifeRPGBulletJournalBook.openMonth('2020-04-01')")
+        p.locator(month+' [data-bj-j2-layout=wheel]').click()
+        self.assertEqual(p.locator(month+" .bj-j2-wheel .bj-habit-cell").count(),30)
+        p.locator(month+' [data-bj-j2-brush=incomplete]').click()
+        cell("2020-04-23",month).click()
+        self.assertIn("state-incomplete",cell("2020-04-23",month).get_attribute("class"))
+        p.locator(month+' [data-bj-j2-layout=pixels]').click()
+        self.assertEqual(p.locator(month+' .bj-j2-pixel[data-bj-month-day="2020-04-20"]').get_attribute("aria-label"),"2020-04-20: Good")
+        self.assertEqual(p.locator(month+' .bj-j2-pixel[data-bj-month-day="2020-02-29"]').count(),1)
+        p.set_viewport_size({"width":390,"height":844})
+        self.assertTrue(p.locator(month+" .bj-j2-pixels-scroll").evaluate("el=>el.clientWidth<=innerWidth"))
+        p.reload(wait_until="domcontentloaded")
+        p.add_style_tag(content="#mobileCloudGate{display:none!important}")
+        p.evaluate("LifeRPGBulletJournalBook.openMonth('2020-04-01')")
+        self.assertIn("state-incomplete",cell("2020-04-23",month).get_attribute("class"))
+        self.assertIn("state-done",cell("2020-04-20",month).get_attribute("class"))
+        self.assertEqual(ids,p.evaluate("LifeRPGHabits.getCompletions().map(c=>c.id)"))
+        self.assertEqual("Keep my original entry",p.evaluate("LifeRPGApp.getState().journal.entries['2020-04-20'].bookNote"))
