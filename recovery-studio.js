@@ -927,7 +927,19 @@
   function byId(id) { return document.getElementById(id); }
   function escapeHtml(value) { return String(value ?? "").replace(/[&<>'"]/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" }[char])); }
 
-  window.LifeRPGRecoveryStudio = {
+  function questRoutine(role) {
+    const def=SESSIONS.stretch10;
+    if (!def || !sessionUnlocked(def)) return null;
+    const mobility=role==="mobility-break";
+    // Reuse the studio's gentle movement instructions; the shortened option uses
+    // five actual minutes from the same existing routine, not a second reward path.
+    const stages=mobility ? def.stages.slice(0,4).map(([name,seconds,tip])=>[name,Math.min(seconds,300),tip]) : def.stages;
+    if(mobility) stages.push(["Finish",45,def.stages.at(-1)[2]]);
+    return {kind:"routine",id:mobility?"stretch10-mobility5":def.id,label:mobility?"5-minute gentle mobility":"10-Minute Guided Stretch",minutes:mobility?5:def.minutes,units:mobility?5:def.minutes,
+      goal:"Follow the steps at a comfortable pace; stop if anything hurts.",steps:stages.map(([name,seconds,tip])=>({name,seconds,tip}))};
+  }
+
+  window.LifeRPGRecoveryStudio = { questRoutine,
     version: VERSION,
     open: openDialog,
     start: startSession,

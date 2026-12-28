@@ -685,6 +685,16 @@
         return;
       }
 
+      const garden=event.target.closest?.("[data-daily-curiosity-garden]");
+      if(garden) return window.LifeRPGSmartQuests?.openCuriosityInGarden?.(garden.dataset.dailyCuriosityGarden);
+      const concrete = event.target.closest?.("[data-daily-concrete]");
+      if (concrete) {
+        const day=todayRecord(), pick=day?.picks?.find(p=>p.slot===concrete.dataset.dailyConcrete), quest=findQuest(pick?.sourceId);
+        if (!quest || !pick?.questContext || !concreteQuestContext(quest,day.checkIn,pick.questContext)) return app.showToast?.("This resource is no longer available. Swap the suggestion.");
+        window.LifeRPGSmartQuests?.launchRecommendation?.(quest,pick.questContext);
+        return;
+      }
+
       const nativeAction = event.target.closest?.("[data-daily-native]");
       if (nativeAction) {
         window.LifeRPGNativeActions?.launchQuest?.(nativeAction.dataset.dailyNative, { origin: "daily", slot: nativeAction.dataset.dailyNativeSlot || "" });
@@ -845,6 +855,7 @@
       changed = true;
     }
 
+    if (!planner.questPreferences || typeof planner.questPreferences!=="object" || Array.isArray(planner.questPreferences)) planner.questPreferences={};
     if (!planner.migrations || typeof planner.migrations !== "object") {
       planner.migrations = {};
       changed = true;
@@ -1427,7 +1438,12 @@
     const goal = Number(pick.suggestedUnits || questTargetValue(quest));
     const done = completion.done;
     const unitLabel = friendlyUnitLabel(quest.unitLabel, goal);
-    const smartContext = window.LifeRPGSmartQuests?.contextForQuest?.(quest) || null;
+    let smartContext = pick.questContext || window.LifeRPGSmartQuests?.contextForQuest?.(quest) || null;
+    if (!done && pick.questContext && !concreteQuestContext(quest,todayRecord()?.checkIn||{},pick.questContext)) return unavailablePickMarkup(pick,slot,"The selected resource is no longer available. Swap this action.");
+    if (!done && (app.getState().habits?.items||[]).some(h=>h.active!==false&&h.linkedQuestId===quest.id)) return unavailablePickMarkup(pick,slot,"This action is now a Habit. Swap this suggestion.");
+    if (!done && ["pause","never"].includes(questPreference(quest.id))) return unavailablePickMarkup(pick,slot,"You paused or excluded this suggestion. Swap it or change its preference in the Quest Board.");
+    const reference=smartContext && ["look","proven-look"].includes(smartContext.kind) ? window.LifeRPGInspirations?.getItems?.().find(i=>i.id===smartContext.id) : null;
+    if(reference) Object.assign(smartContext={...smartContext},{image:reference.image,url:reference.url});
     const nativeAction = window.LifeRPGNativeActions?.actionInfoForQuest?.(quest) || null;
     const goalText = smartContext?.goal || goalLabel(quest, goal);
     const progressText = progress > 0 ? `${formatNumber(progress)} / ${formatNumber(goal)} ${unitLabel}` : goalText;
@@ -1446,14 +1462,18 @@
             <span class="daily-adventure-source-v15">${esc(planningEffortLabel(quest))}</span>
             <span class="daily-adventure-progress-v15">~${formatNumber(pickEstimatedMinutes(pick,quest))} min</span>
           </div>
-          <h3>${esc(quest.name || "Untitled quest")}</h3>
+          <h3>${esc(smartContext?.kind==="proven-look"?"Get ready · "+smartContext.label:smartContext?.kind==="digital-review"?smartContext.label:quest.name || "Untitled quest")}</h3>
+          ${questPreferenceMarkup(quest.id)}
           ${smartContext?.image ? `<div class="daily-inspiration-preview-v310"><img src="${escAttr(smartContext.image)}" alt="" loading="lazy" decoding="async" /><div><small>TODAY'S REFERENCE</small><strong>${esc(smartContext.label || "Saved inspiration")}</strong>${smartContext.url ? `<span>${esc(smartContext.url.replace(/^https?:\/\/(?:www\.)?/, "").split("/")[0])}</span>` : ""}</div></div>` : (smartContext?.label ? `<p class="daily-smart-context-v307"><b>Right now:</b> ${esc(smartContext.label)}</p>` : "")}
           <div class="daily-goal-v14"><span>✦</span><div><small>WHAT COUNTS AS DONE</small><strong>${esc(done ? progressText : goalText)}</strong></div></div>
-          ${quest.completionHint ? `<p class="daily-pick-definition-v303"><b>Definition:</b> ${esc(quest.completionHint)}</p>` : ""}
+          ${smartContext?.steps ? `<details><summary>Routine steps</summary><ol>${smartContext.steps.map(step=>`<li><b>${esc(step.name)} · ${step.seconds}s</b> — ${esc(step.tip)}</li>`).join("")}</ol></details>` : ""}
+          ${quest.completionHint && !pick.questContext ? `<p class="daily-pick-definition-v303"><b>Definition:</b> ${esc(quest.completionHint)}</p>` : ""}
           <p class="daily-pick-reason-v14"><b>Why this today?</b> ${esc(pick.reason || reasonFor(quest, pick.slot, todayRecord()?.checkIn || {}))}</p>
         </div>
         <div class="daily-pick-actions-v14 ${isTimedQuest(quest) && !done ? "has-direct-timer-v306a" : ""}">
-          ${!done && nativeAction
+          ${!done && pick.questContext && ["curiosity","explain","look","proven-look","routine"].includes(pick.questContext.kind)
+            ? `<button class="primary-button" data-daily-concrete="${escAttr(pick.slot)}" type="button">${pick.questContext.kind==="routine"?"Start routine timer":pick.questContext.kind==="curiosity"?(progress>=goal?"Save answer":"Start Curiosity Dive"):pick.questContext.kind==="explain"?"Write takeaways":"Open saved look"}</button>${pick.questContext.kind==="curiosity"?`<button class="secondary-button" data-daily-curiosity-garden="${escAttr(pick.questContext.id)}" type="button">Knowledge Garden</button>`:""}<button class="secondary-button" data-daily-swap="${escAttr(pick.slot)}" type="button">↻ Swap</button>`
+            : !done && nativeAction
             ? `<button class="primary-button" data-daily-native="${escAttr(quest.id)}" data-daily-native-slot="${escAttr(pick.slot)}" type="button">${esc(nativeAction.label)}</button><button class="text-button" data-daily-log="${escAttr(quest.id)}" data-daily-units="${goal}" type="button">Log manually</button><button class="secondary-button" data-daily-swap="${escAttr(pick.slot)}" type="button">↻ Swap</button>`
             : !done && ["new-hairstyle", "makeup-look"].includes(quest.systemRole)
               ? `<button class="primary-button" data-daily-inspiration="${escAttr(quest.id)}" data-daily-inspiration-role="${escAttr(quest.systemRole)}" type="button">Open today's reference</button><button class="secondary-button" data-daily-swap="${escAttr(pick.slot)}" type="button">↻ Swap</button>`
@@ -1555,6 +1575,7 @@
       <article class="daily-pick-v14 ${slot.className} unavailable">
         <div class="daily-pick-top-v14"><span class="daily-pick-icon-v14">${slot.icon}</span><div><small>${slot.kicker}</small><strong>${slot.title}</strong></div></div>
         <p>${esc(message)}</p>
+        ${(pick.sourceType||"quest")==="quest"&&findQuest(pick.sourceId)?questPreferenceMarkup(pick.sourceId):""}
         <button class="secondary-button" data-daily-swap="${escAttr(pick.slot)}" type="button">↻ Swap</button>
       </article>`;
   }
@@ -2206,11 +2227,51 @@
     return effort === "low" ? "Low effort" : effort === "high" ? "High effort" : "Medium effort";
   }
 
+  function questPreference(id) {
+    const value = plannerState().questPreferences?.[id];
+    return value?.mode === "pause" && Number(value.until) <= Date.now() ? "normal" : value?.mode || "normal";
+  }
+
+  function questPreferenceMarkup(id) {
+    const current = questPreference(id);
+    return `<label class="muted">Suggestions <select aria-label="Quest suggestion preference" data-quest-preference="${escAttr(id)}">${[["normal","Normal"],["love","Love · more often"],["pause","Pause for 7 days"],["never","Never suggest"]].map(([value,label])=>`<option value="${value}" ${current===value?"selected":""}>${label}</option>`).join("")}</select></label>`;
+  }
+
+  function setQuestPreference(id, mode) {
+    if (!findQuest(id) || !["normal","love","pause","never"].includes(mode)) return false;
+    const planner = plannerState();
+    const previous = {...planner.questPreferences};
+    planner.questPreferences = {...previous};
+    if (mode === "normal") delete planner.questPreferences[id];
+    else planner.questPreferences[id] = {mode, ...(mode==="pause"?{until:Date.now()+7*86400000}:{})};
+    if (app.saveState({source:"quest-suggestion-preference", recoverOnFailure:false}) === false) {
+      planner.questPreferences = previous;
+      return false;
+    }
+    app.renderAll?.();
+    render();
+    return true;
+  }
+
+  document.addEventListener("change", event => {
+    const input=event.target.closest?.("[data-quest-preference]");
+    if (input) setQuestPreference(input.dataset.questPreference,input.value);
+  });
+
+  function concreteQuestContext(quest, checkIn={}, expected=null) {
+    if (!quest) return null;
+    if (/sort \/ declutter files/i.test(quest.name)) return {kind:"digital-review",id:"downloads-review",label:"Review three downloads",goal:"Review three not-yet-reviewed downloads and decide where each belongs. Log only files you reviewed; nothing is moved or deleted automatically.",minutes:5,units:3};
+    return window.LifeRPGSmartQuests?.recommendationContext?.(quest,checkIn,expected) || null;
+  }
+
   function isQuestRecommendationReady(quest) {
     if (!quest) return false;
-    if (quest.recommendationReady === false) return false;
     const role = String(quest.systemRole || "").toLowerCase();
-    if (["new-hairstyle", "makeup-look"].includes(role)) return Boolean(window.LifeRPGSmartQuests?.contextForQuest?.(quest));
+    if (["new-hairstyle","makeup-look"].includes(role)) return !!(concreteQuestContext(quest)||concreteQuestContext(quest,{intent:{detail:{beauty:{kind:"getting-ready"}}}}));
+    if (["curiosity-dive","explain-it-back","recovery-stretch","mobility-break"].includes(role)) return !!concreteQuestContext(quest);
+    // Craft projects are represented by their existing Adventure step, not a second paid quest.
+    if (role==="craft-session") return false;
+    if (quest.recommendationReady === false) return false;
     if (quest.recommendationReady === true) return true;
     if (window.LifeRPGNativeActions?.actionInfoForQuest?.(quest)) return true;
     if (["bunpro-lesson", "bunpro-reviews", "shadowing", "recovery-yoga", "curiosity-dive", "explain-it-back"].includes(role)) return false;
@@ -2224,9 +2285,11 @@
     if (!quest?.id || !quest.name) return "missing identity";
     if (quest.manualStatus === "Archived" || quest.active === false || quest.hidden) return "archived, inactive or hidden";
     if (quest.plannerEligible === false) return "planner disabled";
+    if (["never","pause"].includes(questPreference(quest.id))) return questPreference(quest.id)==="never"?"never suggest":"temporarily paused by preference";
     if(looksLikeGenericReadingQuest(quest) && eligibleBooks().some(b=>b.status!=="paused" && bookRoleMeta(b.role).realm===quest.realm))return "represented by a concrete reading item";
     if(looksLikeGenericGamingQuest(quest) && eligibleGames().some(g=>g.status!=="paused"))return "represented by a concrete game";
     if ((app.getState().habits?.items||[]).some(h=>h.active!==false && h.linkedQuestId===quest.id)) return "already an active habit";
+    if (quest.systemRole==="craft-session") return "represented by concrete Adventure steps";
     if (!isQuestRecommendationReady(quest)) return "no executable recommendation adapter";
     const availability = app.getQuestAvailability?.(quest);
     if(availability && !availability.available)return availability.reason||"not available";
@@ -2270,7 +2333,7 @@
       if(/file|digital/.test(label) && !area.includes("digital-clutter"))return "different home area";
       if(area.every(x=>x==="digital-clutter") && !/file|digital/.test(label))return "different home area";
     }
-    if(category==="home" && /sort \/ declutter files/.test(label))return "file organization needs a concrete safe workflow";
+    if(category==="home" && /sort \/ declutter files/.test(label) && !detail.home?.areas?.includes("digital-clutter"))return "digital review not requested";
     if(type==="book") {
       const pref=detail.reading;
       if(pref?.purpose && (item.role||"fun")!==pref.purpose)return "different reading purpose";
@@ -2289,7 +2352,7 @@
       if(kind==="rewatch" && !item.watchCycles?.some(c=>c.id===item.activeCycleId&&c.kind==="rewatch"))return "no active rewatch available";
       if(kind==="background")return "background viewing not yet supported";
     }
-    if(category==="beauty" && detail.beauty?.kind==="getting-ready" && /new-hairstyle|makeup-look/.test(role))return "practice, not a proven getting-ready routine";
+    if(category==="beauty" && /new-hairstyle|makeup-look/.test(role) && !concreteQuestContext(item,checkIn))return "no suitable saved look";
     if(category==="learning" && detail.learning?.kind){
       const k=detail.learning.kind, realm=sourceRealm(type,item);
       if(k==="language" && realm!=="Japanese")return "not a language activity";
@@ -2513,7 +2576,11 @@
       };
 
       quests.forEach(quest => push("quest", quest, scoreQuest(quest, slot, checkIn)));
-      adventures.forEach(item => push("adventure", item, scoreAdventure(item, slot, checkIn)));
+      adventures.forEach(item => {
+        const craft=(app.getQuestCatalog?.()||[]).find(q=>q.systemRole==="craft-session");
+        const preference=item.kind==="skill"&&item.realm==="Hobbies"&&craft ? questPreference(craft.id) : "normal";
+        push("adventure", item, scoreAdventure(item, slot, checkIn)+(preference==="love"?5:0));
+      });
       books.forEach(book => push("book", book, scoreBook(book, slot, checkIn)));
       games.forEach(game => push("game", game, scoreGame(game, slot, checkIn)));
       eligibleSeries().forEach(item => push("series", item, scoreSeries(item, slot, checkIn)));
@@ -2555,7 +2622,11 @@
     }
     if (type === "game") return gameGoal(item,slot,checkIn).minutesEstimate || 0;
     if (type === "adventure") return adventureGoal(item,slot,checkIn).minutes;
-    if (type === "quest" && isTimedQuest(item)) return suggestedUnits(item,slot,checkIn);
+    if (type === "quest") {
+      const context=concreteQuestContext(item,checkIn);
+      if (context?.minutes) return context.minutes;
+      if (isTimedQuest(item)) return suggestedUnits(item,slot,checkIn);
+    }
     return sourceEstimatedMinutes(type,item);
   }
 
@@ -2590,6 +2661,8 @@
       return !allowed.length || allowed.includes(role);
     }
     if (type === "adventure") {
+      const craft=(app.getQuestCatalog?.()||[]).find(q=>q.systemRole==="craft-session");
+      if (craft && item.kind==="skill" && item.realm==="Hobbies" && (["never","pause"].includes(questPreference(craft.id)) || (app.getState().habits?.items||[]).some(h=>h.active!==false&&h.linkedQuestId===craft.id))) return false;
       if (!String(item?.nextAction || "").trim()) return false;
       if (slot === "gentle") return item.energy === "low" || Number(item.sessionMinutes || 30) <= 20;
       return true;
@@ -2693,6 +2766,7 @@
       realmPenalty *= 0.6;
     }
     let score = -(recencyPenalty + itemFrequencyPenalty + typePenalty + realmPenalty);
+    if(sourceType==="quest" && questPreference(item?.id)==="love") score+=5;
 
     // Explicit Not Today / Swap feedback remains meaningful even for a favorite.
     // Motivation softens automatic rotation only; it never cancels an explicit user signal.
@@ -2780,7 +2854,8 @@
         if ((previous.roadmapStepId || previous.nextActionId || null) === adventureActionId(candidate.item) && previous.adventureGoal?.label === adventureGoal(candidate.item,slot,checkIn).label) return previous;
       } else if (candidate.sourceType === "series") {
         if (previous.seriesEpisodeId === window.LifeRPGSeries.nextEpisode(candidate.item)?.id && previous.seriesCycleId === candidate.item.activeCycleId) return previous;
-      } else if (pickEstimatedMinutes(previous,candidate.item)<=candidateMinutes(candidate.sourceType,candidate.item,slot,checkIn)) {
+      } else if (pickEstimatedMinutes(previous,candidate.item)<=candidateMinutes(candidate.sourceType,candidate.item,slot,checkIn) &&
+        (candidate.sourceType!=="quest" || JSON.stringify(previous.questContext||null)===JSON.stringify(concreteQuestContext(candidate.item,checkIn)))) {
         const reason=intentReason(candidate.sourceType,candidate.item,checkIn,candidateMinutes(candidate.sourceType,candidate.item,slot,checkIn));
         return reason?{...previous,reason}:previous;
       }
@@ -2871,7 +2946,8 @@
       slot,
       sourceType: "quest",
       sourceId: quest.id,
-      suggestedUnits: suggestedUnits(quest, slot, checkIn),
+      questContext: concreteQuestContext(quest,checkIn),
+      suggestedUnits: concreteQuestContext(quest,checkIn)?.units || suggestedUnits(quest, slot, checkIn),
       reason: reasonFor(quest, slot, checkIn),
       rerolls: Number(previous?.rerolls || 0),
       pickedAt: previous?.sourceType === "quest" && previous?.sourceId === quest.id ? Number(previous.pickedAt || Date.now()) : Date.now()
@@ -4014,10 +4090,13 @@
     }
 
     const goal = Number(pick.suggestedUnits || questTargetValue(findQuest(pick.sourceId) || {}));
+    const boundId=["curiosity","explain","look","proven-look"].includes(pick.questContext?.kind)?pick.questContext.id:null;
     const progress = (app.getState().completionLog || [])
-      .filter(log => log.questId === pick.sourceId && timeFromValue(log.at) >= start)
+      .filter(log => log.questId === pick.sourceId && timeFromValue(log.at) >= start && (!boundId || log.recommendationId===boundId))
       .reduce((sum, log) => sum + Math.max(0, Number(log.units || 0)), 0);
-    return { done: progress >= goal - 1e-9, progress, progressText: `${formatNumber(progress)} / ${formatNumber(goal)}` };
+    const answerRequired=pick.questContext?.kind==="curiosity";
+    const answered=!answerRequired || (app.getState().smartQuests?.curiosity?.items||[]).some(item=>item.id===boundId&&item.status==="done"&&item.answer);
+    return { done: progress >= goal - 1e-9 && answered, progress, progressText: `${formatNumber(progress)} / ${formatNumber(goal)}` };
   }
 
   function bonusIdentity(pick,item=sourceItemForCandidate(pick.sourceType||"quest",pick.sourceId)) {
@@ -4339,6 +4418,7 @@
     if (type === "adventure") return Math.max(5, Number((pick.adventureGoal || {}).minutes || item?.sessionMinutes || 30));
     if (type === "kotoba") return Math.max(5, Number(pick.minutes || item?.minutes || 15));
     if (type === "japanese-media") return Math.max(5, Number(pick.japaneseMinutes || 15));
+    if(type==="quest" && pick.questContext?.minutes) return pick.questContext.minutes;
     if(type==="quest" && item && isTimedQuest(item)) return Number(pick.suggestedUnits||questTargetValue(item));
     return Math.max(1, Math.round(estimatedMinutes(item || {})));
   }
@@ -4703,7 +4783,7 @@
     reroll: rerollSlot,
     previewPicks: checkIn=>structuredCloneSafe(buildPicks(checkIn)),
     auditCandidates: checkIn=>structuredCloneSafe(auditCandidates(checkIn)),
-    getPickCompletion: pick=>pickCompletion(pick)
+    getPickCompletion: pick=>pickCompletion(pick), questPreferenceMarkup, setQuestPreference, questPreference
   };
 
   function structuredCloneSafe(value) {

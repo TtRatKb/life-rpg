@@ -22,7 +22,7 @@ assert.deepEqual(JSON.parse(JSON.stringify(a)),JSON.parse(JSON.stringify(api.pre
 holiday=true;const rest=api.previewPicks({...low,time:'little'});assert(rest.length>0);assert(rest.every(p=>p.sourceId!=='work'));
 catalog=[{...quest('look','Hobbies','low',5,['care','optional']),systemRole:'new-hairstyle'}];
 assert.equal(api.previewPicks(open).length,0,'no saved look, no recommendation');
-window.LifeRPGSmartQuests={contextForQuest:()=>({label:'Saved look',inspirationId:'look-1'})};
+window.LifeRPGSmartQuests={recommendationContext:q=>q.systemRole==="new-hairstyle"?{kind:"look",id:"look-1",label:"Saved look",minutes:5,units:1}:null};
 assert(api.previewPicks(open).some(p=>p.sourceId==='look'),'saved look is actionable');
 catalog=[];state.bookLibrary.items=[{id:'book',title:'Current book',status:'reading',role:'fun',preferredGoal:'chapter',currentPage:50,totalPages:300}];
 let picks=api.previewPicks(open);assert.equal(picks[0].sourceId,'book');assert.equal(picks[0].bookGoal.type,'chapter');
@@ -113,6 +113,7 @@ const mobility={...quest("mobility","Health","low",5,["care","optional"]),system
 const lie={...quest("lie","Recovery","low",15,["care","optional"]),systemRole:"recovery-lie-down"};
 const creative=quest("drawing","Hobbies","low",5,["care","optional"]);
 catalog=[clean,mobility,lie,creative];
+window.LifeRPGSmartQuests.recommendationContext=q=>q.systemRole==="mobility-break"?{kind:"routine",id:"mobility",minutes:5,units:5}:null;
 const intent=(style,interests,detail={})=>({style,mode:"selected",interests,detail});
 let cozy={...open,health:{impact:"moderate",symptoms:["periodCramps"]},intent:intent("cozy",["creative"])};
 assert(api.previewPicks(cozy).some(p=>p.sourceId==="drawing"));assert(api.previewPicks(cozy).every(p=>p.sourceId==="drawing"));
@@ -135,3 +136,61 @@ const prev={sourceType:"quest",sourceId:"drawing",slot:"joy",pickedAt:NOW-1000,s
 state.completionLog.push({questId:"drawing",at:NOW,units:5});
 assert.equal(ci.buildPicks({...open,intent:{mode:"none"}},[prev])[0],prev);
 console.log("D1/D2: companion continuity/rotation, intents, symptoms, time, linked habits, variety, temporary swaps and completed picks.");
+
+// D3: preferences survive reload semantics and never touch quest/history; bound concrete IDs and durations.
+state.dailyPlanner.rerollMemory={}; state.dailyPlanner.days={};state.completionLog=[];
+catalog=[lie];assert(api.previewPicks(open).some(p=>p.sourceId==="lie"));
+assert(api.setQuestPreference("lie","never"));assert(!api.previewPicks(open).length);assert.equal(catalog[0].id,"lie");
+assert.equal(JSON.parse(JSON.stringify(state.dailyPlanner)).questPreferences.lie.mode,"never");
+assert(api.setQuestPreference("lie","pause"));assert(!api.previewPicks(open).length);assert(state.dailyPlanner.questPreferences.lie.until>NOW);
+assert(api.setQuestPreference("lie","normal"));assert(api.previewPicks(open).some(p=>p.sourceId==="lie"));
+assert(api.setQuestPreference("lie","love"));assert.equal(api.questPreference("lie"),"love");
+const curiosity={...quest("curiosity","Knowledge","low",15,["anchor","optional"]),systemRole:"curiosity-dive",recommendationReady:false};catalog=[curiosity];
+window.LifeRPGSmartQuests.recommendationContext=()=>null;assert(!api.previewPicks(open).length);
+window.LifeRPGSmartQuests.recommendationContext=q=>({kind:"curiosity",id:"topic-1",label:"How do clouds form?",minutes:15,units:15});
+const concrete=api.previewPicks(open)[0];assert.equal(concrete.questContext.id,"topic-1");assert.equal(concrete.suggestedUnits,15);
+assert(!api.previewPicks({...open,time:"none"}).length);
+console.log("D3 preferences, precise resource identity and minimum duration.");
+// Real resource adapters, not only planner mocks.
+window.setTimeout=()=>{};window.dispatchEvent=()=>{};window.requestAnimationFrame=()=>{};
+const sourceFile=name=>fs.readFileSync(path.join(__dirname,'..',name),'utf8');
+vm.runInContext(sourceFile('inspirations.js'),ctx);
+vm.runInContext(sourceFile('smart-quests.js'),ctx);
+state.smartQuests.curiosity.items=[{id:'topic-real',text:'How clouds form',status:'open',createdAt:NOW-1000}];
+let actual=window.LifeRPGSmartQuests.recommendationContext(curiosity);
+assert.equal(actual.id,'topic-real');
+let started;
+window.LifeRPGTime.startAction=spec=>{started=spec;};
+window.LifeRPGSmartQuests.launchRecommendation(curiosity,actual);
+assert.equal(state.smartQuests.curiosity.activeItemId,'topic-real');assert.equal(started.linkedQuestId,'curiosity');assert(started.label.includes('How clouds form'));
+state.smartQuests.curiosity.items[0].status='done';state.smartQuests.curiosity.items[0].answer='Water condenses.';state.smartQuests.curiosity.items[0].resolvedAt=NOW;
+assert.equal(window.LifeRPGSmartQuests.recommendationContext(curiosity,{},actual),null);
+const explain={...curiosity,id:'explain',systemRole:'explain-it-back'};
+assert.equal(window.LifeRPGSmartQuests.recommendationContext(explain).label,'your Curiosity Dive: How clouds form');
+const look={...quest('look','Hobbies','low',20,['care','optional']),systemRole:'new-hairstyle'};
+state.inspirations.items=[{id:'practice',type:'hairstyle',title:'New braid',status:'want'},{id:'proven',type:'hairstyle',title:'Quick bun',status:'favorite',triedAt:NOW-1000,routineMinutes:5},{id:'unmeasured',type:'hairstyle',title:'No duration',status:'favorite'}];
+const gettingReady={...open,intent:intent("mixed",["beauty"],{beauty:{kind:"getting-ready"}})};
+assert.equal(window.LifeRPGSmartQuests.recommendationContext(look).id,'practice');
+assert.equal(window.LifeRPGSmartQuests.recommendationContext(look,gettingReady).id,'proven');
+catalog=[look];assert(api.previewPicks(gettingReady).some(p=>p.questContext.id==='proven'&&p.questContext.minutes===5));
+state.inspirations.items[1].routineMinutes=60;assert(!api.previewPicks({...gettingReady,time:'none'}).length);
+state.inspirations.items[1].status='not_for_me';assert(!api.previewPicks(gettingReady).length);
+// Linked habit round trip uses production archive and completion-projection functions.
+catalog=[lie];state.habits={schemaVersion:4,items:[{id:'stable-h',name:'Rest',realm:'Recovery',effort:'low',daypart:'anytime',schedule:{type:'daily'},createdDate:DAY,scheduleStartDate:DAY,trackingFrom:NOW-1000,linkedQuestId:'lie',active:true}],completions:[],reminders:{}};
+state.completionLog=[{id:'existing-quest-log',questId:'lie',units:15,at:NOW}];
+vm.runInContext(sourceFile('habits.js').replace(/\}\)\(\);\s*$/,'window.habitTest={toggleHabitArchive,linkedCompletionsForHabit};})();'),ctx);
+const habit=state.habits.items[0],before=awards;
+assert.equal(window.habitTest.linkedCompletionsForHabit(habit).length,1);
+assert(!api.previewPicks(open).length);
+window.LifeRPGHabits.complete('stable-h');assert.equal(awards,before);
+window.habitTest.toggleHabitArchive('stable-h');assert.equal(habit.active,false);assert.equal(habit.linkedQuestId,'lie');assert.equal(habit.id,'stable-h');assert.equal(window.habitTest.linkedCompletionsForHabit(habit).length,1);
+window.habitTest.toggleHabitArchive('stable-h');assert.equal(habit.active,true);assert.equal(habit.trackingFrom,NOW-1000);assert.equal(window.habitTest.linkedCompletionsForHabit(habit).length,1);assert.equal(awards,before);
+console.log("D3 real adapters: queue launch, known topic, practice/proven look, missing resources, linked Habit round trip without duplicate awards.");
+
+// A different resource cannot satisfy a bound Daily pick; Curiosity also needs its answer.
+state.completionLog=[{questId:'curiosity',units:15,at:NOW,recommendationId:'different-topic'}];
+const bound={sourceType:'quest',sourceId:'curiosity',slot:'focus',pickedAt:NOW-1000,suggestedUnits:15,questContext:{kind:'curiosity',id:'topic-real'}};
+assert(!api.getPickCompletion(bound).done);
+state.completionLog[0].recommendationId='topic-real';
+state.smartQuests.curiosity.items[0].status='open';assert(!api.getPickCompletion(bound).done);
+state.smartQuests.curiosity.items[0].status='done';assert(api.getPickCompletion(bound).done);

@@ -59,6 +59,17 @@
   function create(type="insight",bookId="") {
     flushDraft();checkpoint();const d=emptyDoc(type,bookId);docs().unshift(d);model().selectedId=d.id;engaged=false;reading=false;lastTick=Date.now();save("new");render();return d;
   }
+  function openCuriosityTopic(id,title){
+    if(!id||!String(title||"").trim())return;
+    setup();
+    const existing=docs().find(d=>d.curiosityTopicId===id);
+    if(existing)choose(existing.id);
+    else {
+      // Only this explicit user action creates a draft; no answer or writing reward is copied.
+      flushDraft();checkpoint();const d=emptyDoc("insight");d.curiosityTopicId=id;d.title=String(title);d.sourceTitle="Curiosity Queue";docs().unshift(d);model().selectedId=d.id;engaged=false;reading=false;lastTick=Date.now();save("curiosity-topic");render();
+    }
+    app.showView("knowledge-workshop");
+  }
   function choose(id){if(!docs().some(d=>d.id===id))return false;flushDraft();checkpoint();model().selectedId=id;engaged=false;reading=false;lastTick=Date.now();save("select");render();return true;}
   function exitEditor(){flushDraft();checkpoint();reading=false;engaged=false;model().selectedId=null;save("gallery");render();}
   function ledgerHas(sourceId){return (app.getState().rewardLedger?.events||[]).some(e=>e?.sourceId===sourceId&&!e.duplicate);}
@@ -199,5 +210,5 @@
   window.addEventListener("life-rpg:view-changed",e=>{if(e.detail?.view!=="knowledge-workshop"){flushDraft();checkpoint();engaged=false;reading=false;}else updateMeters(selected());});
   let tickCounter=0;setInterval(()=>{if(tick()){tickCounter++;if(tickCounter%10===0)save("time");}updateMeters(selected());},2000);
   if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",setup,{once:true});else setup();
-  window.LifeRPGKnowledgeWorkshop={version:VERSION,open:(bookId="",type="")=>{setup();if(type)create(type,bookId);else {model().selectedId=null;render();}app.showView("knowledge-workshop");},create,model,selected,checkpoint,_test:{tier,reached,timeTier,count,markdown,payWriting,payTime,addLink,tick,signal,pause,create,choose}};
+  window.LifeRPGKnowledgeWorkshop={version:VERSION,openCuriosityTopic,open:(bookId="",type="")=>{setup();if(type)create(type,bookId);else {model().selectedId=null;render();}app.showView("knowledge-workshop");},create,model,selected,checkpoint,_test:{tier,reached,timeTier,count,markdown,payWriting,payTime,addLink,tick,signal,pause,create,choose}};
 })();

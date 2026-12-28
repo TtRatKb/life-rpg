@@ -2314,6 +2314,7 @@
           ${availability.available && nativeQuestActionMarkup(quest) ? nativeQuestActionMarkup(quest) : (isMinuteQuestForTimer(quest) && availability.available ? questTimerActionsMarkup(quest, availability, todayUnits, { compact: true }) : `<button class="primary-button complete-quest-button" data-quest-id="${quest.id}" ${availability.available ? "" : "disabled"}>${availability.available ? "Log" : "Waiting"}</button>`)}
           ${availability.available && nativeQuestActionMarkup(quest) ? `<button class="text-button complete-quest-button" data-quest-id="${quest.id}">Log manually</button>` : (isMinuteQuestForTimer(quest) && availability.available ? `<button class="text-button complete-quest-button" data-quest-id="${quest.id}">Log manually</button>` : "")}
           <button class="secondary-button habit-promote-quest-v32" type="button" data-habit-promote-quest="${escapeHtml(quest.id)}">↻ Als Habit</button>
+          ${window.LifeRPGDaily?.questPreferenceMarkup?.(quest.id)||""}
           <button class="secondary-button remove-loadout-button" data-quest-id="${quest.id}">Remove</button>
         </div>
       </article>
@@ -2619,6 +2620,7 @@
               : escapeHtml(availability.reason)}</small>
             <div class="library-actions ${isMinuteQuestForTimer(quest) ? "universal-timer-actions-v311" : ""}">
               <button type="button" class="secondary-button habit-promote-quest-v32" data-habit-promote-quest="${escapeHtml(quest.id)}">↻ Als Habit</button>
+          ${window.LifeRPGDaily?.questPreferenceMarkup?.(quest.id)||""}
               <button
                 class="secondary-button toggle-loadout-button ${selected ? "selected-button" : ""}"
                 data-quest-id="${quest.id}">
@@ -2844,7 +2846,7 @@
     const quest = getQuestById(questId);
     if (!quest) return null;
 
-    const availability = getQuestAvailability(quest);
+    const availability = getQuestAvailability(quest,options);
     if (!availability.available) {
       showToast(availability.reason);
       return;
@@ -2900,6 +2902,7 @@
       deduped: reward.deduped,
       batchCount: Number(reward.batchProgress?.earnedBatches || 0),
       batchRemainder: Number(reward.batchProgress?.remainder || 0),
+      recommendationId: options.completedInspirationId || options.recommendationId || (quest.systemRole==="curiosity-dive"?window.LifeRPGSmartQuests?.activeCuriosityId?.():null) || null,
       nativeActionKey: options.nativeActionKey || (recentHomeQuick ? `home-quick:${recentHomeQuick.actionId}` : null),
       nativeRewardEventId: options.nativeRewardEventId || recentHomeQuick?.rewardEventId || null,
       nativeSource: options.nativeSource || (recentHomeQuick ? "home-quick-action" : null),
@@ -3454,14 +3457,15 @@
     renderLoadout();
   }
 
-  function getQuestAvailability(quest) {
+  function getQuestAvailability(quest, options={}) {
     if (!quest) return { available: false, reason: "Quest unavailable" };
     if (quest.manualStatus && quest.manualStatus !== "Available") {
       return { available: false, reason: quest.manualStatus };
     }
 
     const smartAvailability = window.LifeRPGSmartQuests?.availabilityForQuest?.(quest);
-    if (smartAvailability && smartAvailability.available === false) return smartAvailability;
+    const completedReference=options.smartBypass && options.completedInspirationId && window.LifeRPGInspirations?.getItems?.().some(i=>i.id===options.completedInspirationId && i.triedAt && i.type===(quest.systemRole==="new-hairstyle"?"hairstyle":quest.systemRole==="makeup-look"?"makeup":""));
+    if (smartAvailability && smartAvailability.available === false && !completedReference) return smartAvailability;
 
     const logs = state.completionLog
       .filter(log => log.questId === quest.id)
