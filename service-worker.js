@@ -1,4 +1,4 @@
-const CACHE_NAME = "life-rpg-v0.31.4-ui12";
+const CACHE_NAME = "life-rpg-v0.31.4-j1";
 const ASSET_CACHE_NAME = "life-rpg-assets-v6";
 const MAX_RUNTIME_ASSETS = 96;
 const CORE = [
@@ -60,7 +60,7 @@ const CORE = [
   "./talent-tree-v2-graph.js?v=0.31.4-refocus-mastery1",
   "./bullet-journal-habit-tracker.js?v=0.31.4-journalux2b",
   "./bullet-journal-daily-tracker.js?v=0.31.4-journalux2b",
-  "./bullet-journal-atelier.js?v=0.31.4-atelier-assets1",
+  "./bullet-journal-atelier.js?v=0.31.4-j1",
   "./bullet-journal-atelier.css?v=0.31.4-atelier-direct-handles1",
   "./assets/journal/paperclip-ink.svg",
   "./assets/journal/sakura-anime-branch.svg",
@@ -197,7 +197,7 @@ const CORE = [
   "./bullet-journal-daily-tracker.css?v=0.31.4-atelier-preview1",
   "./weekly-review.js?v=0.31.4ag",
   "./manifest.webmanifest?v=0.30.3a",
-  "./pwa.js?v=0.31.4-ui12",
+  "./pwa.js?v=0.31.4-j1",
   "./focus-dock.css?v=0.31.4dz16",
   "./focus-dock.js?v=0.31.4dz50c",
   "./visual-performance.js?v=0.31.4-ui12",
@@ -221,6 +221,12 @@ const CORE = [
   "./book-journal.js?v=26",
   "./book-journal.css?v=16",
   "./journal-paper-notebook.css?v=7",
+  "./journal-page-design.css?v=1",
+  "./journal-page-design.js?v=1",
+  "./assets/journal/j1-heart.svg",
+  "./assets/journal/j1-washi.svg",
+  "./assets/journal/j1-divider.svg",
+  "./assets/journal/j1-frame.svg",
   "./book-catalog.css?v=19",
   "./games.js?v=0.31.4-ui12",
   "./time.js?v=0.31.4-refocus-economy1",
@@ -249,7 +255,7 @@ const CORE = [
   "./data/year-journal-questions.js?v=0.31.4ar",
   "./journal.js?v=0.31.4-refocus-economy1",
   "./journal-personal-writing.js?v=0.31.4-reading-correction1",
-  "./bullet-journal-book.js?v=0.31.4-reading-correction1",
+  "./bullet-journal-book.js?v=0.31.4-j1",
   "./bullet-journal-monthly.js?v=0.31.4-journalbook6",
   "./bullet-journal-collections.js?v=0.31.4-book-journal1",
   "./story-engine.js?v=0.31.4-kirishima-hero1",

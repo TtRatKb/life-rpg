@@ -29,8 +29,9 @@ const request=(url,destination)=>new Promise(resolve=>workerListeners.fetch({req
  assert.equal(lastOptions.cache,'default');
  await request('https://example.test/index.html','document');assert.equal(lastOptions.cache,'no-store');
  const index=read('index.html'),worker=read('service-worker.js');
- for(const f of ['ui-chrome.css','ui-chrome.js','visual-performance.js','nonogram.js','games.js','pwa.js']){
+ for(const f of ['ui-chrome.css','ui-chrome.js','visual-performance.js','nonogram.js','games.js']){
    assert(index.includes(f+'?v=0.31.4-ui12'));assert(worker.includes(f+'?v=0.31.4-ui12'));
  }
+ assert(index.includes('pwa.js?v=0.31.4-j1'));assert(worker.includes('pwa.js?v=0.31.4-j1'));
  console.log('U2: portrait fallback, bounded game CDN fallback, precached asset reuse (zero duplicate network calls), revision and navigation cache policy.');
 })().catch(err=>{console.error(err);process.exitCode=1;});

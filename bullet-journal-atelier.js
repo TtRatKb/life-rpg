@@ -13,6 +13,10 @@
   // Entire Sakura collection remains preview-only until explicit in-app signoff.
   const assets=[
     {key:"paperclip-ink",group:"free",label:"Ink paperclip",src:"assets/journal/paperclip-ink.svg",width:37},
+    {key:"j1-heart",group:"free",label:"Heart sticker",src:"assets/journal/j1-heart.svg",width:50},
+    {key:"j1-washi",group:"free",label:"Linen washi",src:"assets/journal/j1-washi.svg",width:125},
+    {key:"j1-divider",group:"free",label:"Botanical divider",src:"assets/journal/j1-divider.svg",width:130},
+    {key:"j1-frame",group:"free",label:"Rose frame",src:"assets/journal/j1-frame.svg",width:110},
     {key:"sakura-branch",group:"pilot",label:"Anime sakura branch",src:"assets/journal/sakura-anime-branch.svg",width:138},
     {key:"sakura-washi",group:"pilot",label:"Sakura washi tape",src:"assets/journal/sakura-anime-washi.svg",width:204},
     {key:"sakura-divider",group:"pilot",label:"Sakura floral divider",src:"assets/journal/sakura-anime-divider.svg",width:212},
@@ -165,8 +169,8 @@
           '<button type="button" data-bj-atelier-exit>Discard preview</button></div>':'')+
         '<div class="bj-atelier-page-choice" role="group" aria-label="Place decoration on page">'+
           '<span>Place on</span>'+
-          '<button type="button" data-bj-atelier-side="left" aria-pressed="'+(addSide==="left")+'">✎ Writing page</button>'+
-          '<button type="button" data-bj-atelier-side="right" aria-pressed="'+(addSide==="right")+'">✦ Moments page</button></div>'+
+          '<button type="button" data-bj-atelier-side="left" aria-pressed="'+(addSide==="left")+'">✎ Left page</button>'+
+          '<button type="button" data-bj-atelier-side="right" aria-pressed="'+(addSide==="right")+'">✦ Right page</button></div>'+
         '<div class="bj-atelier-shelf"><button type="button" data-bj-atelier-shared>Creative Assets</button><strong>Free starter</strong><div class="bj-atelier-assets">'+picker("free")+'</div></div>'+
         '<div class="bj-atelier-shelf is-pilot"><strong>Sakura v2 · anime style · live preview (not for sale)</strong>'+
           '<div class="bj-atelier-assets">'+picker("pilot")+'</div></div>'+
@@ -343,7 +347,15 @@
   function init(){bind();render();}
   if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",init,{once:true});
   else init();
-  window.LifeRPGJournalAtelier={version:VERSION,render,isPreview:()=>preview,getPlacements:()=>working.map(p=>({...p})),
+  function decorateReadPage(page,key,side){
+    const layers=saved(key).filter(item=>sideFor(item)===side).map(item=>{
+      const asset=assetFor(item.assetKey);
+      if(!asset||asset.group==="pilot")return "";
+      return '<img alt="" class="bj-j1-read-decoration" src="'+safe(asset.src)+'" style="left:'+item.x+'%;top:'+item.y+'%;width:'+item.width+'px;transform:translate(-50%,-50%) rotate('+item.angle+'deg) scaleX('+(item.mirror?-1:1)+');opacity:'+(item.opacity??1)+'">';
+    }).join("");
+    if(layers)page.insertAdjacentHTML("afterbegin",'<div class="bj-j1-read-decorations" aria-hidden="true">'+layers+'</div>');
+  }
+  window.LifeRPGJournalAtelier={decorateReadPage,openCurrent:()=>{loadDate(book.getDate());opened=true;render();host()?.scrollIntoView?.({block:"center"});return true;},version:VERSION,render,isPreview:()=>preview,getPlacements:()=>working.map(p=>({...p})),
     open:()=>{book.open?.();opened=true;render();return true;},
     discardPreview:exitPreview};
 })();

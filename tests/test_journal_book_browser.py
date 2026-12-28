@@ -552,3 +552,67 @@ class JournalBookBrowserTests(unittest.TestCase):
         self.page.locator("#bjBookPrompt-gratitude").fill("Another synthetic thought saved after mobile zoom.")
         self.page.evaluate("document.activeElement?.blur()")
         self.page.wait_for_function("""day => LifeRPGApp.getState().journal.entries[day]?.gratitude==='Another synthetic thought saved after mobile zoom.'""",arg=self.day)
+
+    def test_j1_design_themes_layout_decorations_and_long_entry(self):
+        p = self.page
+        self.html = self.html.replace('<link rel="stylesheet" href="/book-journal.css">',
+            '<link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/bullet-journal-book.css">'
+            '<link rel="stylesheet" href="/journal-daily-spread-v1.css"><link rel="stylesheet" href="/book-journal.css">')
+        self.html = self.html.replace('<script src="/bullet-journal-book.js"></script>',
+            '<link rel="stylesheet" href="/journal-page-design.css"><link rel="stylesheet" href="/bullet-journal-atelier.css">'
+            '<script src="/journal-page-design.js"></script><script src="/bullet-journal-book.js"></script>'
+            '<script src="/bullet-journal-atelier.js"></script>')
+        p.set_viewport_size({"width":1440,"height":950})
+        p.reload(wait_until="domcontentloaded")
+        p.add_style_tag(content="#mobileCloudGate{display:none!important}")
+        date="2020-04-17"
+        text="**First thought**\n\n"+("Synthetic long reflection, <literal> ✨.\n"*115)
+        p.evaluate("""({date,text})=>{
+          const s=LifeRPGApp.getState();
+          s.journal.entries[date]={date,bookNote:text,gratitude:'Keep gratitude',mood:'Content'};
+          s.rewardLedger.events.push({id:'j1-test-book',source:'book',label:'Synthetic reading',at:date+'T12:00:00'});
+          LifeRPGApp.saveState();LifeRPGBulletJournalBook.open(date);
+        }""",{"date":date,"text":text})
+        p.wait_for_selector("#bjPersonalReader .bj-module-checkin")
+        baseline=p.evaluate("date=>JSON.stringify([LifeRPGApp.getState().journal.entries[date],LifeRPGApp.getState().rewardLedger.events])", date)
+        p.locator(".bj-j1-customize summary").click()
+        p.locator('[data-preset="dream"]').click()
+        p.locator('[data-j1="illustrations"]').uncheck()
+        p.locator('[data-side=left][data-id=checkin] [data-j1=visible]').uncheck()
+        p.locator('[data-side=right][data-id=reflection] [data-j1=size]').select_option("roomy")
+        p.locator('[data-name=themes]').fill("Night paper")
+        p.locator('[data-j1=save-theme]').click()
+        p.locator('[data-name=layouts]').fill("My layout")
+        p.locator('[data-j1=save-layout]').click()
+        p.wait_for_function("!document.querySelector('#bjPersonalReader .bj-module-checkin')")
+        self.assertEqual("dream",p.locator("#bjBookDailySpread").get_attribute("data-bj-j1"))
+        self.assertEqual("false",p.locator("#bjBookDailySpread").get_attribute("data-bj-j1-art"))
+        p.locator(".bj-j1-customize summary").click()
+        p.wait_for_selector("#bjPersonalReader strong")
+        chunks=[]
+        for _ in range(100):
+            for paper in p.locator("#bjPersonalReader .bj-reading-paper-content").all():
+                self.assertLessEqual(paper.evaluate("el=>el.scrollHeight-el.clientHeight"),2)
+                chunks.extend(paper.locator(".bj-reading-text").all_text_contents())
+            btn=p.locator("[data-bj-action=read-next]")
+            if btn.is_disabled():break
+            btn.click()
+        else:self.fail("J1 long pagination did not terminate")
+        self.assertIn("First thought","".join(chunks))
+        self.assertIn("Synthetic long reflection, <literal> ✨.\n"*115,"".join(chunks))
+        self.assertEqual(baseline,p.evaluate("date=>JSON.stringify([LifeRPGApp.getState().journal.entries[date],LifeRPGApp.getState().rewardLedger.events])",date))
+        p.locator(".bj-j1-customize summary").click()
+        p.locator("[data-j1=decorate]").click()
+        p.locator("[data-bj-atelier-asset=j1-heart]").click()
+        p.locator("[data-bj-action=finish-edit]").click()
+        p.reload(wait_until="domcontentloaded")
+        p.add_style_tag(content="#mobileCloudGate{display:none!important}")
+        p.evaluate("date=>LifeRPGBulletJournalBook.open(date)",date)
+        p.wait_for_selector("#bjPersonalReader .bj-j1-read-decoration")
+        self.assertEqual("dream",p.locator("#bjBookDailySpread").get_attribute("data-bj-j1"))
+        self.assertEqual("false",p.locator("#bjBookDailySpread").get_attribute("data-bj-j1-art"))
+        self.assertEqual(0,p.locator("#bjPersonalReader .bj-module-checkin").count())
+        self.assertEqual(baseline,p.evaluate("date=>JSON.stringify([LifeRPGApp.getState().journal.entries[date],LifeRPGApp.getState().rewardLedger.events])",date))
+        p.set_viewport_size({"width":390,"height":844})
+        p.wait_for_function("document.querySelectorAll('#bjPersonalReader .bj-reading-page').length===1")
+        self.assertTrue(p.evaluate("document.documentElement.scrollWidth<=innerWidth+2"))
