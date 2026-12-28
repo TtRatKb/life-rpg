@@ -41,3 +41,12 @@ assert(!daily.pickCompletion(pick).done);
 adv.completeTimedSession(loaded.id,second,15);
 assert(daily.pickCompletion(pick).done);assert(!daily.eligibleAdventures().some(a=>a.id===loaded.id));
 console.log("P3b: append-only import, preserved roadmap output, manual step IDs, reload, DNF feedback and owned/paused media.");
+// D5 pause/resume uses the native shelf without changing game progress or receipts.
+window.setTimeout=()=>0;window.clearTimeout=()=>{};
+load("games.js","togglePause");
+const g={id:"ongoing",title:"Ongoing",status:"endless",owned:true,progressMode:"percent",progress:100,totalMinutes:123,sessions:4,goals:[]};
+state.gameLibrary.items=[g];
+assert(window.testAPI.togglePause(g.id));assert.equal(g.status,"paused");assert.equal(g.pausedFrom,"endless");
+assert(window.testAPI.togglePause(g.id));assert.equal(g.status,"endless");assert.equal(g.progress,100);assert.equal(g.totalMinutes,123);assert.equal(g.sessions,4);
+assert(!window.testAPI.togglePause("missing"));
+console.log("D5 native pause/resume preserves open-ended status and progress.");
