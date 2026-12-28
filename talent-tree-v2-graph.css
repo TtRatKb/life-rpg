@@ -613,3 +613,21 @@
 .s1-detail{min-width:0;margin:0}
 .s1-requirements{font-size:.8rem;margin:0 0 6px;opacity:.85}
 @media(max-width:760px){.s1-layout{grid-template-columns:minmax(0,1fr)}.s1-scroll{max-height:52vh}}
+
+/* S2 · independent thematic paths over the same dependency graph. */
+.s2-paths{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 6px}
+.s2-paths button{border:1px solid rgba(168,145,187,.5);border-radius:999px;background:transparent;color:inherit;padding:8px 12px;font:inherit;font-size:.81rem;cursor:pointer}
+.s2-paths button[aria-pressed=true]{background:rgba(160,131,186,.25);border-color:#bca2d4;font-weight:700}
+.s2-paths button:focus-visible{outline:2px solid #bca2d4;outline-offset:2px}
+.s2-paths [data-s2-color="0"],.s1-node[data-s2-node-path="0"]{--s2-accent:#e6bc8b}
+.s2-paths [data-s2-color="1"],.s1-node[data-s2-node-path="1"]{--s2-accent:#a7d0bc}
+.s2-paths [data-s2-color="2"],.s1-node[data-s2-node-path="2"]{--s2-accent:#d9adde}
+.s2-paths [data-s2-color="synergy"],.s1-node[data-s2-node-path="synergy"]{--s2-accent:#a6c7f0}
+.s2-paths button[data-s2-color]:not([data-s2-color="all"]):before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--s2-accent);margin-right:6px}
+.s1-node[data-s2-node-path] .s1-node-button{box-shadow:inset 0 3px var(--s2-accent,transparent)}
+.s1-node.s2-muted{opacity:.52}
+.s1-node.s2-muted:hover,.s1-node.s2-muted:focus-within{opacity:1}
+.s2-path-description{font-size:.82rem;margin:4px 0 8px;line-height:1.4}
+.s2-synergy-requirements{list-style:none;padding:0;display:grid;gap:7px;margin:10px 0}
+.s2-synergy-requirements li{display:grid;gap:3px;border:1px solid rgba(160,140,188,.35);border-radius:10px;padding:8px;font-size:.8rem}
+.s2-synergy-requirements li strong{font-size:.88rem}

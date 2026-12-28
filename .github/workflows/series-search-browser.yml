@@ -68,9 +68,11 @@ jobs:
           node tests/test_refocus_economy.cjs
           python -m unittest discover -s tests -p 'test_refocus_mastery_browser.py' -k test_mastery_buy_reload_and_conflict -v
           python -m unittest discover -s tests -p 'test_refocus_mastery_browser.py' -k test_s1_connected_nodes_and_detail -v
+          python -m unittest discover -s tests -p 'test_refocus_mastery_browser.py' -k test_s2_path_focus_and_synergy_preview -v
           node tests/test_reading_library.cjs
           node tests/test_book_journal.cjs
           python -m unittest discover -s tests -p 'test_reading_library_browser.py' -k test_bookshelf_theme_and_arrangement_roundtrip -v
           python -m unittest discover -s tests -p 'test_reading_library_browser.py' -k test_spine_design_studio_roundtrip -v
           python -m unittest discover -s tests -p 'test_reading_library_browser.py' -k test_creative_assets_shared_references -v
           python -m unittest discover -s tests -p 'test_reading_library_browser.py' -k test_book_shelves_compact_gallery_paste_and_progress -v
+
