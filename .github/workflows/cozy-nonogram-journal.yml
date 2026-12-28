@@ -10,6 +10,11 @@ on:
       - "life-hub-v314dk.js"
       - "journal.js"
       - "bullet-journal-book.js"
+      - "bullet-journal-atelier.js"
+      - "journal-page-design.*"
+      - "assets/journal/j1-*.svg"
+      - "tests/test_journal_page_design.cjs"
+      - "tests/test_journal_book_browser.py"
       - "bullet-journal-book.css"
       - "journal-daily-spread-v1.css"
       - "journal-art-background-v2.css"
@@ -44,9 +49,13 @@ jobs:
         run: node tests/test_journal_art_editable.cjs
       - name: Test asset recovery and cache policy
         run: node tests/test_ui12.cjs
+      - name: Test J1 independent design persistence and data safety
+        run: node tests/test_journal_page_design.cjs
       - name: Install focused browser test dependencies
         run: |
           python -m pip install playwright
           python -m playwright install --with-deps chromium
       - name: Test interface and Nonogram sizes, input and reload
         run: python tests/test_ui12_browser.py
+      - name: Test J1 daily paper, long entries, decorations and mobile reload
+        run: PYTHONPATH=tests python -m unittest test_journal_book_browser.JournalBookBrowserTests.test_j1_design_themes_layout_decorations_and_long_entry

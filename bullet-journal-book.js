@@ -241,8 +241,10 @@
     document.body.append(d);d.showModal();
   }
   // Presentation only: keep the original dated projection for recaps and callers.
+  const design=()=>window.LifeRPGJournalDesign;
+  const paperGroups=key=>{const groups=projectDay(key,true);return design()?.ordered(key,"left",groups)||groups;};
   function moduleCard(group,items=group.visualItems,continued=false){
-    return '<section class="bj-day-module bj-module-'+group.id+'"><h3>'+htmlEscape(group.label)+(continued?' · continued':'')+'</h3><div class="bj-module-items">'+items.map(item=>
+    return '<section class="bj-day-module bj-module-'+group.id+' bj-j1-size-'+(design()?.size(activeDay,"left",group.id)||"normal")+'"><h3>'+htmlEscape(group.label)+(continued?' · continued':'')+'</h3><div class="bj-module-items">'+items.map(item=>
       '<div class="bj-module-item"'+(item.source?' title="'+htmlEscape(item.source)+'"':'')+'>'+
       (item.label?'<span class="bj-module-label">'+htmlEscape(item.label)+'</span>':'')+
       '<span class="bj-module-value">'+htmlEscape(item.title)+'</span>'+
@@ -252,13 +254,14 @@
     if(illustrated){
       return projectDay(key).map(g=>'<section class="bj-book-events"><h4>'+htmlEscape(g.label)+'</h4><ul>'+g.items.map(text=>'<li>'+htmlEscape(text)+'</li>').join("")+'</ul></section>').join("")||'<p class="bj-book-quiet">No recorded data for the selected modules.</p>';
     }
-    const groups=projectDay(key,true);
+    const groups=paperGroups(key);
     return groups.map(g=>moduleCard(g)).join("")||'<p class="bj-book-quiet">No recorded data for the selected modules.</p>';
   }
   function updateOverview(){
     if(!bookView?.classList.contains("active")||chapter!=="daily"||!activeDay)return;
+    design()?.apply(activeDay,get("bjBookDailySpread"));
     get("bjBookRecorded").innerHTML=dayContents(activeDay);
-    const mood=get("bjBookMoodText");if(mood)mood.hidden=!moduleEnabled("checkin");
+    const mood=get("bjBookMoodText");if(mood)mood.hidden=!moduleEnabled("checkin")||(!illustrated&&design()?.visible(activeDay,"left","checkin")===false);
     for(const box of bookView.querySelectorAll("[data-bj-overview-module]"))box.checked=moduleEnabled(box.dataset.bjOverviewModule);
     if(!editing)scheduleReadLayout();
   }
@@ -433,6 +436,7 @@
     if(window.LifeRPGPersonalWriting)toolbar.querySelector(".bj-personal-controls").insertAdjacentHTML("beforeend",'<button data-bj-action="guided" type="button">Guided reflection</button><button data-bj-action="import" type="button">ChatGPT import</button>');
     toolbar.insertAdjacentHTML("beforeend",'<details class="bj-overview-options"><summary>Modules</summary><div>'+Object.entries(MODULES).map(([id,label])=>'<label><input type="checkbox" data-bj-overview-module="'+id+'"> '+htmlEscape(label)+'</label>').join(" ")+'</div><small>Health and symptoms are optional; imported Health requires a signed-in account.</small><span id="bjOverviewStatus" role="status"></span></details>');
     toolbar.addEventListener("change",e=>{const box=e.target.closest?.("[data-bj-overview-module]");if(!box)return;try{setModule(box.dataset.bjOverviewModule,box.checked);get("bjOverviewStatus").textContent="Saved";}catch(error){box.checked=moduleEnabled(box.dataset.bjOverviewModule);get("bjOverviewStatus").textContent=error.message;}});
+    design()?.mount(toolbar);
     daily.prepend(toolbar);
     // Daily summary left, personal writing right in the original editor too.
     left.append(daily.querySelector(".bj-daily-topline"),daily.querySelector(".bj-book-recorded-details"),daily.querySelector("#bjBookDailyMini"));
@@ -713,6 +717,7 @@
     readPage=Math.max(0,Math.min(max,Math.floor(readPage/step)*step));
     const i=readPage;
     book.innerHTML=personalPage(readPages[i],i+1)+(step===2?(readPages[i+1]!==undefined?personalPage(readPages[i+1],i+2):personalPage("","")):"");
+    [...book.children].forEach((page,offset)=>{if(i+offset<2)window.LifeRPGJournalAtelier?.decorateReadPage?.(page,activeDay,i+offset===0?"left":"right");});
     get("bjPersonalPageNumber").textContent=step===1?"Page "+(i+1)+" of "+readPages.length:"Pages "+(i+1)+"–"+Math.min(i+2,readPages.length)+" / "+readPages.length;
     bookView.querySelector('[data-bj-action="read-prev"]').disabled=i===0;
     bookView.querySelector('[data-bj-action="read-next"]').disabled=i===max;
@@ -725,7 +730,7 @@
     const probe=book.querySelector(".bj-reading-paper-content");
     if(!probe.clientHeight)return;
     const fits=html=>{probe.innerHTML=html;return probe.scrollHeight<=probe.clientHeight+1;};
-    const heading=(title,continued)=>'<div class="bj-day-kicker">'+htmlEscape(continued?"Continued":title==="My day"?dayDate(activeDay).toLocaleDateString(undefined,{weekday:"long",day:"numeric",month:"long"}):"Personal reflection")+'</div><h2>'+htmlEscape(title)+'</h2>';
+    const heading=(title,continued)=>'<header class="bj-j1-heading'+(continued?"":" bj-j1-first")+'"><div class="bj-day-kicker">'+htmlEscape(continued?"Continued":title==="My day"?dayDate(activeDay).toLocaleDateString(undefined,{weekday:"long",day:"numeric",month:"long"}):"Personal reflection")+'</div><h2>'+htmlEscape(title)+'</h2></header>';
     // Find the longest fitting prefix without cutting surrogate pairs or losing spaces.
     const fittingPrefix=(chars,render)=>{
       let lo=1,hi=chars.length,best=0;
@@ -740,8 +745,9 @@
       const pages=[],page={head:heading(title,false),html:heading(title,false)};
       const flush=()=>{pages.push(page.html);page.head=heading(title,true);page.html=page.head;};
       for(const row of rows){
-        const label=row.label?'<h3>'+htmlEscape(row.label)+'</h3>':"";
-        window.LifeRPGJournalMarkdown.append(row.text,label,"",page,fits,flush,()=>"",true);
+        const cls=row.id?"bj-j1-size-"+(design()?.size(activeDay,"right",row.id)||"normal"):"";
+        const label=row.label?'<h3 class="'+cls+'">'+htmlEscape(row.label)+'</h3>':"";
+        window.LifeRPGJournalMarkdown.append(row.text,label,cls,page,fits,flush,()=>"",true);
       }
       if(page.html!==page.head||!pages.length)pages.push(page.html);
       return pages;
@@ -774,9 +780,9 @@
       return pages;
     };
     const entry=entryFor(activeDay), extras=extraValues(activeDay);
-    const overview=paginateOverview(projectDay(activeDay,true));
-    const rows=[{text:noteFor(activeDay)},...PROMPTS.map(([field,,label])=>({label:field==="yearQuestion"?(entry.yearQuestionPrompt||label):label,text:entry[field]})),{label:"Thought Untangler",text:entry.thoughtUntangler},...EXTRA_FIELDS.map((field,i)=>({label:["Focus for today","Today I will…","Little moments that made me happy"][i],text:extras[field]})),...(window.LifeRPGPersonalWriting?.readingRows(entry)||[])].filter(row=>String(row.text||"").trim());
-    const reflection=paginate("My reflection",rows);
+    const overview=paginateOverview(paperGroups(activeDay));
+    const rows=[{id:"reflection",text:noteFor(activeDay)},...PROMPTS.map(([field,,label])=>({id:"prompts",label:field==="yearQuestion"?(entry.yearQuestionPrompt||label):label,text:entry[field]})),{id:"thought",label:"Thought Untangler",text:entry.thoughtUntangler},...EXTRA_FIELDS.map((field,i)=>({id:"extras",label:["Focus for today","Today I will…","Little moments that made me happy"][i],text:extras[field]})),...(window.LifeRPGPersonalWriting?.readingRows(entry)||[]).map(row=>({...row,id:"writing"}))].filter(row=>String(row.text||"").trim());
+    const reflection=paginate("My reflection",design()?.ordered(activeDay,"right",rows)||rows);
     readPages=[overview[0],reflection[0],...overview.slice(1),...reflection.slice(1)];
     drawPersonalSpread();
   }
@@ -805,6 +811,7 @@
     renderPrompts(activeDay);
     renderExtras(activeDay);
     if(illustrated)window.LifeRPGJournalArtSpread?.render?.(activeDay,view);
+    design()?.apply(activeDay,daily);
     updateOverview();
     window.LifeRPGBulletJournalDailyTracker?.render?.(activeDay);
     window.LifeRPGJournalAtelier?.render?.(activeDay);
@@ -959,5 +966,5 @@
   window.addEventListener("beforeunload",e=>{if(dirty||pendingPrompts.size||pendingExtras.size){e.preventDefault();e.returnValue="";}});
   if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",initialize,{once:true});
   else initialize();
-  window.LifeRPGBulletJournalBook={version:VERSION,projectDay,projectPeriod,isoWeekKey,open,openReflection,openWeekly,openMonth,openCollections,close,save,changeDate,changeWeek,changeMonth,showChapter,getDate:()=>activeDay,getWeek:()=>activeWeek,getMonth:()=>activeMonth,getChapter:()=>chapter};
+  window.LifeRPGBulletJournalBook={version:VERSION,projectDay,projectPeriod,isoWeekKey,open,openReflection,openWeekly,openMonth,openCollections,close,save,changeDate,changeWeek,changeMonth,showChapter,getDate:()=>activeDay,getWeek:()=>activeWeek,getMonth:()=>activeMonth,getChapter:()=>chapter,refreshDesign:()=>{design()?.apply(activeDay,get("bjBookDailySpread"));updateOverview();},openAtelier:()=>{beginEdit();window.LifeRPGJournalAtelier?.openCurrent?.();}};
 })();
