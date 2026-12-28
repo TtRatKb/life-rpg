@@ -60,7 +60,7 @@
     }));
   }
   function resetDraft(){draft=savedNote();pinned=savedPins();dirty=false;loaded=true;}
-  function openPreview(){const opened=book.openCollections?.();if(opened)render();return Boolean(opened);}
+  function openPreview(){const opened=book.openCollections?.();if(opened){render();window.LifeRPGCustomCollections?.selectMedia?.();}return Boolean(opened);}
   function unlockFocus(){window.LifeRPGTalentTreeGraph?.focusContent?.("Knowledge",KEY);}
   function groupOf(key){return GROUPS.find(group=>group.key===key);}
   function statusFor(group,item){return group.statuses[item.status]||"Saved in library";}

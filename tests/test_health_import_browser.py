@@ -387,3 +387,17 @@ class HealthImportBrowserTests(unittest.TestCase):
         self.page.wait_for_function("""()=>document.getElementById('healthBridgeStatus').textContent.includes('Import fehlgeschlagen')""")
         self.assertEqual(self.records(),[])
         self.assertEqual([],self.errors)
+
+    def test_saved_health_forms_hydrate_after_reload(self):
+        self.load({"date":self.date(),"nutrition":{"proteinG":25},"wellbeing":{"mood":"good","periodActive":True}},consent=True)
+        self.page.wait_for_function("document.getElementById('healthMood').textContent==='Angenehm'")
+        self.page.reload(wait_until="domcontentloaded")
+        self.page.add_script_tag(url="/health-import-core.js")
+        self.page.add_script_tag(content=self.bridge)
+        self.page.locator("#view-healthsync").evaluate("el=>{el.hidden=false;el.style.display='block';}")
+        self.page.wait_for_function("document.getElementById('healthMood').textContent==='Angenehm'")
+        self.assertEqual("good",self.page.locator('#healthWellbeingForm [name="mood"]').input_value())
+        self.assertEqual("true",self.page.locator('#healthWellbeingForm [name="periodActive"]').input_value())
+        self.assertEqual("25",self.page.locator('#healthNutritionForm [name="proteinG"]').input_value())
+        self.assertEqual([],self.errors)
+

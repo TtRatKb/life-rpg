@@ -13,6 +13,9 @@ on:
       - "bullet-journal-atelier.js"
       - "journal-page-design.*"
       - "journal-three-year.*"
+      - "journal-custom-collections.js"
+      - "bullet-journal-collections.*"
+      - "tests/test_journal_collections_j5.cjs"
       - "journal-personal-writing.js"
       - "tests/test_journal_three_year_j3.cjs"
       - "tests/test_journal_recaps_j4.cjs"
@@ -67,6 +70,8 @@ jobs:
         run: node tests/test_journal_three_year_j3.cjs
       - name: Test J4 recap dates, module preferences and preserved reflections
         run: node tests/test_journal_recaps_j4.cjs
+      - name: Test J5 collections and existing Reading Bingo
+        run: node tests/test_journal_collections_j5.cjs && node tests/test_book_journal.cjs
       - name: Install focused browser test dependencies
         run: |
           python -m pip install playwright
@@ -81,3 +86,5 @@ jobs:
         run: PYTHONPATH=tests python -m unittest test_journal_book_browser.JournalBookBrowserTests.test_j3_three_year_questions_answers_import_and_reload
       - name: Test J4 recap modules, historical corrections and reflections in browser
         run: PYTHONPATH=tests python -m unittest test_journal_book_browser.JournalBookBrowserTests.test_j4_recap_modules_historical_corrections_and_reflections test_journal_book_browser.JournalBookBrowserTests.test_period_recaps_reflections_archive_and_legacy_review
+      - name: Test J5 custom Bingo, collections, decoration and reload
+        run: PYTHONPATH=tests python -m unittest test_journal_book_browser.JournalBookBrowserTests.test_j5_custom_collections_bingo_and_decorations_reload
