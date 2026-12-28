@@ -8,7 +8,7 @@
     return;
   }
 
-  const VERSION = "0.31.4bz";
+  const VERSION = "0.31.4-s1";
   const SCHEMA = 4;
   const RESONANCE_DAILY_CAP = 3;
   const REALM_ORDER = ["Work", "Knowledge", "Japanese", "Health", "Recovery", "Home", "Hobbies"];
@@ -401,21 +401,45 @@
     return event;
   }
 
-  function resetBuild(realm) {
-    ensureState();
-    const r = realmState(realm);
-    const refundable = Number(r.build.resonance || 0) + Number(r.build.momentum || 0) + Number(r.build.special || 0);
-    if (!refundable) {
-      app.showToast?.(`${realm} has no passive points to reset.`);
-      return false;
+  function getBuildRefund(realm) {
+    if(!REALMS[realm])return 0;
+    const build=realmState(realm).build;
+    return Number(build.resonance||0)+Number(build.momentum||0)+Number(build.special||0);
+  }
+
+  function getRankEffect(realm,id,rank) {
+    if(!REALMS[realm]||!rank)return "Not active";
+    if(id==="reward-cache"){
+      const reward=CACHE_REWARDS[rank-1];
+      return reward?`Rank ${rank} one-time claim: +${reward.coins} Coins, +${fmtEnergy(reward.story)} Story Energy`:"";
     }
-    if (!window.confirm(`Reset the ${realm} passive build? ${refundable} point${refundable === 1 ? "" : "s"} will become available again. Permanent Reward Cache claims and content unlocks stay owned.`)) return false;
-    r.build = { resonance: 0, momentum: 0, special: 0 };
+    if(id==="resonance")return `${rank*10}% chance: +5 Coins, +0.20 Story Energy (up to ${RESONANCE_DAILY_CAP} procs/day)`;
+    if(id==="momentum")return `First rewarded action: +${Math.round(MOMENTUM_BONUS[rank]*100)}% Realm XP`;
+    if(id===REALMS[realm].special.id)return REALMS[realm].special.effect(rank);
+    return "";
+  }
+
+  function resetBuild(realm) {
+    if(!REALMS[realm])return false;
+    const blocked=()=>{const cloud=window.LifeRPGCloudStatus?.snapshot?.();return app.hasPendingLocalSave?.()||Boolean(cloud?.uid&&!cloud.ready);};
+    if(blocked())return prerequisiteToast("Wait for save sync before resetting talents.");
+    ensureState();
+    const r=realmState(realm), refundable=getBuildRefund(realm);
+    if(!refundable)return prerequisiteToast(`${realm} has no passive points to reset.`);
+    const points=skills.getRealmPoints(realm), after=Math.max(0,points.earned-points.spent+refundable);
+    if(!window.confirm(`Reset the ${realm} passive build? Release ${refundable} passive points (available: ${points.available} → ${after}). Claimed rewards, permanent content, Dream Threads, Mastery, exchanges and earned Rested charges remain unchanged.`)||blocked())return false;
+    const oldBuild=r.build, spent=app.getState().skills.spentPointsByRealm, oldSpent=spent[realm];
+    r.build={resonance:0,momentum:0,special:0};
     syncSpent(realm);
-    app.saveState({ source: `talent-v2-respec-${realm.toLowerCase()}`, suppressUiRefresh: true });
+    try {
+      if(app.saveState({source:`talent-v2-respec-${realm.toLowerCase()}`,suppressUiRefresh:true,recoverOnFailure:false})===false)throw new Error("Save failed");
+    } catch {
+      r.build=oldBuild; spent[realm]=oldSpent;
+      return prerequisiteToast("Reset could not be saved. Your build is unchanged.");
+    }
     emitChange(realm);
     renderAllTrees();
-    app.showToast?.(`${realm} passive build reset · ${refundable} point${refundable === 1 ? "" : "s"} refunded.`);
+    app.showToast?.(`${realm} passive build reset · ${refundable} passive points released.`);
     return true;
   }
 
@@ -620,6 +644,7 @@
 
   function renderAllTrees() {
     ensureState();
+    if(window.LifeRPGTalentTreeGraph?.scheduleRefresh){window.LifeRPGTalentTreeGraph.scheduleRefresh();return;}
     for (const realm of REALM_ORDER) renderTree(realm);
     skills.refreshTalentHub?.();
   }
@@ -752,6 +777,8 @@
     isContentUnlocked,
     purchase,
     resetBuild,
+    getBuildRefund,
+    getRankEffect,
     modifyRewardSpec,
     afterActivityReward,
     refresh: renderAllTrees

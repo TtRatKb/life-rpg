@@ -72,3 +72,29 @@ class MasteryBrowser(base.SeriesLibraryTests):
             return {preview:preview.coins,paid:paid.coins,delta:a.getState().coins-before,bonus:event.metadata.masteryCoinsV1,xp:paid.xp};
         }""")
         self.assertEqual(result,{"preview":324,"paid":324,"delta":324,"bonus":24,"xp":0})
+
+    def test_s1_connected_nodes_and_detail(self):
+        p=self.page
+        p.evaluate("LifeRPGApp.getState().skills.realmBonusPoints.Work=30")
+        self.load_mastery()
+        p.add_style_tag(url="/talent-tree-v2-graph.css")
+        p.evaluate("LifeRPGTalentTreeGraph.focusRealm('Work')")
+        tree=p.locator("#talentV2WorkTree")
+        core=tree.locator('[data-s1-select="Work|resonance"]')
+        core.wait_for(state="visible")
+        self.assertGreater(tree.locator(".s1-edges path").count(),4)
+        self.assertIn("Locked",tree.locator('[data-s1-select="Work|momentum"]').get_attribute("aria-label"))
+        core.click()
+        self.assertIn("10% chance",tree.locator("[data-s1-detail]").inner_text())
+        tree.locator('[data-talent-v3-core="Work|resonance"]').click()
+        p.wait_for_function("LifeRPGTalentV2.getRank('Work','resonance')===1")
+        momentum=tree.locator('[data-s1-select="Work|momentum"]')
+        p.wait_for_function("document.querySelector('[data-s1-select=\"Work|momentum\"]').getAttribute('aria-label').includes('Ready')")
+        momentum.click()
+        self.assertIn("25% Realm XP",tree.locator("[data-s1-detail]").inner_text())
+        p.evaluate("LifeRPGTalentTreeGraph.focusContent('Work','work-debrief')")
+        p.wait_for_function("document.querySelector('[data-s1-select=\"Work|work-debrief\"]').getAttribute('aria-pressed')==='true'")
+        self.assertTrue(tree.locator('[data-talent-v3-content="Work|work-debrief"]').is_visible())
+        p.set_viewport_size({"width":390,"height":844})
+        self.assertTrue(tree.locator(".s1-scroll").evaluate("(e)=>e.scrollWidth>e.clientWidth"))
+

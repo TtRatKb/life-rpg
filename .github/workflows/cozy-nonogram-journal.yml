@@ -7,6 +7,9 @@ on:
       - "visual-performance.js"
       - "games.js"
       - "tests/test_ui12*"
+      - "talent-v2.js"
+      - "talent-tree-v2-graph.*"
+      - "tests/test_s1_skill_tree.cjs"
       - "life-hub-v314dk.js"
       - "journal.js"
       - "bullet-journal-book.js"
@@ -60,6 +63,8 @@ jobs:
         run: node tests/test_journal_soft_floral_v1.cjs
       - name: Test editability and safety of original watercolor journal canvas
         run: node tests/test_journal_art_editable.cjs
+      - name: Test S1 skill tree and point conservation
+        run: node tests/test_s1_skill_tree.cjs
       - name: Test asset recovery and cache policy
         run: node tests/test_ui12.cjs
       - name: Test J1 independent design persistence and data safety
