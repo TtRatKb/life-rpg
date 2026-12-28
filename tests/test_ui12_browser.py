@@ -61,13 +61,18 @@ class UI12(unittest.TestCase):
             p.locator("#nonogramUndoButton").click();self.assertTrue(cell.evaluate("e=>e.classList.contains('filled')"))
             p.set_viewport_size({"width":390,"height":844})
             p.locator("#nonogramScale").select_option("200")
-            self.assertTrue(p.locator("#nonogramBoard").evaluate("e=>e.scrollWidth>e.clientWidth"))
-            self.assertTrue(p.locator("#nonogramBoard").evaluate("e=>{e.scrollLeft=0;return e.querySelector('.nonogram-row-clues-v314k').getBoundingClientRect().left>=e.getBoundingClientRect().left-1}"))
             p.reload();p.wait_for_function("window.LifeRPGNonogram")
             self.assertEqual(p.evaluate("document.documentElement.dataset.uiScale"),"120")
             p.evaluate("LifeRPGNonogram.startNext()")
             self.assertEqual(p.locator("#nonogramScale").input_value(),"200")
             self.assertTrue(p.locator('[data-nonogram-cell="0"]').evaluate("e=>e.classList.contains('filled')"))
+            # A 5×5 can still fit at 200%; explicitly exercise an oversized 15×15.
+            p.evaluate("""() => {const j=LifeRPGApp.getState().nonogram.journey;
+                j.completedLevels=Array.from({length:79},(_,i)=>i+1);
+                j.active=null;LifeRPGNonogram.startNext();}""")
+            self.assertEqual(p.locator("[data-nonogram-cell]").count(),225)
+            self.assertTrue(p.locator("#nonogramBoard").evaluate("e=>e.scrollWidth>e.clientWidth"))
+            self.assertTrue(p.locator("#nonogramBoard").evaluate("e=>{e.scrollLeft=0;return e.querySelector('.nonogram-row-clues-v314k').getBoundingClientRect().left>=e.getBoundingClientRect().left-1}"))
             p.locator("#trainingFocusBack").click()
             self.assertTrue(p.locator("#nonogramDialog").is_visible())
             p.locator("#nonogramClose").click()
