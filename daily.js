@@ -73,6 +73,7 @@
     symptoms: {
       headache: "Headache / migraine",
       backPain: "Back pain",
+      neckShoulderPain: "Neck & shoulder pain",
       stomachPain: "Stomach / abdominal pain",
       periodCramps: "Period cramps",
       muscleSoreness: "Muscle soreness",
@@ -507,6 +508,50 @@
     kirishima: {limited:["Got it. Let's not add another shift.","One little option could be enough.","We can keep that bounded."],room:["Nice, you've got a choice.","That leaves room for something you enjoy.","No need to fill every spare minute."],gentle:["Sure. Small and manageable.","Let's keep the options easy.","A lighter plan sounds good."],regular:["Alright. Just options, then.","Sounds good. Keep what fits.","Regular plan, no pressure."]},
     bakugo: {limited:["Then don't cram more into it.","Keep the options short.","Already booked. Don't invent more."],room:["Some room. Doesn't mean fill all of it.","Pick something you actually want.","Fine. Leave a bit of space."],gentle:["Light plan. Done.","Keep it small, then.","Simple options. No extra nonsense."],regular:["Regular plan. Not a bloody quota.","Fine. Pick what fits.","Options, not orders."]}
   };
+  // Three authored variants per question; existing response-specific lines remain the first variant.
+  const EXTRA_QUESTIONS = {
+    mina: {
+      mood:["What kind of mood are we bringing into today?","If today had an emotional weather forecast, what would it be?"],
+      sleep:["Did your pillow do its job last night?","How rested did you feel when you woke up?"],
+      energy:["What are we working with, battery-wise?","Do you have energy for fun stuff, or are we keeping it tiny?"],
+      physicalImpact:["Before we plan anything, how's your body feeling?","Is anything physically making the day less easy?"],
+      symptoms:["Which symptoms are bothering you?","Let's name what's going on, even the little things."],
+      illness:["Are you feeling ill, or is it more aches and discomfort?","Is this a sick day kind of feeling?"],
+      sickLeave:["Did you take the day off work?","Were you able to call out today?"],
+      sickLeaveWhy:["What kept you from taking the day off?","What was behind going to work?"],
+      stress:["How crowded is your head right now?","Is stress taking up much space today?"]
+    },
+    kirishima: {
+      mood:["How are you holding up, honestly?","Where's your head at today?"],
+      sleep:["Did you get enough rest last night?","How was your night — did you manage to recharge?"],
+      energy:["How much energy have you got to work with?","Feeling up for things, or running pretty low?"],
+      physicalImpact:["Is your body making anything harder today?","Any aches or discomfort you want us to account for?"],
+      symptoms:["What's bothering you physically?","Which things are you feeling right now?"],
+      illness:["Is it more discomfort, or do you feel ill?","Would you say you're sick today?"],
+      sickLeave:["Were you able to take time off work?","Did you stay home from work today?"],
+      sickLeaveWhy:["What made you feel you needed to go in?","What influenced that decision?"],
+      stress:["How much are you carrying mentally?","Does the day feel manageable, stress-wise?"]
+    },
+    bakugo: {
+      mood:["How're you doing? Actual answer.","What's your mood like right now?"],
+      sleep:["Did you sleep properly?","How much did last night actually help?"],
+      energy:["Battery level. Be realistic.","How much energy's left in the tank?"],
+      physicalImpact:["Anything hurting or slowing you down?","How much is your body getting in the way?"],
+      symptoms:["Which symptoms? All that apply.","Name what's bothering you. No guessing."],
+      illness:["Discomfort or actual illness?","Feeling sick, or just sore?"],
+      sickLeave:["Take the day off work?","Did you stay home?"],
+      sickLeaveWhy:["What kept you going in?","Why'd you decide against calling out?"],
+      stress:["How much pressure are you under?","How overloaded is your head today?"]
+    }
+  };
+  const INTENT_QUESTIONS = {
+    style:["What kind of day would feel good?","How would you like today to feel?","What sort of day are you in the mood for?"],
+    interests:["What sounds appealing today? Pick anything you want.","Which things would you actually like to make time for?","What are you interested in, if anything?"],
+    details:["Anything more specific? Only answer what helps.","Want to narrow that down a little?","Any details that would make the suggestions fit better?"]
+  };
+  const INTERESTS = ["home","learning","reading","gaming","creative","watching","bodyCare","beauty","work"];
+  const INTENT_LABELS = {home:"home",learning:"learning",reading:"reading",gaming:"gaming",creative:"creative time",watching:"watching",bodyCare:"body care",beauty:"beauty",work:"productive work"};
+  let briefingDate = null;
   let initialized = false;
   let provisionalCompanion = null;
   let conversationStep = 0;
@@ -536,6 +581,7 @@
   function bindEvents() {
     els.start?.addEventListener("click", () => openBriefing(false));
     els.edit?.addEventListener("click", () => openBriefing(true));
+    byId("dailyIntentEdit")?.addEventListener("click",()=>openBriefing(true,true));
     els.heroButton?.addEventListener("click", handleHeroAction);
     els.mobileButton?.addEventListener("click", handleHeroAction);
     els.close?.addEventListener("click", closeBriefing);
@@ -547,7 +593,8 @@
       reflectionRequested = true;
       els.form.requestSubmit();
     });
-    els.conversationBack?.addEventListener("click", () => showConversationStep(Math.max(0, conversationStep - 1)));
+    els.conversationBack?.addEventListener("click", () => {showConversationStep(Math.max(0, conversationStep - 1));saveDraft();});
+    els.dialog?.addEventListener("cancel", () => saveDraft());
     els.form?.addEventListener("change", handleConversationAnswer);
     els.form?.addEventListener("submit", saveBriefing);
     els.rebalance?.addEventListener("click", rebalanceForHeavierDay);
@@ -1038,7 +1085,8 @@
     if (!els.state || !els.companion) return;
 
     if (!day?.checkIn) {
-      const candidate = companionForDate();
+      const draft=plannerState().checkInDraft;
+      const candidate=draft?.date===todayKey() && draft.companion?.id ? companionById(draft.companion.id):companionForDate();
       els.companion.innerHTML = companionMarkup(candidate, { preview: true });
       els.state.innerHTML = `
         <div class="daily-not-started-v14">
@@ -1142,6 +1190,7 @@
   function renderPicks(day) {
     if (!els.picks || !els.picksEmpty || !els.picksCount) return;
     els.rebalance?.classList.toggle("hidden", !day?.checkIn);
+    byId("dailyIntentEdit")?.classList.toggle("hidden",!day?.checkIn);
     if (day?.checkIn && els.rebalance) {
       const workMinutes = Math.max(0, Number(window.LifeRPGTime?.getTodaySummary?.()?.workMinutes || 0));
       els.rebalance.textContent = workMinutes >= 300 ? `${formatDuration(workMinutes)} work logged · lighten plan ↻` : "Day got heavier ↻";
@@ -1510,13 +1559,14 @@
       </article>`;
   }
 
-  function openBriefing(editing) {
+  function openBriefing(editing, intentOnly=false) {
     if (!els.dialog || !els.form) return;
     const existing = todayRecord();
-    const savedSpeaker = existing?.companion?.id;
-    provisionalCompanion = savedSpeaker
-      ? (companionPhase(savedSpeaker) && companionPresent(savedSpeaker) ? companionById(savedSpeaker) : companionById("luca"))
-      : companionForDate();
+    briefingDate = todayKey();
+    const draft = plannerState().checkInDraft;
+    const resume = draft?.date === briefingDate && Boolean(draft.editing) === Boolean(editing && existing?.checkIn);
+    const savedSpeaker = resume ? draft.companion?.id : existing?.companion?.id;
+    provisionalCompanion = savedSpeaker ? companionById(savedSpeaker) : companionForDate();
     reflectionRequested = false;
     activeDialogSpeaker = null;
     conversationEditing = Boolean(editing && existing?.checkIn);
@@ -1533,11 +1583,13 @@
       setRadio("dailyPhysicalImpact", "none");
       setRadio("dailyIllness", "no");
     }
-    renderDialogCompanion(companionById("luca"));
-    activeDialogSpeaker = "luca";
+    if (resume) restoreDraft(draft);
+    renderDialogCompanion(provisionalCompanion);
+    activeDialogSpeaker = provisionalCompanion.id;
     if (els.dialogTitle) els.dialogTitle.textContent = conversationEditing ? "Adjust today's check-in." : dialogTitleFor(provisionalCompanion);
     els.dialog.showModal();
-    showConversationStep(0);
+    showConversationStep(intentOnly && conversationEditing ? activeConversationSteps().findIndex(el=>el.dataset.dailyQuestion==="style") : resume ? draft.step : 0);
+    saveDraft();
   }
 
   function fillCheckIn(checkIn) {
@@ -1559,7 +1611,57 @@
     setRadio("dailyObligations", checkIn.obligations);
     setRadio("dailyGentleChoice", checkIn.gentle ? "yes" : "no");
     if (els.loadNote) els.loadNote.value = String(checkIn.loadNote || "");
+    fillIntent(checkIn.intent);
     if (health.illness === "yes" && health.sickLeave === "yes") applySickDayAutoDefaults();
+  }
+
+  function saveDraft() {
+    if (!els.dialog?.open || briefingDate !== todayKey() || !provisionalCompanion) return;
+    const fields = [...els.form.querySelectorAll("input,select")].map((el,i) => ({i,value:el.value,checked:el.checked}));
+    plannerState().checkInDraft={date:briefingDate,editing:conversationEditing,step:conversationStep,
+      companion:{id:provisionalCompanion.id,variant:dialogueVariant(provisionalCompanion.id)},fields};
+    app.saveState({source:"daily-checkin-draft",suppressUiRefresh:true});
+  }
+  function restoreDraft(draft) {
+    const inputs=[...els.form.querySelectorAll("input,select")];
+    (draft.fields||[]).forEach(({i,value,checked})=>{
+      const el=inputs[i]; if(!el)return;
+      if(el.type==="radio"||el.type==="checkbox")el.checked=Boolean(checked);
+      else el.value=value;
+    });
+  }
+
+  function readIntent() {
+    const mode=radioValue("dailyInterestMode") || "unknown";
+    const interests=mode==="selected" ? [...els.form.querySelectorAll('[name="dailyInterest"]:checked')].map(e=>e.value).filter(x=>INTERESTS.includes(x)) : [];
+    const detail={};
+    for (const group of interests) {
+      const node=els.form.querySelector('[data-intent-group="'+group+'"]');
+      if(!node)continue;
+      detail[group]=Object.fromEntries([...node.querySelectorAll("select,input[type=text]")].map(e=>[e.name,e.value]).filter(([,v])=>v));
+      const areas=[...node.querySelectorAll('input[type=checkbox]:checked')].map(e=>e.value);
+      if(areas.length)detail[group].areas=areas;
+    }
+    return {style:radioValue("dailyStyle")||"unknown",mode,interests,detail};
+  }
+  function fillIntent(intent={}) {
+    if(!intent)return;
+    setRadio("dailyStyle",intent.style);
+    setRadio("dailyInterestMode",intent.mode);
+    els.form.querySelectorAll('[name="dailyInterest"]').forEach(el=>{el.checked=(intent.interests||[]).includes(el.value);});
+    for(const [group,values] of Object.entries(intent.detail||{})){
+      const node=els.form.querySelector('[data-intent-group="'+cssEscape(group)+'"]');
+      node?.querySelectorAll("select,input[type=text]").forEach(el=>{el.value=values[el.name]||"";});
+      node?.querySelectorAll('input[type=checkbox]').forEach(el=>{el.checked=(values.areas||[]).includes(el.value);});
+    }
+    updateIntentGroups();
+  }
+  function updateIntentGroups(input) {
+    if(input?.name==="dailyInterest")setRadio("dailyInterestMode","selected");
+    const mode=radioValue("dailyInterestMode");
+    if(input?.name==="dailyInterestMode" && mode!=="selected")els.form.querySelectorAll('[name="dailyInterest"]').forEach(el=>{el.checked=false;});
+    const {interests}=readIntent();
+    els.form.querySelectorAll("[data-intent-group]").forEach(node=>{node.hidden=!interests.includes(node.dataset.intentGroup);});
   }
 
   function setRadio(name, value) {
@@ -1571,7 +1673,7 @@
     if (!els.dialogCompanion) return;
     const c = companion || companionById("luca");
     els.dialog?.classList.toggle("mina-chat-v271", c.id === "mina");
-    els.dialog?.classList.toggle("character-chat-v302", c.id !== "luca");
+    els.dialog?.classList.toggle("character-chat-v302", c.id !== "luca" && c.id !== "guide");
     els.dialog?.classList.toggle("luca-monologue-v271", c.id === "luca");
     els.dialogCompanion.innerHTML = `
       <div id="dailyDialogAvatar" class="daily-dialog-avatar-v14 ${escAttr(c.id)}">${companionImage(c, true)}</div>
@@ -1588,6 +1690,7 @@
     const clearedSickDay = impact !== "none" && illness === "yes" && weekday && sickLeave === "yes";
     return all.filter(step => {
       const key = step.dataset.dailyQuestion;
+      if (key === "details") return readIntent().interests.some(x=>x!=="work");
       if (key === "symptoms" || key === "illness") return impact !== "none";
       if (key === "sickLeave") return impact !== "none" && illness === "yes" && weekday;
       if (key === "sickLeaveWhy") return impact !== "none" && illness === "yes" && weekday && sickLeave === "no";
@@ -1607,6 +1710,7 @@
   function stepAnswered(step) {
     if (!step) return false;
     const key = step.dataset.dailyQuestion;
+    if (["style","interests","details"].includes(key)) return true;
     if (key === "symptoms") return Boolean(step.querySelector('input[name="dailySymptoms"]:checked'));
     return Boolean(step.querySelector("input[type='radio']:checked"));
   }
@@ -1666,6 +1770,7 @@
   function showConversationStep(index) {
     if (!els.form) return;
     normalizeConditionalHealthForm();
+    updateIntentGroups();
     const allSteps = [...els.form.querySelectorAll("[data-daily-question]")];
     const steps = activeConversationSteps();
     if (!steps.length) return;
@@ -1704,6 +1809,11 @@
 
   function handleConversationAnswer(event) {
     const input = event.target;
+    if (input?.closest?.("[data-intent-group], [data-daily-question=style], [data-daily-question=interests]")) {
+      updateIntentGroups(input);
+      const steps=activeConversationSteps(); updateConversationNext(true,conversationStep===steps.length-1);
+      saveDraft(); return;
+    }
     if (!(input instanceof HTMLInputElement)) return;
     const step = input.closest?.("[data-daily-question]");
     if (!step?.classList.contains("is-active-v271")) return;
@@ -1719,13 +1829,14 @@
       setDialogPortraitMood(reactionMood(key, input.value), speaker);
     } else if (key === "symptoms") {
       const count = step.querySelectorAll('input[name="dailySymptoms"]:checked').length;
-      setDialogLine(conversationSymptomReaction(companionById("luca"), count));
-      setDialogPortraitMood("low", companionById("luca"));
+      setDialogLine(conversationSymptomReaction(speaker, count));
+      setDialogPortraitMood("low", speaker);
     }
     const steps = activeConversationSteps();
     const currentIndex = Math.max(0, steps.indexOf(step));
     conversationStep = currentIndex;
     updateConversationNext(stepAnswered(step), currentIndex === steps.length - 1);
+    saveDraft();
   }
 
   function continueConversation() {
@@ -1739,6 +1850,7 @@
       return;
     }
     showConversationStep(conversationStep + 1);
+    saveDraft();
   }
 
   function updateConversationNext(answered, finalStep) {
@@ -1761,29 +1873,45 @@
     els.conversationNext.textContent = "Continue →";
   }
 
-  function dialogueSpeaker(companion, key) {
-    return SHARED_PLANNING_KEYS.has(key) && companionPhase(companion?.id) && companionPresent(companion?.id) ? companion : companionById("luca");
-  }
+  function dialogueSpeaker(companion) { return companion || companionById("guide"); }
 
   function conversationQuestion(companion, key) {
-    const id = dialogueSpeaker(companion, key).id;
-    if (SHARED_PLANNING_KEYS.has(key)) return PLANNING_QUESTIONS[id][key][dialogueVariant(id)];
-    return CHECKIN_COPY.luca?.[key]?.question || CHECKIN_HEALTH_COPY.luca?.[key]?.question || HEALTH_COPY[key]?.question || "How am I doing?";
+    const id = dialogueSpeaker(companion).id;
+    const variant = dialogueVariant(id);
+    if (INTENT_QUESTIONS[key]) return INTENT_QUESTIONS[key][variant];
+    if (SHARED_PLANNING_KEYS.has(key)) return PLANNING_QUESTIONS[id === "guide" ? "kirishima" : id][key][variant];
+    if (variant && EXTRA_QUESTIONS[id]?.[key]) return EXTRA_QUESTIONS[id][key][variant-1];
+    if (id === "guide") return variant && EXTRA_QUESTIONS.kirishima[key] ? EXTRA_QUESTIONS.kirishima[key][variant-1] : HEALTH_COPY[key]?.question || CHECKIN_COPY.kirishima[key]?.question || "How are you doing?";
+    return CHECKIN_COPY[id]?.[key]?.question || CHECKIN_HEALTH_COPY[id]?.[key]?.question || HEALTH_COPY[key]?.question || "How are you doing?";
   }
 
   function conversationReaction(companion, key, value) {
-    const id = dialogueSpeaker(companion, key).id;
+    const id = dialogueSpeaker(companion).id;
+    const variant = dialogueVariant(id);
     if (SHARED_PLANNING_KEYS.has(key)) {
       const context = key === "gentle" ? (value === "yes" ? "gentle" : "regular")
         : ["none","little","help","busy"].includes(value) ? "limited" : "room";
-      return PLANNING_REACTIONS[id][context][(dialogueVariant(id) + (key === "obligations" ? 1 : 0)) % 3];
+      return PLANNING_REACTIONS[id === "guide" ? "kirishima" : id][context][(variant + (key === "obligations" ? 1 : 0)) % 3];
     }
-    return CHECKIN_COPY.luca?.[key]?.reactions?.[value] || CHECKIN_HEALTH_COPY.luca?.[key]?.reactions?.[value] || HEALTH_COPY[key]?.reactions?.[value] || "Okay. Noted.";
+    const base=CHECKIN_COPY[id]?.[key]?.reactions?.[value] || CHECKIN_HEALTH_COPY[id]?.[key]?.reactions?.[value] || HEALTH_COPY[key]?.reactions?.[value];
+    if (!variant && base) return base;
+    const label=LABELS[key]?.[value] || (key==="physicalImpact" ? HEALTH_LABELS.impact[value] : HEALTH_LABELS[key]?.[value]) || value;
+    const low=["rough","meh","bad","fumes","low","high","overload","strong","moderate"].includes(value);
+    const good=["good","great","fine","lots","calm","none"].includes(value);
+    const emphasis=key==="sleep"?"rest":key==="energy"?"energy":key==="stress"?"mental space":key==="mood"?"how you feel":key==="physicalImpact"?"your body":"what's happening";
+    const tone = ({
+      mina:low?["Oof, that matters. Let's leave room for "+emphasis+".","Okay, extra kindness today. No pretending it's easy."]:good?["Oh, nice! Let's enjoy that without spending it all.","Love that for you. We can keep the day flexible."]:["Gotcha — {label}. Let's account for "+emphasis+".","Okay, {label}. No need to turn that into a big thing."],
+      kirishima:low?["That's a lot to carry. Let's not add unnecessary pressure.","Alright, we'll make room for "+emphasis+". You don't need to push through."]:good?["Glad to hear it. There's room to choose what you enjoy.","Nice. Let's keep some of that breathing room."]:["Alright, {label}. We can work with that.","Thanks for telling me. We'll account for "+emphasis+"."],
+      bakugo:low?["Then don't plan like nothing's wrong.","Got it. Scale things to what you've actually got."]:good?["Good. Doesn't mean you have to spend all of it.","Fine. Pick what fits, not what sounds impressive."]:["{label}. Fine. That's what we're working with.","Got it: {label}. Account for that."],
+      luca:["{label}. I'll account for "+emphasis+".","Noted: {label}. No need to overthink it."],
+      guide:["{label}. Noted for today's plan.","We'll account for {label}."]
+    })[id] || ["{label}. Noted.","{label}. Noted."];
+    return tone[Math.max(0,variant-1)].replace("{label}",label);
   }
 
-  function conversationSymptomReaction(_companion, count) {
-    if (!count) return conversationQuestion(companionById("luca"), "symptoms");
-    return count === 1 ? "One thing. Noted. Anything else?" : `${count} things at once. Right. Anything else?`;
+  function conversationSymptomReaction(companion, count) {
+    if (!count) return conversationQuestion(companion, "symptoms");
+    return ({mina:"Got it, we'll make room for that.",kirishima:"Thanks for telling me. Anything else?",bakugo:"Noted. Anything else?",guide:"Noted. Select anything else that applies.",luca:"Noted. Anything else?"})[companion.id];
   }
 
   function setDialogLine(text) {
@@ -1801,7 +1929,7 @@
 
   function setDialogPortraitMood(mood, speaker = provisionalCompanion) {
     const img = byId("dailyDialogAvatar")?.querySelector("img");
-    if (!img || !speaker) return;
+    if (!img || !speaker || speaker.id==="guide") return;
     if (speaker.id === "mina") {
       img.src = mood === "positive"
         ? uiThumb("assets/story/sprites/mina_excited.png")
@@ -1836,7 +1964,7 @@
   }
 
   function closeBriefing() {
-    if (els.dialog?.open) els.dialog.close();
+    if (els.dialog?.open) {saveDraft();els.dialog.close();}
   }
 
   function normalizedHealth(checkIn) {
@@ -1888,6 +2016,7 @@
   function saveBriefing(event) {
     event.preventDefault();
     if (!els.form?.reportValidity()) return;
+    if (briefingDate !== todayKey()) { app.showToast?.("It is a new day. Please reopen the check-in."); els.dialog.close(); return; }
 
     const health = readHealthForm();
     const clearedSickDay = health.dayCleared === true;
@@ -1900,14 +2029,15 @@
       time: clearedSickDay ? "plenty" : radioValue("dailyTime"),
       obligations: clearedSickDay ? "open" : radioValue("dailyObligations"),
       loadNote: clearedSickDay ? "" : String(els.loadNote?.value || "").trim(),
-      gentle: radioValue("dailyGentleChoice") === "yes"
+      gentle: radioValue("dailyGentleChoice") === "yes",
+      intent: readIntent()
     };
 
     const planner = plannerState();
     const key = todayKey();
     const existing = planner.days[key] || {};
     const chosenCompanion = provisionalCompanion || companionForDate();
-    const companion = companionPhase(chosenCompanion.id) && companionPresent(chosenCompanion.id) ? chosenCompanion : companionById("luca");
+    const companion = chosenCompanion;
     const day = {
       ...existing,
       date: key,
@@ -1966,14 +2096,17 @@
     if (firstCheckIn) recordCompanion(planner, key, companion.id);
     // No second questionnaire or separate reflection record. Sync the existing dated entry.
     window.LifeRPGJournal?.syncCheckIns?.();
+    const previousDraft=planner.checkInDraft;
+    delete planner.checkInDraft;
     const saved = persist(firstCheckIn ? "daily-checkin-create" : "daily-briefing-edit");
     const openReflection = reflectionRequested;
     reflectionRequested = false;
     if (saved === false) {
+      planner.checkInDraft=previousDraft;
       app.showToast?.("Check-in save could not be confirmed. Retry before opening the journal.");
       return;
     }
-    closeBriefing();
+    els.dialog?.close();
     if (firstCheckIn) {
       app.renderAll?.();
       const reward = day.checkInReward;
@@ -2038,7 +2171,7 @@
 
     // Illness/strong symptoms are load, not spare capacity. The planner removes effort
     // before it removes recovery; a sick day should not manufacture a productivity Anchor.
-    if (recoveryNeed < 2.5 && !heavyFixedLoad && !(veryLow && ["none", "little"].includes(checkIn.time))) slots.push("focus");
+    if (checkIn.intent?.style !== "cozy" && recoveryNeed < 2.5 && !heavyFixedLoad && !(veryLow && ["none", "little"].includes(checkIn.time))) slots.push("focus");
     slots.push("joy");
     if ((checkIn.time !== "none" || recoveryNeed >= 2) && !(heavyFixedLoad && veryLow && recoveryNeed < 2)) slots.push("gentle");
     return slots;
@@ -2087,13 +2220,128 @@
     return Boolean(String(quest.completionHint || "").trim() && (isTimedQuest(quest) || questTargetValue(quest) > 0));
   }
 
+  function questExclusion(quest) {
+    if (!quest?.id || !quest.name) return "missing identity";
+    if (quest.manualStatus === "Archived" || quest.active === false || quest.hidden) return "archived, inactive or hidden";
+    if (quest.plannerEligible === false) return "planner disabled";
+    if(looksLikeGenericReadingQuest(quest) && eligibleBooks().some(b=>b.status!=="paused" && bookRoleMeta(b.role).realm===quest.realm))return "represented by a concrete reading item";
+    if(looksLikeGenericGamingQuest(quest) && eligibleGames().some(g=>g.status!=="paused"))return "represented by a concrete game";
+    if ((app.getState().habits?.items||[]).some(h=>h.active!==false && h.linkedQuestId===quest.id)) return "already an active habit";
+    if (!isQuestRecommendationReady(quest)) return "no executable recommendation adapter";
+    const availability = app.getQuestAvailability?.(quest);
+    if(availability && !availability.available)return availability.reason||"not available";
+    if(isSuggestionSnoozed(sourceKey("quest",quest.id)))return "temporarily paused";
+    return "";
+  }
+
   function eligibleQuests() {
-    const quests = typeof app.getQuestCatalog === "function" ? app.getQuestCatalog() : [];
-    return quests.filter(quest => {
-      if (!quest || !quest.id || !quest.name || quest.manualStatus === "Archived" || quest.active === false || quest.plannerEligible === false) return false;
-      if (!isQuestRecommendationReady(quest)) return false;
-      const availability = app.getQuestAvailability?.(quest);
-      return availability ? availability.available : true;
+    return (app.getQuestCatalog?.() || []).filter(q=>!questExclusion(q));
+  }
+
+  function intentCategory(type,item) {
+    const realm=sourceRealm(type,item);
+    if(type==="book")return "reading";
+    if(type==="game")return "gaming";
+    if(type==="series")return "watching";
+    if(type==="kotoba"||type==="japanese-media")return "learning";
+    const name=String(item?.systemRole||"")+" "+String(item?.name||item?.title||"");
+    if (type==="quest" && /hairstyle|makeup|beauty/i.test(name))return "beauty";
+    if(type==="quest" && looksLikeGenericReadingQuest(item))return "reading";
+    if(type==="quest" && looksLikeGenericGamingQuest(item))return "gaming";
+    if(type==="quest" && /episode|watching|watch a/i.test(name))return "watching";
+    if(["Home","Work"].includes(realm))return realm==="Home"?"home":"work";
+    if(["Health","Recovery"].includes(realm))return "bodyCare";
+    if(["Knowledge","Japanese"].includes(realm))return "learning";
+    if(type==="adventure" || /craft|scrapbook|drawing|coloring|writing|creative|songwriting/i.test(name))return "creative";
+    return ""; // do not manufacture a genre or interest for an unclassified activity
+  }
+
+  function intentExclusion(type,item,checkIn) {
+    const intent=checkIn.intent||{}, detail=intent.detail||{}, category=intentCategory(type,item);
+    const selected=Array.isArray(intent.interests)?intent.interests:[];
+    const label=String(item?.name||item?.title||"").toLowerCase(), role=String(item?.systemRole||"");
+    if (!item || item.hidden || item.active===false || item.status==="paused" || item.manualStatus==="Archived")return "unavailable or paused";
+    if(intent.mode==="none")return "no suggestions requested";
+    if(intent.mode==="selected" && !selected.includes(category) && !(type==="adventure" && selected.includes("learning") && ["practical","creative"].includes(detail.learning?.kind)))return "outside selected interests";
+    if(category==="home" && detail.home?.willing==="no")return "no consent to clean";
+    if(category==="home" && intent.mode==="selected" && detail.home?.willing!=="yes")return "home action not confirmed";
+    if(category==="home" && detail.home?.areas?.length) {
+      const area=detail.home.areas;
+      if(/file|digital/.test(label) && !area.includes("digital-clutter"))return "different home area";
+      if(area.every(x=>x==="digital-clutter") && !/file|digital/.test(label))return "different home area";
+    }
+    if(category==="home" && /sort \/ declutter files/.test(label))return "file organization needs a concrete safe workflow";
+    if(type==="book") {
+      const pref=detail.reading;
+      if(pref?.purpose && (item.role||"fun")!==pref.purpose)return "different reading purpose";
+      if(pref?.extra==="no")return "no additional reading requested";
+    }
+    if(type==="game"){
+      const pref=detail.gaming;
+      if(pref?.kind==="familiar" && item.status==="backlog")return "new game, not familiar";
+      if(pref?.kind==="new" && item.status!=="backlog")return "not a new game";
+      if(pref?.genre && ![item.genre,...(Array.isArray(item.genres)?item.genres:[])].filter(Boolean).some(g=>String(g).toLowerCase().includes(pref.genre.trim().toLowerCase())))return "genre not matched";
+    }
+    if(type==="series"){
+      const kind=detail.watching?.kind;
+      if(kind==="continue" && item.status!=="watching")return "not currently watching";
+      if(kind==="new" && item.status!=="want")return "not a new series";
+      if(kind==="rewatch" && !item.watchCycles?.some(c=>c.id===item.activeCycleId&&c.kind==="rewatch"))return "no active rewatch available";
+      if(kind==="background")return "background viewing not yet supported";
+    }
+    if(category==="beauty" && detail.beauty?.kind==="getting-ready" && /new-hairstyle|makeup-look/.test(role))return "practice, not a proven getting-ready routine";
+    if(category==="learning" && detail.learning?.kind){
+      const k=detail.learning.kind, realm=sourceRealm(type,item);
+      if(k==="language" && realm!=="Japanese")return "not a language activity";
+      if(k==="knowledge" && realm!=="Knowledge")return "not a knowledge activity";
+      if(k==="curiosity" && !/curiosity/.test(role))return "no concrete curiosity topic adapter";
+      if(["practical","creative"].includes(k) && type!=="adventure")return "not a practical project";
+    }
+    const health=normalizedHealth(checkIn);
+    const movement=type==="quest"&&(isMovementRecoveryQuest(item)||/stretch|mobility|walk|yoga|workout|gym|run/i.test(label));
+    const gentleMovement=type==="quest"&&/mobility-break|recovery-stretch/.test(role);
+    const freshAir=type==="quest"&&/fresh.air/.test(label+" "+role);
+    const care=detail.bodyCare?.kind;
+    if(category==="bodyCare" && care==="comfort" && (movement||freshAir))return "comfort requested";
+    if(category==="bodyCare" && care==="gentle-movement" && !gentleMovement)return "gentle mobility requested";
+    if(category==="bodyCare" && care==="fresh-air" && !freshAir)return "fresh air requested";
+    if(movement && (health.illness==="yes"||health.impact==="strong"||health.symptoms.includes("periodCramps") && intent.style==="cozy"))return "movement unsuitable for stated symptoms";
+    if((intent.style==="cozy" || checkIn.gentle || ["low","fumes"].includes(checkIn.energy)) && sourceEffortLabel(type,item).toLowerCase().startsWith("high"))return "too demanding for preferred day";
+    if(intent.style==="cozy" && (movement&&!gentleMovement||category==="work"||category==="home") && !selected.includes(category))return "does not fit cozy day";
+    return "";
+  }
+
+  function intentScore(type,item,checkIn) {
+    const intent=checkIn.intent||{}, category=intentCategory(type,item), selected=intent.interests||[];
+    let score=intent.mode==="selected" && selected.includes(category)?5:0;
+    if((!intent.mode||intent.mode==="unknown") && ["home","work"].includes(category))score-=2;
+    const health=normalizedHealth(checkIn), care=intent.detail?.bodyCare?.kind;
+    if(intent.style==="cozy" && ["reading","watching","gaming","creative"].includes(category))score+=3;
+    if(intent.style==="active" && category==="bodyCare" && type==="quest" && isMovementRecoveryQuest(item))score+=2;
+    if(type==="quest" && /recovery-lie-down/.test(item.systemRole||"") && care!=="comfort")score-=3;
+    if(health.symptoms.includes("neckShoulderPain") && selected.includes("bodyCare") && (!care||care==="gentle-movement") && type==="quest" && item.systemRole==="mobility-break")score+=5;
+    if(health.symptoms.includes("periodCramps") && ["reading","watching","gaming","creative"].includes(category))score+=2;
+    if(category==="creative" && intent.detail?.creative?.activity && String(item.name||"").toLowerCase().includes(intent.detail.creative.activity.trim().toLowerCase()))score+=3;
+    if(category==="beauty" && intent.detail?.beauty?.activity && String(item.name||"").toLowerCase().includes(intent.detail.beauty.activity.trim().toLowerCase()))score+=3;
+    return score;
+  }
+
+  function intentReason(type,item,checkIn,minutes) {
+    const category=intentCategory(type,item), intent=checkIn.intent||{};
+    const parts=[];
+    if(intent.mode==="selected" && intent.interests?.includes(category))parts.push("Matches your interest in "+INTENT_LABELS[category]+".");
+    if(intent.style==="cozy" && ["reading","watching","gaming","creative"].includes(category))parts.push("Fits your cozy-day preference.");
+    if(type==="quest" && item.systemRole==="mobility-break" && normalizedHealth(checkIn).symptoms.includes("neckShoulderPain"))parts.push("Optional gentle movement, only if comfortable and pain-free.");
+    if(minutes>0 && parts.length)parts.push("About "+Math.ceil(minutes)+" min.");
+    return parts.join(" ");
+  }
+
+  // Read-only developer audit, no health answers or logs are emitted automatically.
+  function auditCandidates(checkIn={}) {
+    return (app.getQuestCatalog?.()||[]).map(item=>{
+      const reason=questExclusion(item)||intentExclusion("quest",item,checkIn);
+      const slots=Object.keys(SLOTS).map(slot=>({slot,reason:reason||(!sourceAllowedForSlot("quest",item,slot,checkIn)?"slot or safety mismatch":candidateMinutes("quest",item,slot,checkIn)>(TIME_BUDGET[checkIn.time]??30)?"time budget":"eligible")}));
+      return {id:item.id,category:intentCategory("quest",item),slots};
     });
   }
 
@@ -2216,7 +2464,7 @@
 
     const target = ["joy", "gentle"]
       .map(slot => day.picks.find(pick => pick.slot === slot))
-      .find(pick => pick && !pickCompletion(pick).done && Number(pick.rerolls || 0) === 0 && sourceAllowedForSlot("game", game, pick.slot));
+      .find(pick => pick && !pickCompletion(pick).done && Number(pick.rerolls || 0) === 0 && sourceAllowedForSlot("game", game, pick.slot, day.checkIn));
     if (!target) return false;
 
     const remaining=Math.max(0,(TIME_BUDGET[day.checkIn.time]??30)-day.picks.filter(p=>p!==target&&!pickCompletion(p).done).reduce((n,p)=>n+pickEstimatedMinutes(p,sourceItemForCandidate(p.sourceType||"quest",p.sourceId)),0));
@@ -2252,14 +2500,15 @@
         const group = plannerGroup(sourceType, item);
         if (group && usedGroups.includes(group)) return; // never duplicate a recovery/activity family within a pick set
         const minutes = candidateMinutes(sourceType,item,slot,checkIn);
-        if (minutes > remaining || (remaining <= 0)) return;
+        if (!(minutes>0) || minutes > remaining || (remaining <= 0)) return;
+        if(sourceType==="game" && Number(checkIn.intent?.detail?.gaming?.minutes)>0 && minutes>Number(checkIn.intent.detail.gaming.minutes))return;
         const key = sourceKey(sourceType, item.id);
         const memory = plannerMemoryAdjustment(key, sourceType, sourceRealm(sourceType, item), slot, item, checkIn);
         const diversity = diversityAdjustment(sourceType, sourceRealm(sourceType, item), usedTypes, usedRealms, slot);
         candidates.push({
           sourceType,
           item,
-          score: baseScore + memory + diversity + contextAdjustment(sourceType,item,slot,checkIn,minutes) + momentAdjustment(sourceType, item, slot) + seededJitter(`${seed}|${sourceType}|${item.id}`)
+          score: baseScore + intentScore(sourceType,item,checkIn) + memory + diversity + contextAdjustment(sourceType,item,slot,checkIn,minutes) + momentAdjustment(sourceType, item, slot) + seededJitter(`${seed}|${sourceType}|${item.id}`)
         });
       };
 
@@ -2330,6 +2579,7 @@
   function sourceAllowedForSlot(type, item, slot, checkIn = todayRecord()?.checkIn || {}) {
     const role = SLOTS[slot]?.role || slot;
     const realm = sourceRealm(type,item);
+    if(intentExclusion(type,item,checkIn))return false;
     if ((checkIn.gentle || checkIn.energy==="fumes") && sourceEffortLabel(type,item).toLowerCase().startsWith("high")) return false;
     if (realm==="Work" && (normalizedHealth(checkIn).dayCleared || ((holidayToday() || checkIn.gentle) && ["low","fumes"].includes(checkIn.energy)))) return false;
     if (type === "holiday") return window.LifeRPGHoliday?.scoreForDaily?.(item, slot, checkIn) > -100;
@@ -2385,6 +2635,9 @@
     // All game-library items share one activity family; quest metadata may also
     // opt into it with plannerGroup/activityFamily = "library-game-session".
     if (type === "game") return "library-game-session";
+    if(type==="book")return "library-reading-session";
+    if(type==="quest" && looksLikeGenericReadingQuest(item))return "library-reading-session";
+    if(type==="quest" && looksLikeGenericGamingQuest(item))return "library-game-session";
     if (type !== "quest") return "";
     const explicit = String(item?.activityFamily || item?.plannerGroup || "").trim();
     if (explicit) return explicit;
@@ -2411,8 +2664,8 @@
   function plannerMemoryAdjustment(key, sourceType, realm, slot, item = null, checkIn = {}) {
     const stats = recentPickStats(key, sourceType, realm);
     let recencyPenalty = 0;
-    if (stats.daysSinceItem === 1) recencyPenalty = 2.8;
-    else if (stats.daysSinceItem === 2) recencyPenalty = 1.8;
+    if (stats.daysSinceItem === 1) recencyPenalty = 4.5;
+    else if (stats.daysSinceItem === 2) recencyPenalty = 2.8;
     else if (stats.daysSinceItem === 3) recencyPenalty = 1.05;
     else if (stats.daysSinceItem <= 7) recencyPenalty = 0.5;
 
@@ -2527,10 +2780,15 @@
         if ((previous.roadmapStepId || previous.nextActionId || null) === adventureActionId(candidate.item) && previous.adventureGoal?.label === adventureGoal(candidate.item,slot,checkIn).label) return previous;
       } else if (candidate.sourceType === "series") {
         if (previous.seriesEpisodeId === window.LifeRPGSeries.nextEpisode(candidate.item)?.id && previous.seriesCycleId === candidate.item.activeCycleId) return previous;
-      } else return previous;
+      } else if (pickEstimatedMinutes(previous,candidate.item)<=candidateMinutes(candidate.sourceType,candidate.item,slot,checkIn)) {
+        const reason=intentReason(candidate.sourceType,candidate.item,checkIn,candidateMinutes(candidate.sourceType,candidate.item,slot,checkIn));
+        return reason?{...previous,reason}:previous;
+      }
       previous = {...previous, pickedAt:Date.now()};
     }
     const pick=makeRawPick(slot,candidate,checkIn,previous);
+    const contextualReason=intentReason(candidate.sourceType,candidate.item,checkIn,candidateMinutes(candidate.sourceType,candidate.item,slot,checkIn));
+    if(contextualReason)pick.reason=contextualReason;
     if(holidayToday() && sourceRealm(candidate.sourceType,candidate.item)==="Work") pick.reason="School is on holiday. This is optional work, not scheduled duty. "+pick.reason;
     pick.individualBonus=true;
     pick.bonusIdentity=bonusIdentity(pick,candidate.item);
@@ -2665,7 +2923,7 @@
     const recoveryNeed = healthRecoveryNeed(checkIn);
     if (recoveryNeed > 0) {
       if (realm === "Recovery") score += recoveryNeed * (slot === "gentle" ? 1.2 : 0.35);
-      if (isPassiveRecoveryQuest(quest)) score += recoveryNeed * (slot === "gentle" ? 0.8 : 0.15);
+      if (isPassiveRecoveryQuest(quest)) score += recoveryNeed * 0.15;
       if (isMovementRecoveryQuest(quest) && recoveryNeed >= 2.5) score -= 3.2;
       if (realm === "Health" && !isPassiveRecoveryQuest(quest) && demand > 0.9) score -= recoveryNeed * 1.1;
       if (["Work", "Home"].includes(realm) && recoveryNeed >= 2.5) score -= 2.8;
@@ -3392,7 +3650,7 @@
     if (!swapContext || !candidate) return;
     const { slotId, current } = swapContext;
     const day = todayRecord();
-    if (!day) return;
+    if (!day || pickCompletion(current).done) return;
     const currentKey = sourceKey(current.sourceType || "quest", current.sourceId);
     day.rerollHistory ||= { focus: [], joy: [], gentle: [] };
     day.rerollHistory[slotId] ||= [];
@@ -3453,16 +3711,16 @@
     const planner = plannerState();
     planner.rerollMemory ||= {};
     const current = planner.rerollMemory[key] || { count: 0, lastDate: todayKey(), lastAt: 0, slots: {} };
-    current.count = Math.min(12, Number(current.count || 0) + (["surprise","effort","mood","not-today"].includes(reason)?0:1));
+    current.count = Math.min(12, Number(current.count || 0) + (["surprise","effort","mood","not-today","already-planned","other"].includes(reason)?0:1));
     current.lastDate = todayKey();
     current.lastAt = Date.now();
     current.slots ||= {};
-    current.slots[slotId] = Math.min(12, Number(current.slots[slotId] || 0) + (["surprise","effort","mood","not-today"].includes(reason)?0:1));
+    current.slots[slotId] = Math.min(12, Number(current.slots[slotId] || 0) + (["surprise","effort","mood","not-today","already-planned","other"].includes(reason)?0:1));
     if (reason && reason!=="surprise") {
       current.reason=reason;
       current.mood=checkIn?.mood||"";
-      if(reason==="not-today") {const next=new Date();next.setHours(24,0,0,0);current.snoozeUntil=Math.max(Number(current.snoozeUntil||0),+next);}
-      if(reason==="less-often") current.snoozeUntil=Math.max(Number(current.snoozeUntil||0),Date.now()+14*86400000);
+      if(["not-today","already-planned"].includes(reason)) {const next=new Date();next.setHours(24,0,0,0);current.snoozeUntil=Math.max(Number(current.snoozeUntil||0),+next);}
+      if(["less-often","not-interested"].includes(reason)) current.snoozeUntil=Math.max(Number(current.snoozeUntil||0),Date.now()+14*86400000);
     }
     planner.rerollMemory[key] = current;
   }
@@ -3524,7 +3782,7 @@
 
   function companionPhase(id, state = app.getState()) {
     const flags = state.flags || {};
-    if (id === "luca") return 1;
+    if (id === "luca" || id === "guide") return 1;
     if (id === "mina") {
       if (!flags.STORY_MINA_FRIENDSHIP_STARTED) return 0;
       return flags.MINA_CLOSE_FRIEND || flags.MINA_FRIENDSHIP_ESTABLISHED ? 2 : 1;
@@ -3550,6 +3808,8 @@
     const valid = value => Number.isInteger(value) && value >= 0 && value < 3;
     const saved = days[date]?.companion;
     if (saved?.id === id && valid(saved.variant)) return saved.variant;
+    const draft=plannerState().checkInDraft;
+    if(draft?.date===date && draft.companion?.id===id && valid(draft.companion.variant))return draft.companion.variant;
     const prior = Object.keys(days).filter(key => key < date && days[key]?.companion?.id === id).sort().at(-1);
     if (prior) {
       const previous = days[prior].companion.variant;
@@ -3560,30 +3820,16 @@
   }
 
   function companionForDate() {
-    const options = [companionById("luca")];
-    for (const id of ["mina","kirishima","bakugo"]) {
-      if (!companionPhase(id) || !companionPresent(id)) continue;
-      const companion = companionById(id);
-      companion.weight = id === "mina" ? (companionPhase(id) >= 2 ? 2.6 : 1) : id === "kirishima" ? 1.1 : 0.9;
-      options.push(companion);
-    }
-    const history = plannerState().companionHistory || [];
-    const recent = history.filter(item => item.date < todayKey()).slice(-3).reverse();
-    options.forEach(option => {
-      if (recent[0]?.id === option.id) option.weight *= 0.25;
-      else if (recent.slice(0, 2).some(item => item.id === option.id)) option.weight *= 0.55;
-    });
-    const seed = seededRandom(`${todayKey()}|companion|${history.filter(h=>h.date<todayKey()).slice(-5).map(h=>h.id).join("-")}`);
-    const total = options.reduce((sum, item) => sum + item.weight, 0);
-    let cursor = seed * total;
-    for (const option of options) {
-      cursor -= option.weight;
-      if (cursor <= 0) return option;
-    }
-    return options[0];
+    const options=["mina","kirishima","bakugo"].filter(id=>companionPhase(id)&&companionPresent(id));
+    if(!options.length)return companionById("guide");
+    const history=plannerState().companionHistory||[];
+    const last=id=>history.filter(h=>h.id===id&&h.date<todayKey()).at(-1)?.date||"";
+    options.sort((a,b)=>last(a).localeCompare(last(b)) || seededRandom(todayKey()+a)-seededRandom(todayKey()+b));
+    return companionById(options[0]);
   }
 
   function companionById(id) {
+    if(id==="guide")return {id,name:"Daily Check-in",kicker:"A MOMENT FOR YOU",portrait:"",dialogLine:"Let’s find a plan that fits.",doneLine:"Your plan is ready."};
     if (id === "mina") {
       return {
         id: "mina",
@@ -3645,11 +3891,12 @@
   }
 
   function companionImage(companion, dialog = false) {
-    if (!companion?.portrait) return `<span>${companion?.id === "mina" ? "✦" : "L"}</span>`;
+    if (!companion?.portrait) return "";
     return `<img src="${escAttr(uiThumb(companion.portrait))}" alt="${escAttr(companion.name)}" class="${dialog ? "daily-dialog-image-v14" : "daily-companion-image-v14"}" loading="lazy" decoding="async" />`;
   }
 
   function dialogTitleFor(companion) {
+    if(companion?.id==="guide")return "A moment for yourself.";
     if (companion?.id === "mina") return "A quick check-in with Mina.";
     if (companion?.id === "kirishima") return "Kirishima's checking in.";
     if (companion?.id === "bakugo") return "A quick check-in with Bakugo.";
@@ -4038,6 +4285,7 @@
       if (moment.id === "evening") return "Bakugo sometimes asks what is still on the calendar before the evening is over.";
       return "Some days, Bakugo asks what is actually on the schedule.";
     }
+    if(companion?.id==="guide")return "Check in at your own pace. No companion is available right now.";
     if (moment.id === "evening") return "Most days can end with Luca checking in with herself about what the day actually felt like.";
     return "Most days can simply begin with Luca checking in with herself.";
   }
@@ -4049,7 +4297,7 @@
     const phase = savedPhase > 0 && day?.companion?.id === id ? Math.min(currentPhase, savedPhase) : 1;
     const variant = dialogueVariant(id, day?.date || todayKey());
     const gentle = day?.checkIn?.gentle === true; // explicit planning preference only
-    const base = PLANNING_REACTIONS[id][gentle ? "gentle" : "regular"][variant];
+    const base = PLANNING_REACTIONS[id === "guide" ? "kirishima" : id][gentle ? "gentle" : "regular"][variant];
     // Familiarity follows story milestones, never health, XP or hidden affection scores.
     if (phase >= 2 && id === "mina") return ["Okay, friend. ","There we go. ","Deal. "][variant] + base;
     if (phase >= 2 && id === "kirishima") return ["Sounds good. ","Alright, then. ","That's settled. "][variant] + base;
@@ -4454,6 +4702,7 @@
     getToday: () => structuredCloneSafe(todayRecord()),
     reroll: rerollSlot,
     previewPicks: checkIn=>structuredCloneSafe(buildPicks(checkIn)),
+    auditCandidates: checkIn=>structuredCloneSafe(auditCandidates(checkIn)),
     getPickCompletion: pick=>pickCompletion(pick)
   };
 

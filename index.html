@@ -77,7 +77,7 @@
   <link rel="stylesheet" href="journal-art-background-v2.css?v=0.31.4-artpaper1" />
   <link rel="stylesheet" href="journal-art-editable.css?v=0.31.4-artpaper1" />
   <link rel="stylesheet" href="journal-paper-notebook.css?v=7" />
-  <link rel="stylesheet" href="refocus-navigation.css?v=0.31.4-refocus-nav1" />
+  <link rel="stylesheet" href="refocus-navigation.css?v=0.31.4-daily-life1" />
 </head>
 <body>
   <section id="mobileCloudGate" class="mobile-cloud-gate-v251" data-state="checking" aria-live="polite" aria-label="Life RPG cloud sign in">
@@ -157,7 +157,7 @@
             </p>
             <div class="hero-actions dashboard-hero-actions">
               <button class="primary-button" id="heroDailyBriefingButton" type="button"><span>✦</span> Start today's briefing</button>
-              <button class="ghost-button" data-view-target="story"><span>♡</span> Open story</button>
+              <button class="ghost-button" data-view-target="story"><span>♡</span> Continue your story</button>
               <button class="ghost-button" data-view-target="growth"><span>❀</span> View growth</button>
             </div>
           </div>
@@ -240,7 +240,7 @@
                   <h2 id="dailyPicksTitle">Plan for Today</h2>
                   <p class="panel-subcopy">Anchor, Care and Optional — only when something genuinely fits the day you actually have.</p>
                 </div>
-                <div class="daily-picks-heading-actions-v303"><button class="mini-nav-button hidden" id="dailyRebalanceButton" type="button">Day got heavier ↻</button><span class="count-badge" id="dailyPicksCount">Waiting for briefing</span></div>
+                <div class="daily-picks-heading-actions-v303"><button class="mini-nav-button hidden" id="dailyRebalanceButton" type="button">Day got heavier ↻</button><button class="mini-nav-button hidden" id="dailyIntentEdit" type="button">Edit day preferences</button><span class="count-badge" id="dailyPicksCount">Waiting for briefing</span></div>
               </div>
               <div id="dailyPicks" class="daily-picks-grid-v14"></div>
               <div id="dailyBatchStatus" class="daily-batch-status-v23 hidden" aria-live="polite"></div>
@@ -2765,14 +2765,15 @@ League of Legends — PC" required></textarea></label>
           <label><input type="radio" name="dailyPhysicalImpact" value="moderate" /><span>🌧 Noticeable</span></label>
           <label><input type="radio" name="dailyPhysicalImpact" value="strong" /><span>🛌 Strong</span></label>
         </div>
-        <p class="daily-conversation-hint-v271">This is about how much your body is affecting the day — not whether it “counts” as being ill.</p>
+  
+
       </fieldset>
 
       <fieldset class="daily-question-v14 daily-conversation-step-v271" data-daily-question="symptoms">
         <legend><span>05</span><strong>What is your body dealing with?</strong></legend>
         <div class="daily-symptom-grid-v314a">
           <label><input type="checkbox" name="dailySymptoms" value="headache" /><span>🤕 Headache / migraine</span></label>
-          <label><input type="checkbox" name="dailySymptoms" value="backPain" /><span>🦴 Back pain</span></label>
+          <label><input type="checkbox" name="dailySymptoms" value="backPain" /><span>🦴 Back pain</span></label><label><input type="checkbox" name="dailySymptoms" value="neckShoulderPain" /><span>Neck &amp; shoulder pain</span></label>
           <label><input type="checkbox" name="dailySymptoms" value="stomachPain" /><span>🫧 Stomach / abdominal pain</span></label>
           <label><input type="checkbox" name="dailySymptoms" value="periodCramps" /><span>🌙 Period cramps</span></label>
           <label><input type="checkbox" name="dailySymptoms" value="muscleSoreness" /><span>💪 Muscle soreness</span></label>
@@ -2855,7 +2856,54 @@ League of Legends — PC" required></textarea></label>
         </div>
       </fieldset>
 
-      <p class="daily-conversation-hint-v271">One answer at a time. Personal wellbeing answers stay in Luca’s own check-in; companions only respond to the planning choices you share here. No relationship scores change.</p>
+      <fieldset class="daily-question-v14 daily-conversation-step-v271" data-daily-question="style">
+        <legend><span></span><strong>What kind of day would feel good?</strong></legend>
+        <div class="daily-choice-row-v14"><label><input type="radio" name="dailyStyle" value="cozy"/><span>Cozy</span></label>
+          <label><input type="radio" name="dailyStyle" value="active"/><span>Active</span></label>
+          <label><input type="radio" name="dailyStyle" value="mixed"/><span>Mixed</span></label>
+          <label><input type="radio" name="dailyStyle" value="open"/><span>Open</span></label>
+          <label><input type="radio" name="dailyStyle" value="unknown"/><span>Skip</span></label></div>
+      </fieldset>
+      <fieldset class="daily-question-v14 daily-conversation-step-v271" data-daily-question="interests">
+        <legend><span></span><strong>What sounds appealing today?</strong></legend>
+        <div class="daily-choice-row-v14"><label><input type="radio" name="dailyInterestMode" value="selected"/><span>Specific interests</span></label>
+          <label><input type="radio" name="dailyInterestMode" value="open"/><span>Open to anything</span></label>
+          <label><input type="radio" name="dailyInterestMode" value="none"/><span>No suggestions wanted</span></label>
+          <label><input type="radio" name="dailyInterestMode" value="unknown"/><span>Skip</span></label></div>
+        <div class="daily-choice-row-v14"><label><input type="checkbox" name="dailyInterest" value="home"/><span>Home</span></label>
+          <label><input type="checkbox" name="dailyInterest" value="learning"/><span>Learning</span></label>
+          <label><input type="checkbox" name="dailyInterest" value="reading"/><span>Reading</span></label>
+          <label><input type="checkbox" name="dailyInterest" value="gaming"/><span>Gaming</span></label>
+          <label><input type="checkbox" name="dailyInterest" value="creative"/><span>Creative</span></label>
+          <label><input type="checkbox" name="dailyInterest" value="watching"/><span>Watching</span></label>
+          <label><input type="checkbox" name="dailyInterest" value="bodyCare"/><span>Body care</span></label>
+          <label><input type="checkbox" name="dailyInterest" value="beauty"/><span>Beauty</span></label>
+          <label><input type="checkbox" name="dailyInterest" value="work"/><span>Productive work</span></label></div>
+      </fieldset>
+      <fieldset class="daily-question-v14 daily-conversation-step-v271 daily-intent-details" data-daily-question="details">
+        <legend><span></span><strong>Anything more specific?</strong></legend>
+        <p class="muted">All details are optional. Choose only what matters today.</p>
+        <div data-intent-group="home" hidden><h3>Home</h3><label>How cluttered?<select name="clutter"><option value="">Skip / no preference</option><option value="little">Little</option><option value="some">Some</option><option value="a-lot">A lot</option></select></label>
+          <label>Does it bother you?<select name="bother"><option value="">Skip / no preference</option><option value="not-really">Not really</option><option value="somewhat">Somewhat</option><option value="a-lot">A lot</option></select></label>
+          <label>Would you like to tackle something today?<select name="willing"><option value="">Skip / no preference</option><option value="yes">Yes</option><option value="no">No</option><option value="maybe">Maybe</option></select></label><div class="daily-choice-row-v14"><label><input type="checkbox" name="homeArea" value="kitchen"/><span>Kitchen</span></label>
+          <label><input type="checkbox" name="homeArea" value="bedroom"/><span>Bedroom</span></label>
+          <label><input type="checkbox" name="homeArea" value="living-room"/><span>Living room</span></label>
+          <label><input type="checkbox" name="homeArea" value="bathroom"/><span>Bathroom</span></label>
+          <label><input type="checkbox" name="homeArea" value="desk"/><span>Desk</span></label>
+          <label><input type="checkbox" name="homeArea" value="digital-clutter"/><span>Digital clutter</span></label></div><label>Other area (optional)<input name="otherArea" type="text" maxlength="100"/></label></div>
+        <div data-intent-group="learning" hidden><h3>Learning</h3><label>What would you like to learn?<select name="kind"><option value="">Skip / no preference</option><option value="curiosity">Curiosity</option><option value="language">Language</option><option value="knowledge">Knowledge</option><option value="practical">Practical</option><option value="creative">Creative</option></select></label></div>
+        <div data-intent-group="reading" hidden><h3>Reading</h3><label>What kind of reading?<select name="purpose"><option value="">Skip / no preference</option><option value="fun">For fun</option><option value="knowledge">Knowledge</option><option value="growth">Personal growth</option><option value="japanese">Japanese</option><option value="work">Work</option></select></label>
+          <label>Additional reading beyond your usual routine?<select name="extra"><option value="">Skip / no preference</option><option value="yes">Yes</option><option value="no">No</option></select></label></div>
+        <div data-intent-group="gaming" hidden><h3>Gaming</h3><label>What sounds good?<select name="kind"><option value="">Skip / no preference</option><option value="familiar">Familiar</option><option value="new">New</option></select></label>
+          <label>Genre (optional)<input type="text" name="genre" maxlength="100"/></label>
+          <label>Time for a game?<select name="minutes"><option value="">Skip / no preference</option><option value="15">15 min</option><option value="30">30 min</option><option value="60">60 min</option><option value="120">2 hours</option></select></label></div>
+        <div data-intent-group="watching" hidden><h3>Watching</h3><label>What feels right?<select name="kind"><option value="">Skip / no preference</option><option value="continue">Continue</option><option value="new">New</option><option value="rewatch">Rewatch</option><option value="background">Background</option></select></label></div>
+        <div data-intent-group="bodyCare" hidden><h3>Body care</h3><label>What would feel good?<select name="kind"><option value="">Skip / no preference</option><option value="gentle-movement">Gentle movement</option><option value="fresh-air">Fresh air</option><option value="comfort">Comfort</option></select></label></div>
+        <div data-intent-group="creative" hidden><h3>Creative</h3><label>What would you like to make or practice?<input type="text" name="activity" maxlength="100"/></label></div>
+        <div data-intent-group="beauty" hidden><h3>Beauty</h3><label>What kind of activity?<select name="kind"><option value="">Skip / no preference</option><option value="practice">Practice</option><option value="getting-ready">Getting ready</option></select></label>
+          <label>Look or activity (optional)<input type="text" name="activity" maxlength="100"/></label></div>
+      </fieldset>
+      <p class="daily-conversation-hint-v271">Your choices stay in your check-in. No relationship scores change. Intent questions are optional.</p>
 
       <menu class="daily-conversation-menu-v271">
         <button class="secondary-button" id="dailyBriefingCancel" type="button">Not now</button>
@@ -3133,7 +3181,7 @@ League of Legends — PC" required></textarea></label>
       <div class="dialog-heading"><div><p class="eyebrow">DAILY PLAN · SWAP</p><h2 id="dailySwapTitle">Pick a better fit</h2></div><button id="dailySwapClose" class="close-button" type="button">×</button></div>
       <p class="daily-swap-intro-v314dz4">No roulette. Pick one of the strongest alternatives for this exact slot.</p>
       <div id="dailySwapCurrent" class="daily-swap-current-v314dz4"></div>
-      <label class="daily-swap-feedback-p3a">Why swap? (Optional)<select id="dailySwapReason"><option value="">No reason</option><option value="not-today">Not today</option><option value="effort">Too much effort</option><option value="mood">Doesn't fit my mood</option><option value="less-often">Show less often</option></select></label>
+      <label class="daily-swap-feedback-p3a">Why swap? (Optional)<select id="dailySwapReason"><option value="">No reason</option><option value="not-today">Not today</option><option value="effort">Too much effort</option><option value="mood">Doesn't fit my mood</option><option value="not-interested">Not interested</option><option value="already-planned">Already planned</option><option value="other">Other</option><option value="less-often">Show less often</option></select></label>
       <div id="dailySwapOptions" class="daily-swap-list-v314dz4"></div><button id="dailySwapSurprise" class="secondary-button" type="button" data-daily-surprise>✦ Surprise me</button> <button class="text-button" type="button" data-daily-dismiss>Leave this slot open</button>
       <menu><button id="dailySwapSnooze" class="text-button" type="button">Pause this suggestion for 2 weeks</button><span class="dialog-menu-spacer"></span><button id="dailySwapCancel" class="secondary-button" type="button">Cancel</button></menu>
     </div>
@@ -3774,7 +3822,7 @@ League of Legends — PC" required></textarea></label>
   <script src="smart-quests.js?v=0.31.0"></script>
   <script src="japanese-practice-library.js?v=0.31.4-refocus-economy1"></script>
   <script src="holiday-planner.js?v=0.31.4-refocus-week1"></script>
-  <script src="daily.js?v=0.31.4-reading-duplicates1"></script>
+  <script src="daily.js?v=0.31.4-daily-life1"></script>
   <script src="data/year-journal-questions.js?v=0.31.4ar"></script>
   <script src="journal.js?v=0.31.4-refocus-economy1"></script>
   <script src="journal-personal-writing.js?v=0.31.4-reading-correction1"></script>
@@ -3827,15 +3875,15 @@ League of Legends — PC" required></textarea></label>
   <script type="module" src="cloud-save.js?v=0.31.4-reading-duplicates1"></script>
   <script src="health-import-core.js?v=0.31.4-healthbatch1"></script>
   <script type="module" src="health-bridge-dz44.js?v=0.31.4-journalbook4"></script>
-  <script src="pwa.js?v=0.31.4-reading-research1"></script>
+  <script src="pwa.js?v=0.31.4-daily-life1"></script>
   <script src="life-hub-v314dk.js?v=0.31.4-renewal-chapter1"></script>
   <script src="creative-hub-v314dl.js?v=0.31.4-refocus-data1"></script>
   <script src="knowledge-workshop.js?v=0.31.4do"></script>
   <script src="knowledge-practice.js?v=0.31.4dz22"></script>
   <script src="work-event-bridge.js?v=0.31.4dz49"></script>
   <script type="module" src="work-event-cloud.js?v=0.31.4dz49"></script>
-  <script src="dashboard-v2.js?v=0.31.4dz20"></script>
-  <script src="refocus-navigation.js?v=0.31.4-refocus-week1"></script>
+  <script src="dashboard-v2.js?v=0.31.4-daily-life1"></script>
+  <script src="refocus-navigation.js?v=0.31.4-daily-life1"></script>
   <script>window.addEventListener('DOMContentLoaded',()=>{requestAnimationFrame(()=>requestAnimationFrame(()=>document.documentElement.classList.remove('life-rpg-hydrating')));},{once:true});</script>
 </body>
 </html>

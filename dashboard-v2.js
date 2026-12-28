@@ -223,11 +223,18 @@
 
     // DZ18 hierarchy: compact greeting -> habits/rewards -> plan -> progress -> utilities.
     // Elements are moved, never cloned, so all existing renderers and event handlers keep their anchors.
-    if (hero.nextElementSibling !== priority) hero.insertAdjacentElement("afterend", priority);
-    if (priority.nextElementSibling !== plan) priority.insertAdjacentElement("afterend", plan);
-    if (plan.nextElementSibling !== progress) plan.insertAdjacentElement("afterend", progress);
-    [briefing, skillCard, wish].filter(Boolean).forEach(node => { if (node.parentElement !== progress) progress.appendChild(node); });
-    if (progress.nextElementSibling !== utility) progress.insertAdjacentElement("afterend", utility);
+    if (!base.classList.contains("p2a-today-active")) {
+      if (hero.nextElementSibling !== priority) hero.insertAdjacentElement("afterend", priority);
+      if (priority.nextElementSibling !== plan) priority.insertAdjacentElement("afterend", plan);
+      if (plan.nextElementSibling !== progress) plan.insertAdjacentElement("afterend", progress);
+      if (briefing.parentElement !== progress) progress.appendChild(briefing);
+      if (progress.nextElementSibling !== utility) progress.insertAdjacentElement("afterend", utility);
+    } else {
+      const secondary=base.querySelector(".p2a-today-details-content");
+      if (secondary && !progress.isConnected) secondary.append(progress);
+      if (secondary && !utility.isConnected) secondary.append(utility);
+    }
+    [skillCard, wish].filter(Boolean).forEach(node => { if (node.parentElement !== progress) progress.appendChild(node); });
 
     focus.classList.add("dashboard-layout-shell-retired-v314dz18");
     plan.classList.add("dashboard-plan-direct-v314dz18");
@@ -305,7 +312,7 @@
       node.innerHTML = `<button type="button" data-dashboard-journey-open><span>✦</span><div><strong>${available.length} Journey Point${available.length===1?"":"s"} ready</strong><small>Character Level rewards · assign to any Realm Tree</small></div><b>Choose ›</b></button>`;
       return;
     }
-    node.innerHTML = `<div><span>✦</span><div><strong>Next Character reward · Lv. ${nextMilestone}</strong><small>${formatXp(xpToMilestone)} Character XP to a Journey Point</small></div></div>`;
+    node.innerHTML = `<div><span>✦</span><div><strong>0 Journey Points available · Lv. ${nextMilestone} next</strong><small>${formatXp(xpToMilestone)} Character XP to a Journey Point</small></div></div>`;
   }
 
   function xpUntilLevel(totalXP, targetLevel) {

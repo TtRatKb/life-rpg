@@ -51,7 +51,9 @@ class RefocusNavigationTest(unittest.TestCase):
             self.assertEqual(nav.count(),8)
             self.assertFalse(p.locator(".nav-button[data-view=meals]").is_visible())
             self.assertTrue(p.locator(".dashboard-habits-preview").is_visible())
-            self.assertFalse(p.locator("#dailyPicksPanel").is_visible())
+            self.assertTrue(p.locator("#dailyPicksPanel").is_visible())
+            self.assertTrue(p.locator(".dashboard-player-card-v3").is_visible())
+            self.assertEqual(p.locator("#greeting").count(),1)
             # Navigation never touches existing state; use a synthetic sentinel.
             p.evaluate("""() => {LifeRPGApp.getState().refocusRegression={existingId:'keep-me',unlocks:['one','two']};LifeRPGApp.saveState();}""")
             p.get_by_role("button",name="Continue your story",exact=False).click()
@@ -63,7 +65,6 @@ class RefocusNavigationTest(unittest.TestCase):
             p.get_by_role("button",name="Discover a Song",exact=False).click()
             p.get_by_role("button",name="Nonogram A small puzzle",exact=False).click()
             self.assertEqual(p.evaluate("refocusCalls"),["checkin","song","nonogram"])
-            p.get_by_role("button",name="Optional ideas for today",exact=False).click()
             self.assertTrue(p.locator("#dailyPicksPanel").is_visible())
             p.get_by_role("button",name="Quick Log",exact=False).first.click()
             self.assertTrue(p.locator("#view-quick").is_visible())

@@ -69,3 +69,43 @@ body.p2a-active #lifeHubMobileMenu {display:none!important}
   .p2a-more-dialog {padding:13px;max-height:85dvh}
 }
 body.creative-canvas-focus-v314dz19 .p2a-subnav {display:none!important}
+
+/* D1: keep the original live profile, Journey Point action and daily cards visible. */
+#view-basecamp.p2a-today-active .p2a-today .dashboard-hero-v3 {
+  display:grid!important;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)!important;
+  gap:12px;padding:14px!important;min-height:0!important;align-items:center;
+}
+#view-basecamp.p2a-today-active .p2a-today .dashboard-player-card-v3 {
+  display:grid!important;grid-template-columns:minmax(78px,108px) minmax(0,1fr)!important;min-height:0!important;
+}
+#view-basecamp.p2a-today-active .p2a-today .dashboard-player-art-v3 {min-height:122px!important}
+#view-basecamp.p2a-today-active .p2a-today .avatar-portrait {max-height:150px;object-fit:contain}
+#view-basecamp.p2a-today-active .p2a-today .dashboard-player-details-v3 {display:block!important;padding:8px;min-width:0}
+#view-basecamp.p2a-today-active .p2a-today .dashboard-player-details-v3 h2 {font-size:1.15rem;margin:0}
+#view-basecamp.p2a-today-active .p2a-today .dashboard-player-details-v3 .xp-card {margin:5px 0;padding:7px}
+#view-basecamp.p2a-today-active .p2a-today .dashboard-hero-v3 .hero-actions,
+#view-basecamp.p2a-today-active .p2a-today .dashboard-hero-v3 .dashboard-day-line {display:flex!important;flex-wrap:wrap}
+#view-basecamp.p2a-today-active .p2a-today .p2a-quick {justify-content:flex-start;margin-top:8px}
+#view-basecamp.p2a-today-active .p2a-today .daily-life-priority-v314cv {display:block!important;min-width:0}
+#view-basecamp.p2a-today-active .p2a-today #dailyBriefingPanel,
+#view-basecamp.p2a-today-active .p2a-today #dailyPicksPanel {display:block!important;min-width:0;margin:0}
+#view-basecamp.p2a-today-active .dashboard-habit-list-v314au {max-height:none;overflow:visible}
+#view-basecamp.p2a-today-active #dailyMobileCheckinCard {display:none!important}
+@media(max-width:720px) {
+  #view-basecamp.p2a-today-active .p2a-today .dashboard-hero-v3 {grid-template-columns:minmax(0,1fr)!important}
+}
+.daily-intent-details [data-intent-group] {display:grid;gap:8px;margin:6px 0;padding:10px;border:1px solid #e8d4de;border-radius:12px}
+.daily-intent-details [data-intent-group][hidden]{display:none!important}
+.daily-intent-details label:not(.daily-choice-row-v14 label){display:grid;gap:4px;min-width:0}
+.daily-intent-details select,.daily-intent-details input[type=text]{width:100%;min-width:0}
+#view-basecamp.p2a-today-active .p2a-today .dashboard-hero-actions [data-view-target="growth"],
+#view-basecamp.p2a-today-active .p2a-today .dashboard-player-details-v3 > h2 {display:block!important}
+#view-basecamp.p2a-today-active .p2a-today #characterStatusLine,
+#view-basecamp.p2a-today-active .p2a-today .dashboard-xp-card-v3 .row-between {font-size:.77rem}
+#view-basecamp.p2a-today-active .p2a-today .dashboard-character-milestone-v314dz17 strong {font-size:.75rem}
+#view-basecamp.p2a-today-active .p2a-today .dashboard-character-milestone-v314dz17 small {font-size:.65rem}
+#view-basecamp.p2a-today-active .p2a-today .daily-pick-reason-v14,
+#view-basecamp.p2a-today-active .p2a-today .daily-pick-goal-v14 strong {font-size:.82rem}
+#view-basecamp.p2a-today-active .p2a-today .daily-pick-quest-v14 h3 {font-size:1rem}
+#view-basecamp.p2a-today-active .p2a-today .dashboard-plan-footer-v314au {display:flex!important;flex-wrap:wrap}
+.daily-dialog-avatar-v14.guide,.daily-companion-art-v14.guide {display:none!important}
