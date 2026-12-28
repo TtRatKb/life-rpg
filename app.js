@@ -912,6 +912,37 @@
 
     const reward = calculateActivityReward(effectiveSpec, { mutate: true });
 
+    // Serendipity is a separate permanent milestone, not a second activity.
+    // Calculate only after the canonical non-duplicate receipt exists.
+    if(!reward.deduped&&window.LifeRPGEconomy?.collectSerendipity){
+      const event=state.rewardLedger.events.find(e=>e.id===reward.eventId);
+      if(event?.metadata?.s3SerendipityUnits){
+        const gifts=window.LifeRPGGifts;
+        const pool=gifts?.isUnlocked?.()&&gifts?.grantGift
+          ?(gifts.catalog?.()||[]).filter(g=>!g.seasonalOnly).map(g=>g.id):[];
+        const drops=window.LifeRPGEconomy.collectSerendipity(state,event,pool);
+        let dropCoins=0,dropEnergy=0;const dropGifts=[];
+        for(const drop of drops){
+          let gift=null;
+          if(drop.kind==="gift"){
+            gift=gifts?.grantGift?.(drop.giftId,{source:"serendipity",sourceLabel:"Serendipity",sourceEventId:"serendipity:"+drop.ordinal,silent:true,deferSave:true});
+          }
+          if(gift)dropGifts.push(gift.name||"Gift");
+          else{
+            const payout=calculateActivityReward({source:"serendipity-drop",sourceId:"serendipity:"+drop.ordinal,label:"Serendipity ✦",
+              realm:effectiveSpec.realm,coins:drop.kind==="gift"?70:drop.coins||0,storyEnergyBase:drop.storyEnergyBase||0,
+              progressionRelevant:false,skipAddOnRewards:true,at:effectiveSpec.at,metadata:{serendipityOrdinal:drop.ordinal}}, {mutate:true});
+            dropCoins+=payout.coins;dropEnergy+=payout.storyEnergy;
+          }
+        }
+        if(drops.length){
+          reward.serendipityDrops=drops.length;
+          const summary=[dropCoins?`+${dropCoins} Coins`:null,dropEnergy?`+${floor2(dropEnergy)} Story Energy`:null,...dropGifts].filter(Boolean).join(" · ");
+          window.setTimeout?.(()=>showToast(`🎁 Serendipity · ${summary||"Surprise claimed"}`),350);
+        }
+      }
+    }
+
     try {
       const talent = spec.skipAddOnRewards ? null : window.LifeRPGTalentV2?.afterActivityReward?.(effectiveSpec, reward);
       if (talent?.messages?.length) {
@@ -941,6 +972,7 @@
     const index = state.rewardLedger.events.findIndex(event => event?.id === eventId);
     if (index < 0) return false;
     const event = state.rewardLedger.events[index];
+    window.LifeRPGEconomy?.undoSerendipity?.(state,event);
     state.characterXP = Math.max(0, Number(state.characterXP || 0) - Math.max(0, Number(event.xp || 0)));
     state.coins = Math.max(0, Number(state.coins || 0) - Math.max(0, Number(event.coins || 0)));
     state.storyEnergy = floor2(Math.max(0, Number(state.storyEnergy || 0) - Math.max(0, Number(event.storyEnergy || 0))));

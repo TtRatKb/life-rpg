@@ -118,7 +118,7 @@ class MasteryBrowser(base.SeriesLibraryTests):
         node.click()
         self.assertIn("Hidden synergy",tree.locator("[data-s1-detail]").inner_text())
         self.assertIn("2 SP total",tree.locator("[data-s1-detail]").inner_text())
-        self.assertIn("No points can be spent",tree.locator("[data-s1-detail]").inner_text())
+        self.assertTrue(tree.locator("[data-s3-synergy]").is_disabled())
         self.assertEqual(p.evaluate("LifeRPGSkills.getRealmPoints('Work').available"),before)
         self.assertTrue(p.evaluate("LifeRPGTalentTreeGraph.purchaseContent('Work','work-debrief')"))
         p.wait_for_function("""document.querySelector('[data-s1-select="Work|synergy-work-hard-play-cozy"]').getAttribute('aria-label').includes('Work Hard, Play Cozy')""")
@@ -126,7 +126,37 @@ class MasteryBrowser(base.SeriesLibraryTests):
         p.wait_for_function("""document.querySelector('[data-s1-select="Work|synergy-work-hard-play-cozy"]').getAttribute('aria-label').includes('Eligible')""")
         self.assertIn("Requirements and points met",tree.locator("[data-s1-detail]").inner_text())
         self.assertEqual(p.evaluate("LifeRPGSkills.getRealmPoints('Work').available"),before-1)
+        tree.locator('[data-s3-synergy="work-hard-play-cozy"]').click()
+        p.wait_for_function("LifeRPGTalentTreeGraph.synergyStatus('work-hard-play-cozy').owned")
+        self.assertEqual(p.evaluate("LifeRPGSkills.getRealmPoints('Work').available"),before-2)
+        self.assertFalse(p.evaluate("LifeRPGTalentTreeGraph.purchaseSynergy('work-hard-play-cozy')"))
         p.evaluate("LifeRPGTalentTreeGraph.focusContent('Work','work-debrief')")
         p.wait_for_function("""document.querySelector('[data-s1-select="Work|work-debrief"]').getAttribute('aria-pressed')==='true'""")
         self.assertEqual(tree.locator('[data-s2-path="Work|all"]').get_attribute("aria-pressed"),"true")
 
+
+    def test_s3_rank_purchase_and_reload(self):
+        p=self.page
+        p.evaluate("LifeRPGApp.getState().skills.realmBonusPoints.Work=40")
+        self.load_mastery()
+        p.add_style_tag(url="/talent-tree-v2-graph.css")
+        p.evaluate("LifeRPGTalentTreeGraph.focusRealm('Work')")
+        tree=p.locator("#talentV2WorkTree")
+        tree.locator('[data-s1-select="Work|fortune"]').click()
+        tree.locator('[data-s3-rank="Work|fortune|1"]').click()
+        p.wait_for_function("LifeRPGEconomy.localRank(LifeRPGApp.getState(),'Work','fortune')===1")
+        self.assertTrue(p.evaluate("LifeRPGTalentTreeGraph.purchaseRewardSkill('Work','wishkeeper',1)"))
+        expected=p.evaluate("LifeRPGSkills.getRealmPoints('Work').available")
+        result=p.evaluate("""() => {
+            const a=LifeRPGApp,s={source:'external',sourceId:'s3-fixture',realm:'Work',coins:100,xp:100,realmXP:100};
+            const before=a.getState().coins,preview=a.previewActivityReward(s),actual=a.awardActivity(s);
+            a.awardActivity(s);return [preview.coins,actual.coins,a.getState().coins-before];
+        }""")
+        self.assertEqual(result,[324,324,324])
+        p.evaluate("LifeRPGApp.saveState({suppressCloud:true})")
+        p.reload(wait_until="domcontentloaded")
+        p.wait_for_function("window.LifeRPGSkills && window.saveSafetyTest")
+        self.load_mastery()
+        self.assertEqual(p.evaluate("LifeRPGEconomy.localRank(LifeRPGApp.getState(),'Work','fortune')"),1)
+        self.assertEqual(p.evaluate("LifeRPGEconomy.wishRate(LifeRPGApp.getState())"),5)
+        self.assertGreaterEqual(p.evaluate("LifeRPGSkills.getRealmPoints('Work').available"),expected)

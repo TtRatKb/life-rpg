@@ -8,7 +8,7 @@
     return;
   }
 
-  const VERSION = "0.31.4-s1";
+  const VERSION = "0.31.4-s3";
   const SCHEMA = 4;
   const RESONANCE_DAILY_CAP = 3;
   const REALM_ORDER = ["Work", "Knowledge", "Japanese", "Health", "Recovery", "Home", "Hobbies"];
@@ -404,7 +404,7 @@
   function getBuildRefund(realm) {
     if(!REALMS[realm])return 0;
     const build=realmState(realm).build;
-    return Number(build.resonance||0)+Number(build.momentum||0)+Number(build.special||0);
+    return Number(build.resonance||0)+Number(build.momentum||0)+Number(build.special||0)+(window.LifeRPGEconomy?.passiveRefund?.(app.getState(),realm)||0);
   }
 
   function getRankEffect(realm,id,rank) {
@@ -429,12 +429,16 @@
     const points=skills.getRealmPoints(realm), after=Math.max(0,points.earned-points.spent+refundable);
     if(!window.confirm(`Reset the ${realm} passive build? Release ${refundable} passive points (available: ${points.available} → ${after}). Claimed rewards, permanent content, Dream Threads, Mastery, exchanges and earned Rested charges remain unchanged.`)||blocked())return false;
     const oldBuild=r.build, spent=app.getState().skills.spentPointsByRealm, oldSpent=spent[realm];
+    const extra=app.getState().talentTreeExpansion?.rewardSkillsV1?.realms;
+    const previousExtra=extra?.[realm];
+    if(previousExtra)extra[realm]={...previousExtra,fortune:0,ascension:0};
     r.build={resonance:0,momentum:0,special:0};
     syncSpent(realm);
     try {
       if(app.saveState({source:`talent-v2-respec-${realm.toLowerCase()}`,suppressUiRefresh:true,recoverOnFailure:false})===false)throw new Error("Save failed");
     } catch {
       r.build=oldBuild; spent[realm]=oldSpent;
+      if(previousExtra)extra[realm]=previousExtra;
       return prerequisiteToast("Reset could not be saved. Your build is unchanged.");
     }
     emitChange(realm);
@@ -454,7 +458,8 @@
 
     normalizeDaily(realm, spec.at ? new Date(spec.at) : new Date());
     const r = realmState(realm);
-    const baseRealmXP = Math.max(0, Number(spec.realmXP ?? spec.xp ?? 0));
+    const actualRealmXP = Math.max(0, Number(spec.realmXP ?? spec.xp ?? 0));
+    const baseRealmXP = Math.max(0, Number(spec.metadata.s3BaseRealmXP ?? actualRealmXP));
     let bonusRealmXP = 0;
 
     if (r.build.momentum > 0 && !r.daily.momentumUsed && baseRealmXP > 0) {
@@ -474,7 +479,7 @@
       spec.metadata.talentV2RestedPending = { addedRealmXP: added, bonus: Number(rested.bonus || 0), createdAt: rested.createdAt || 0 };
     }
 
-    if (bonusRealmXP > 0) spec.realmXP = Math.max(0, Math.round(baseRealmXP + bonusRealmXP));
+    if (bonusRealmXP > 0) spec.realmXP = Math.max(0, Math.round(actualRealmXP + bonusRealmXP));
     return spec;
   }
 

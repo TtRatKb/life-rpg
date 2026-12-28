@@ -59,7 +59,7 @@ for(const realm of v2.realms){
  for(const n of nodes.filter(n=>!n.synergy))assert(Number.isInteger(n.path)&&n.path>=0&&n.path<3,n.id+" missing specialization");
  assert.equal(new Set(nodes.filter(n=>!n.synergy).map(n=>n.path)).size,3);
  assert(nodes.some(n=>n.stage==="Foundation")&&nodes.some(n=>n.stage==="Mastery"));
- for(const n of nodes.filter(n=>n.synergy))assert(n.planned&&n.status==="planned"&&!n.ready);
+ for(const n of nodes.filter(n=>n.synergy))assert(["locked","short","available","bought"].includes(n.status));
 }
 const ids=g.getSynergyIds();assert.equal(ids.length,6);
 assert.equal(g.synergyStatus("creative-bloom").totalCost,4);
@@ -78,10 +78,11 @@ const half=g.synergyStatus("cultural-explorer");
 assert(half.revealed&&!half.requirementsMet);
 assert(g.purchaseContent("Japanese","japanese-atlas-reading"));
 const ready=g.synergyStatus("cultural-explorer");
-assert(ready.eligible&&!ready.purchasable&&ready.requirementsMet);
+assert(ready.eligible&&ready.purchasable&&ready.requirementsMet);
 const japaneseBonus=root.skills.realmBonusPoints.Japanese;
 root.skills.realmBonusPoints.Japanese=0;
 assert(!g.synergyStatus("cultural-explorer").eligible,"points checked per realm");
+assert(!g.purchaseSynergy("cultural-explorer"));
 root.skills.realmBonusPoints.Japanese=japaneseBonus;
 for(const realm of v2.realms)if(!g.getMasteryRank(realm))assert(g.purchaseMastery(realm,1));
 assert(g.synergyStatus("a-life-well-lived").eligible);
@@ -90,3 +91,36 @@ for(const id of ids)g.synergyStatus(id);
 for(const realm of v2.realms)g.graphNodes(realm);
 assert.equal(json(root),views,"all previews are read-only");
 console.log("S2: seven complete nonexclusive path catalogs, six cross-Realm gates, per-Realm costs, hidden reveal, permanent prerequisites, mastery gate and read-only previews.");
+
+// S3: atomic, multi-wallet synergy purchases, distinct global payers and
+// permanent mastery; only local passive rank spending joins the old respec.
+const kp=points("Knowledge").available,jp=points("Japanese").available;
+fail=true;assert(!g.purchaseSynergy("cultural-explorer"));fail=false;
+assert.equal(points("Knowledge").available,kp);
+assert(g.purchaseSynergy("cultural-explorer"));assert(!g.purchaseSynergy("cultural-explorer"));
+assert.equal(points("Knowledge").available,kp-1);assert.equal(points("Japanese").available,jp-1);
+assert(g.synergyStatus("cultural-explorer").owned);
+const beforeAll=Object.fromEntries(v2.realms.map(r=>[r,points(r).available]));
+assert(g.purchaseSynergy("a-life-well-lived"));
+for(const realm of v2.realms)assert.equal(points(realm).available,beforeAll[realm]-1);
+const w=points("Work").available,h=points("Hobbies").available;
+assert(g.purchaseRewardSkill("Work","wishkeeper",1));
+assert(!g.purchaseRewardSkill("Hobbies","wishkeeper",1));
+assert(g.purchaseRewardSkill("Hobbies","wishkeeper",2));
+assert.equal(points("Work").available,w-3);assert.equal(points("Hobbies").available,h-5);
+assert(!g.purchaseRewardSkill("Work","fortune",2));
+assert(g.purchaseRewardSkill("Work","fortune",1));assert(g.purchaseRewardSkill("Work","fortune",2));
+assert(g.purchaseRewardSkill("Work","ascension",1));
+assert(g.purchaseRewardSkill("Work","ascension-mastery",1));
+assert(g.purchaseRewardSkill("Work","story-mastery",1));
+assert(g.purchaseRewardSkill("Work","serendipity",1));
+const spentBeforeReset=points("Work").spent;
+assert.equal(v2.getBuildRefund("Work"),4);
+fail=true;assert(!v2.resetBuild("Work"));fail=false;assert.equal(points("Work").spent,spentBeforeReset);
+assert(v2.resetBuild("Work"));assert.equal(points("Work").spent,spentBeforeReset-4);
+assert.equal(win.LifeRPGEconomy.globalRank(root,"wishkeeper"),2);
+assert.equal(win.LifeRPGEconomy.localRank(root,"Work","story-mastery"),1);
+assert.equal(win.LifeRPGEconomy.localRank(root,"Work","fortune"),0);
+assert(g.synergyStatus("a-life-well-lived").owned);
+assert.equal(win.LifeRPGEconomy.globalRank(root,"serendipity"),1);
+console.log("S3: atomic multi-Realm purchases, global payer ledger, stale click rejection, passive reset and saved permanent rewards.");
