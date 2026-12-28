@@ -439,7 +439,7 @@ for (const id of ["bookKind", "libraryKindFilters", "bookCurrentChapter", "bookT
   assert.match(html, new RegExp(`id="${id}"`));
 }
 for (const name of ["library.js", "daily.js", "shop.js"]) {
-  const version = name==="library.js"?"0.31.4-reading-research1":name==="daily.js"?"0.31.4-daily-life2":"0.31.4-reading-duplicates1";
+  const version = name==="library.js"?"0.31.4-daily-life3":name==="daily.js"?"0.31.4-daily-life3":"0.31.4-reading-duplicates1";
   assert.ok(html.includes(`${name}?v=${version}`));
   assert.ok(worker.includes(`${name}?v=${version}`));
 }
@@ -670,3 +670,27 @@ assert.throws(()=>api.applyReadingDates(completed,"2025-02-03","2025-02-01",new 
   window.LifeRPGBookJournal=prior;
   console.log("C4 research export filters, protected fields, exact-ID roundtrip, edition safety and diagnostics passed.");
 }
+
+// D4: physical and digital reading time is independent from page progress;
+// a combined reading session creates exactly one canonical reading payout.
+const timeBook={id:"d4-time",title:"Dense nonfiction",kind:"book",role:"knowledge",status:"reading",source:"physical",currentPage:40,totalPages:300};
+state.bookLibrary.items.push(timeBook);
+let beforeD4Rewards=rewards.length;
+const beforeD4Logs=state.bookLibrary.logs.length;
+api.logBook(timeBook,{minutes:15});
+assert.equal(timeBook.currentPage,40);
+assert.equal(state.bookLibrary.logs.at(-1).minutes,15);
+assert.equal(state.bookLibrary.logs.at(-1).pages,0);
+assert.equal(rewards.length,beforeD4Rewards+1);
+api.logBook(timeBook,{pages:3,minutes:12});
+assert.equal(timeBook.currentPage,43);
+assert.equal(state.bookLibrary.logs.at(-1).minutes,12);
+assert.equal(state.bookLibrary.logs.length,beforeD4Logs+2);
+assert.equal(rewards.length,beforeD4Rewards+2);
+const d4Serial={id:"d4-serial",title:"Study manga",kind:"manga",role:"japanese",status:"reading",source:"physical",progressUnit:"volumes",currentVolume:2,totalVolumes:10};
+state.bookLibrary.items.push(d4Serial);beforeD4Rewards=rewards.length;
+api.logBook(d4Serial,{minutes:15});assert.equal(d4Serial.currentVolume,2);
+assert.equal(state.bookLibrary.logs.at(-1).minutes,15);assert.equal(rewards.length,beforeD4Rewards+1);
+api.logBook(d4Serial,{volumes:1,minutes:25});assert.equal(d4Serial.currentVolume,3);
+assert.equal(state.bookLibrary.logs.at(-1).volumes,1);assert.equal(rewards.length,beforeD4Rewards+2);
+console.log("D4 reading time logs and canonical single payout.");

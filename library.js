@@ -783,13 +783,18 @@
     els.lookupSearch?.addEventListener("click", runBookLookup);
     els.dialog?.addEventListener("close", () => { if (!els.dialog.open) cancelBookLookup(); });
     byId("bookLookupBulk")?.addEventListener("click", openBulkDialog);
+    byId("libraryEveningReadingRoutine")?.addEventListener("change",event=>{
+      model().eveningFunRoutine=event.target.checked;
+      persist("reading-routine-preference");
+      window.LifeRPGDaily?.render?.();
+    });
     els.kind?.addEventListener("change", () => {
       cancelBookLookup();
       lookupResults = []; renderLookupResults(); renderLookupStatus("");
       const kind = els.kind.value;
       if (kind !== "book" && els.source?.value === "physical") els.source.value = "online";
       if (kind === "book" && els.source?.value === "online") els.source.value = "physical";
-      if (kind !== "book" && els.preferredGoal) els.preferredGoal.value = "chapter";
+      if (kind !== "book" && els.preferredGoal?.value==="pages") els.preferredGoal.value = "chapter";
       updateKindFields();
       renderQuickPreview();
     });
@@ -918,6 +923,10 @@
       const detail = event.target.closest?.("[data-library-detail]");
       if (detail) { openBookDetail(detail.dataset.libraryDetail, detail); return; }
       if (event.target.closest?.("#libraryBookDetail [data-open-book-journal]")) closeBookDetail();
+      const garden=event.target.closest?.("[data-book-garden]");
+      if(garden){closeBookDetail();window.LifeRPGKnowledgeWorkshop?.openBookNotes?.(garden.dataset.bookGarden);return;}
+      const note=event.target.closest?.("[data-book-garden-note]");
+      if(note){closeBookDetail();window.LifeRPGKnowledgeWorkshop?.openDocument?.(note.dataset.bookGardenNote);return;}
       const lookupUse = event.target.closest?.("[data-book-lookup-use]");
       if (lookupUse) {
         applyLookupResult(Number(lookupUse.dataset.bookLookupUse || -1));
@@ -1161,6 +1170,7 @@
     if (els.sort && els.sort.value !== selectedSort) els.sort.value = selectedSort;
     syncViewControls();
     renderSummary();
+    if(byId("libraryEveningReadingRoutine"))byId("libraryEveningReadingRoutine").checked=model().eveningFunRoutine===true;
     renderBoard();
     renderRecoveryCounts();
     if(byId("libraryMetadataEnrichment")?.open)renderMetadataEnrichment();
@@ -1652,12 +1662,12 @@
             ${["want", "owned"].includes(book.status) ? `<button class="primary-button" data-book-start="${escAttr(book.id)}" type="button">Start reading</button>` : ""}
             ${book.status === "reading" && serial && !caughtUp ? `
               <button class="primary-button" data-book-quick-log="${escAttr(book.id)}" data-book-log-type="${unit === "volumes" ? "volume" : "chapter"}" data-book-log-amount="1" type="button">+1 ${unit === "volumes" ? "volume" : "chapter"}</button>
-              <button class="text-button" data-book-open-log="${escAttr(book.id)}" type="button">Log exact →</button>` : ""}
+              <button class="text-button" data-book-open-log="${escAttr(book.id)}" type="button">Log exact / time →</button>` : ""}
             ${book.status === "reading" && caughtUp ? `<span class="muted">✓ ${book.publicationStatus === "complete" ? "Final chapter/volume reached · mark Finished in Edit" : `Caught up with available ${unit}`}</span>` : ""}
             ${book.status === "reading" && !serial && !isAudio ? `
               <button class="primary-button" data-book-quick-log="${escAttr(book.id)}" data-book-log-type="pages" data-book-log-amount="10" type="button">+10 pages</button>
               <button class="secondary-button" data-book-quick-log="${escAttr(book.id)}" data-book-log-type="pages" data-book-log-amount="25" type="button">+25</button>
-              <button class="text-button" data-book-open-log="${escAttr(book.id)}" type="button">Log exact →</button>` : ""}
+              <button class="text-button" data-book-open-log="${escAttr(book.id)}" type="button">Log exact / time →</button>` : ""}
             ${book.status === "reading" && !serial && isAudio ? `
               <button class="primary-button" data-book-quick-log="${escAttr(book.id)}" data-book-log-type="minutes" data-book-log-amount="15" type="button">+15 min</button>
               <button class="secondary-button" data-book-quick-log="${escAttr(book.id)}" data-book-log-type="minutes" data-book-log-amount="30" type="button">+30</button>
@@ -1675,7 +1685,13 @@
     const series = book.series ? `${book.series}${String(book.seriesNumber ?? "").trim() ? " · #"+book.seriesNumber : ""}` : "";
     const seriesInfo = seriesProgressText(book);
     const ratingMarkup = stats.ratings.length ? `<dl class="library-spread-ratings">${stats.ratings.filter(r=>r.key!=="overall").map(r=>`<div><dt>${esc(r.label)}</dt><dd>${r.value}/5</dd></div>`).join("")}</dl>` : "";
+    const gardenNotes=window.LifeRPGKnowledgeWorkshop?.notesForBook?.(book.id)||[];
+    const gardenRelevant=book.role!=="fun" || gardenNotes.length>0;
     const meta = [
+      ["Media type",KINDS[book.kind||"book"]?.label],
+      ["Reading goal",({auto:"Auto",minutes:"Time",pages:"Pages",chapter:"Chapter / section"})[book.preferredGoal||"auto"]+(book.preferredGoal==="pages"&&book.preferredPageGoal?` · ${book.preferredPageGoal} pages`:"")],
+      ["Preferred session",book.preferredSessionMinutes?`${book.preferredSessionMinutes} min`:"Auto"],
+      ["Reading effort",book.readingEffort&&book.readingEffort!=="auto"?book.readingEffort:"Auto"],
       ["Status",status.icon+" "+status.label],["Format",SOURCES[book.source]?.label],["Ownership",ownershipLabel(book)],
       ["Series",series],["Length",book.totalPages ? (book.catalogPageCountApprox ? "≈ " : "")+formatNumber(book.totalPages)+" pages" : ""],
       ["Last read",book.lastReadAt ? humanAgo(book.lastReadAt) : ""],["Published",book.publishYear],["ISBN",book.isbn],["Purpose",ROLES[book.role]?.label]
@@ -1695,6 +1711,8 @@
         <button class="library-title-open library-spread-edit" type="button" data-book-edit="${escAttr(book.id)}">Edit book details</button> <button class="secondary-button" type="button" data-book-manage="${escAttr(book.id)}">Manage book</button>
       </section>
       <section class="library-book-page library-book-page-right" aria-label="Book Journal summary">
+        ${gardenRelevant?`<h3>Knowledge Garden</h3><p class="muted">Optional notes from this book, separate from your personal Reading Journal.</p>${gardenNotes.map(note=>`<button class="secondary-button" type="button" data-book-garden-note="${escAttr(note.id)}">${esc(note.title||"Untitled note")}${note.page?" · "+esc(note.page):""}</button>`).join("")}<button class="primary-button" type="button" data-book-garden="${escAttr(book.id)}">✧ Open book notes</button>`:""}
+        ${gardenRelevant?'<details class="library-advanced-details-v16"><summary>Personal Reading Journal / existing entries</summary>':""}
         <h3>My reading journal</h3>
         ${bookAwardBadges(book)}
         <p class="library-spread-overall">${stats.overall !== null ? `<strong>★ ${stats.overall}</strong> / 5` : "No overall rating yet"}</p>
@@ -1706,6 +1724,7 @@
         ${book.notes ? `<div class="library-spread-personal"><h4>My library note</h4><p>${esc(book.notes)}</p></div>` : ""}
         <button class="primary-button library-spread-journal-link" type="button" data-open-book-journal="${escAttr(book.id)}">✦ Open Book Journal</button>
         <button class="secondary-button" type="button" data-open-book-journal="${escAttr(book.id)}" data-journal-tab="tags">＋ Quick tags</button>
+        ${gardenRelevant?"</details>":""}
       </section>
     </div>`;
   }
@@ -2853,6 +2872,9 @@
     if (els.seriesTotal) els.seriesTotal.value = book?.seriesTotal || "";
     if (els.continueSeries) els.continueSeries.checked = Boolean(book?.continueSeries);
     if (els.preferredGoal) els.preferredGoal.value = book?.preferredGoal || "auto";
+    if(byId("bookPreferredSessionMinutes"))byId("bookPreferredSessionMinutes").value=book?.preferredSessionMinutes||"";
+    if(byId("bookPreferredPageGoal"))byId("bookPreferredPageGoal").value=book?.preferredPageGoal||"";
+    if(byId("bookReadingEffort"))byId("bookReadingEffort").value=book?.readingEffort||"auto";
     if (els.notes) els.notes.value = book?.notes || "";
     if(byId("bookDescription"))byId("bookDescription").value=typeof book?.description==="string"?book.description:"";
     if(byId("bookSourceTags"))byId("bookSourceTags").value=Array.isArray(book?.sourceTags)?book.sourceTags.join("\n"):"";
@@ -2868,7 +2890,7 @@
     setRadio("bookStatus", book?.status || "want");
     renderDnfFeedback(book);
     setRadio("bookRole", book?.role || "fun");
-    if (els.advanced) els.advanced.open = Boolean(book && (book.totalPages || book.currentPage || book.series || book.seriesTotal || book.notes || book.preferredGoal !== "auto"));
+    if (els.advanced) els.advanced.open = Boolean(book && (book.totalPages || book.currentPage || book.series || book.seriesTotal || book.notes || book.preferredGoal !== "auto" || book.preferredSessionMinutes || book.preferredPageGoal || (book.readingEffort&&book.readingEffort!=="auto")));
     updateKindFields();
     renderQuickPreview();
     showLibraryDialog(els.dialog);
@@ -2919,6 +2941,9 @@
       seriesTotal: safePositive(els.seriesTotal?.value),
       continueSeries: Boolean(els.continueSeries?.checked),
       preferredGoal: ["auto", "pages", "chapter", "minutes"].includes(els.preferredGoal?.value) ? els.preferredGoal.value : "auto",
+      preferredSessionMinutes: byId("bookPreferredSessionMinutes") ? boundedReadingPreference(byId("bookPreferredSessionMinutes").value,180) : existing?.preferredSessionMinutes||null,
+      preferredPageGoal: byId("bookPreferredPageGoal") ? boundedReadingPreference(byId("bookPreferredPageGoal").value,500) : existing?.preferredPageGoal||null,
+      readingEffort: ["low","medium","high"].includes(byId("bookReadingEffort")?.value) ? byId("bookReadingEffort").value : "auto",
       notes: String(els.notes?.value || "").trim(),
       description: byId("bookDescription")?byId("bookDescription").value.trim():existing?.description||"",
       ...(kind==="fanfiction"&&byId("bookSourceTags")?{sourceTags:metadataSourceTags(byId("bookSourceTags").value.split("\n"))}:{}),
@@ -3135,6 +3160,8 @@
     if (els.lookupSearch) els.lookupSearch.textContent = kind === "book" ? "Find book" : "Find manga";
     if (els.lookupFootnote) els.lookupFootnote.textContent = kind === "book" ? "Open Library and Google Books. Page counts depend on the edition; all details stay editable." : "Manga metadata by the unofficial Jikan / MyAnimeList API. Chapter and volume totals may be unavailable.";
     const serial = kind !== "book";
+    const pagesOption=els.preferredGoal?.querySelector?.('option[value="pages"]');
+    if(pagesOption)pagesOption.disabled=serial;
     const unit = kind === "fanfiction" ? "chapters" : els.progressUnit?.value || "chapters";
     els.kindDetails?.classList.toggle("hidden", !serial);
     els.bookLookupPanel?.classList.toggle("hidden", serial);
@@ -3162,7 +3189,7 @@
       if (els.externalUrl && info.url && !els.externalUrl.value) els.externalUrl.value = info.url;
       if(byId("bookDescription")&&!byId("bookDescription").value&&info.description)byId("bookDescription").value=info.description;
       if(byId("bookSourceTags")&&!byId("bookSourceTags").value&&info.sourceTags?.length)byId("bookSourceTags").value=info.sourceTags.join("\n");
-      if (els.preferredGoal) els.preferredGoal.value = "chapter";
+      if (els.preferredGoal && !existing) els.preferredGoal.value = "chapter";
       updateKindFields();
       renderQuickPreview();
       if (els.epubStatus) els.epubStatus.textContent = `Imported title/author${info.chapters ? ` and an estimate of ${info.chapters} chapters` : ""}. Please verify the chapter count; prefaces and notes can affect it. Only metadata is kept.`;
@@ -4451,7 +4478,7 @@
     const serial = isSerial(book);
     const unit = progressUnitFor(book);
     els.logPagesWrap?.classList.toggle("hidden", serial || audio);
-    els.logMinutesWrap?.classList.toggle("hidden", serial || !audio);
+    els.logMinutesWrap?.classList.remove("hidden");
     els.logChapterDetails?.classList.toggle("hidden", !serial || unit !== "chapters");
     els.logVolumeDetails?.classList.toggle("hidden", !serial || unit !== "volumes");
     els.logChapterCheck?.classList.toggle("hidden", serial);
@@ -4464,7 +4491,7 @@
       els.logEndPage.max = book.totalPages ? String(book.totalPages) : "";
       els.logEndPage.placeholder = book.currentPage > 0 ? `currently ${formatNumber(book.currentPage)}` : "e.g. 143";
     }
-    if (els.logMinutes) els.logMinutes.value = audio && suggestion?.type === "minutes" ? String(suggestion.amount || 20) : "";
+    if (els.logMinutes) els.logMinutes.value = suggestion?.type === "minutes" ? String(suggestion.amount || 15) : "";
     if (els.logChapter) els.logChapter.checked = suggestion?.type === "chapter";
     if (els.logChapterCount) els.logChapterCount.value = serial && unit === "chapters" && suggestion?.type === "chapter" ? String(suggestion.amount || 1) : "";
     if (els.logChapterEnd) {
@@ -4559,13 +4586,14 @@
     if (!els.logPreview) return;
     const book = findBook(els.logId?.value);
     if (!book) { els.logPreview.innerHTML = ""; return; }
+    const loggedMinutes=Math.max(0,Number(els.logMinutes?.value||0));
     if (isSerial(book)) {
       const { chapters, volumes } = resolvedSerialLog(book);
       const unit = progressUnitFor(book);
       const count = unit === "volumes" ? volumes : chapters;
       const before = Number(unit === "volumes" ? book.currentVolume : book.currentChapter) || 0;
       const label = unit === "volumes" ? "Volume" : "Chapter";
-      els.logPreview.innerHTML = `<span>📖</span><div><small>AFTER THIS LOG</small><strong>${label} ${before} → ${before + count}</strong><p>${count ? `${count} ${unit} added to your reading history.` : "Enter a new chapter/volume or the amount you read."}</p></div>`;
+      els.logPreview.innerHTML = `<span>📖</span><div><small>AFTER THIS LOG</small><strong>${label} ${before} → ${before + count}</strong><p>${count ? `${count} ${unit} added to your reading history.` : loggedMinutes ? `${formatDuration(loggedMinutes)} logged without changing your position.` : "Enter minutes or a new chapter/volume."}</p></div>`;
       return;
     }
     if (book.source === "audio") {
@@ -4581,7 +4609,7 @@
     const chapter = Boolean(els.logChapter?.checked);
     const positionText = pages > 0
       ? `Page ${formatNumber(before)} → ${formatNumber(capped)}${pct === null ? "" : ` · ${pct}%`}`
-      : chapter ? "Chapter logged" : "Reading session logged";
+      : chapter ? "Chapter / section logged" : loggedMinutes ? `${formatDuration(loggedMinutes)} reading logged` : "Reading session logged";
     els.logPreview.innerHTML = `<span>📖</span><div><small>AFTER THIS LOG</small><strong>${positionText}</strong><p>${book.totalPages && capped >= book.totalPages ? "This reaches the end — the book will be marked Finished automatically." : "Your current page and last-read date update automatically."}</p></div>`;
   }
 
@@ -4591,12 +4619,13 @@
     if (!book) return;
     const serial = isSerial(book);
     const { chapters, volumes } = resolvedSerialLog(book);
-    if (serial && !chapters && !volumes) {
+    const minutes = Math.max(0, Number(els.logMinutes?.value || 0));
+    if (serial && !chapters && !volumes && !minutes) {
       setChainLogStatus("No new chapters or volumes to log. Your previous progress stays untouched.");
       return;
     }
     const pages = book.source === "audio" ? 0 : resolvedLogPages(book);
-    const minutes = book.source === "audio" ? Math.max(0, Number(els.logMinutes?.value || 0)) : 0;
+
     const chapter = Boolean(els.logChapter?.checked);
     const addAnother = event.submitter?.dataset.logAnother === "true";
     const date=byId("bookLogDate")?.value||dateKey(new Date());
@@ -4635,7 +4664,7 @@
   function quickLog(id, type, amount) {
     const book = findBook(id);
     if (!book) return;
-    if (isSerial(book)) {
+    if (isSerial(book) && type!=="minutes") {
       const volume = progressUnitFor(book) === "volumes";
       logBook(book, { chapters: volume ? 0 : amount, volumes: volume ? amount : 0, source: "quick" });
       return;
@@ -4646,14 +4675,14 @@
   function readingRewardSpec(book, { pages = 0, minutes = 0, chapter = false, chapters = 0, volumes = 0, at = Date.now() } = {}) {
     let storyEnergyBase = 0.2;
     if (pages > 0) storyEnergyBase = Math.min(3, Number(pages) * 0.04);
-    else if (minutes > 0) storyEnergyBase = Math.min(3, Number(minutes) * 0.025);
+    else if (minutes > 0 && !(chapters>0||volumes>0)) storyEnergyBase = Math.min(3, Number(minutes) * 0.025);
     else if (chapter || chapters > 0 || volumes > 0) storyEnergyBase = 0.7;
 
     const role = ROLES[book.role] || ROLES.fun;
     const xp = Math.max(2, Math.round(storyEnergyBase * 10));
     const coins = pages > 0
       ? Math.min(15, Math.max(1, Math.round(Number(pages) / 2)))
-      : minutes > 0
+      : minutes > 0 && !(chapters>0||volumes>0)
         ? Math.min(15, Math.max(1, Math.round(Number(minutes) / 6)))
         : chapter || chapters > 0 || volumes > 0 ? 5 : 0;
     const capability = book.role === "japanese" ? "japanese" : "knowledge";
@@ -4695,7 +4724,7 @@
       const total = safePositive(unit === "volumes" ? book.totalVolumes : book.totalChapters);
       const requested = Math.max(0, Math.floor(Number(unit === "volumes" ? volumes : chapters) || 0));
       const actual = total ? Math.min(requested, Math.max(0, total - before)) : Math.min(requested, 1000);
-      if (!actual) {
+      if (!actual && !(minutes>0 && requested===0)) {
         showToast("No new reading to log", total && before >= total ? "Caught up! Update the published chapter/volume count when new content appears." : "Enter a chapter or volume you actually read.");
         return { skipped: true };
       }
@@ -4809,6 +4838,7 @@
     window.LifeRPGLibrary = {
       openLog: openLogDialog,
       openBook: openBookDialog,
+      openDetail:id=>{const book=findBook(id);if(book){app.showView?.("library");openBookDetail(book.id);}},
       getItems: () => [...model().items],
       getLogs: id => bookLogs(id),
       findBook, refreshMaintenance:()=>render(),
@@ -4901,6 +4931,11 @@
     const h = Math.floor(n / 60);
     const m = n % 60;
     return m ? `${h}h ${m}m` : `${h}h`;
+  }
+
+  function boundedReadingPreference(value,max) {
+    const n=Number(value);
+    return Number.isFinite(n)&&n>0?Math.min(max,Math.max(1,Math.round(n))):null;
   }
 
   function safePositive(value) {

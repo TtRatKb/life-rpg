@@ -520,6 +520,7 @@
               <h2>What is actually in rotation?</h2>
               <button type="button" class="secondary-button" data-open-book-journal="">✦ Book Journal</button>
               <button type="button" class="secondary-button" data-open-book-journal="" data-journal-mode="adventure">✧ Reading Challenges</button>
+              <label class="library-check-v16"><input id="libraryEveningReadingRoutine" type="checkbox"/><span><strong>Evening fun reading is my usual routine.</strong><small>Today's Picks only suggests extra fun reading if I ask for it in the check-in.</small></span></label>
               <p class="panel-subcopy">“Reading” books can enter Today's Picks. Want-to-read books stay safely on the shelf until you deliberately start them.</p>
             </div>
             <div class="library-controls-v16">
@@ -2287,14 +2288,19 @@
           <datalist id="bookSeriesDatalist"></datalist>
           <div id="bookSeriesSuggestions" class="library-series-suggestions-v303a hidden" aria-live="polite"></div>
           <label class="library-check-v16"><input id="bookContinueSeries" type="checkbox" /><span><strong>I want to continue this series.</strong><small>The planner may use that as a reason to bring the current book back.</small></span></label>
-          <label>How should Today's Picks phrase a reading step?
+          <label>How should new Today's Picks phrase a reading step?
             <select id="bookPreferredGoal">
               <option value="auto">Auto — choose a sensible small step</option>
               <option value="pages">Pages</option>
-              <option value="chapter">One chapter</option>
+              <option value="chapter">One chapter / section</option>
               <option value="minutes">Reading time</option>
             </select>
           </label>
+          <div class="form-grid collection-three-v291">
+            <label>Preferred session (minutes)<input id="bookPreferredSessionMinutes" type="number" min="1" max="180" step="1" placeholder="Auto (learning: 15)"/></label>
+            <label>Reading effort<select id="bookReadingEffort"><option value="auto">Auto by purpose</option><option value="low">Light / easy</option><option value="medium">Moderate</option><option value="high">Dense / demanding</option></select></label>
+            <label>Preferred pages <small>optional · page goals</small><input id="bookPreferredPageGoal" type="number" min="1" max="500" step="1" placeholder="Auto"/></label>
+          </div>
           <label>Private note <span class="optional-label-v16">optional</span><textarea id="bookNotes" rows="3" maxlength="600" placeholder="Anything worth remembering — not required for recommendations."></textarea></label>
         </div>
       </details>
@@ -2426,10 +2432,10 @@ Project Hail Mary | Andy Weir | 496
         <label>Volume reached<input id="bookLogVolumeEnd" type="number" min="0" step="1" placeholder="e.g. 7" /></label>
       </div>
       <div id="bookLogMinutesWrap" class="book-log-unit-v16 hidden">
-        <label>Minutes listened<input id="bookLogMinutes" type="number" min="0" step="1" placeholder="e.g. 30" /></label>
+        <label>Minutes read or listened <small>optional</small><input id="bookLogMinutes" type="number" min="0" step="1" placeholder="e.g. 30" /></label>
         <div class="book-log-nudges-v16"><button type="button" data-book-log-field="minutes" data-book-log-nudge="15">+15</button><button type="button" data-book-log-field="minutes" data-book-log-nudge="30">+30</button><button type="button" data-book-log-field="minutes" data-book-log-nudge="60">+60</button></div>
       </div>
-      <label id="bookLogChapterCheck" class="library-check-v16"><input id="bookLogChapter" type="checkbox" /><span><strong>I finished a chapter.</strong><small>Useful when Today's Pick was “read one chapter”; page count can still stay optional.</small></span></label>
+      <label id="bookLogChapterCheck" class="library-check-v16"><input id="bookLogChapter" type="checkbox" /><span><strong>I finished a chapter or section.</strong><small>Useful when Today's Pick was “read one chapter”; page count can still stay optional.</small></span></label>
       <div id="bookLogPreview" class="book-log-preview-v16"></div>
       <button id="bookFinishButton" class="secondary-button hidden" type="button">Finish Book</button>
       <p id="bookFinishHint" class="muted hidden"></p>
@@ -3795,7 +3801,7 @@ League of Legends — PC" required></textarea></label>
   </dialog>
   <script src="creative-assets.js?v=3"></script>
   <script src="library-duplicates.js?v=1"></script>
-  <script src="library.js?v=0.31.4-reading-research1"></script>
+  <script src="library.js?v=0.31.4-daily-life3"></script>
   <script src="journal-markdown.js?v=1"></script>
   <script src="library-duplicate-ui.js?v=1"></script>
   <script src="book-journal.js?v=26"></script>
@@ -3822,7 +3828,7 @@ League of Legends — PC" required></textarea></label>
   <script src="smart-quests.js?v=0.31.4-daily-life2"></script>
   <script src="japanese-practice-library.js?v=0.31.4-refocus-economy1"></script>
   <script src="holiday-planner.js?v=0.31.4-refocus-week1"></script>
-  <script src="daily.js?v=0.31.4-daily-life2"></script>
+  <script src="daily.js?v=0.31.4-daily-life3"></script>
   <script src="data/year-journal-questions.js?v=0.31.4ar"></script>
   <script src="journal.js?v=0.31.4-refocus-economy1"></script>
   <script src="journal-personal-writing.js?v=0.31.4-reading-correction1"></script>
@@ -3875,10 +3881,10 @@ League of Legends — PC" required></textarea></label>
   <script type="module" src="cloud-save.js?v=0.31.4-reading-duplicates1"></script>
   <script src="health-import-core.js?v=0.31.4-healthbatch1"></script>
   <script type="module" src="health-bridge-dz44.js?v=0.31.4-journalbook4"></script>
-  <script src="pwa.js?v=0.31.4-daily-life2"></script>
+  <script src="pwa.js?v=0.31.4-daily-life3"></script>
   <script src="life-hub-v314dk.js?v=0.31.4-renewal-chapter1"></script>
   <script src="creative-hub-v314dl.js?v=0.31.4-refocus-data1"></script>
-  <script src="knowledge-workshop.js?v=0.31.4-daily-life2"></script>
+  <script src="knowledge-workshop.js?v=0.31.4-daily-life3"></script>
   <script src="knowledge-practice.js?v=0.31.4dz22"></script>
   <script src="work-event-bridge.js?v=0.31.4dz49"></script>
   <script type="module" src="work-event-cloud.js?v=0.31.4dz49"></script>
