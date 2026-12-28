@@ -186,3 +186,11 @@ window.LifeRPGHabits.complete('stable-h');assert.equal(awards,before);
 window.habitTest.toggleHabitArchive('stable-h');assert.equal(habit.active,false);assert.equal(habit.linkedQuestId,'lie');assert.equal(habit.id,'stable-h');assert.equal(window.habitTest.linkedCompletionsForHabit(habit).length,1);
 window.habitTest.toggleHabitArchive('stable-h');assert.equal(habit.active,true);assert.equal(habit.trackingFrom,NOW-1000);assert.equal(window.habitTest.linkedCompletionsForHabit(habit).length,1);assert.equal(awards,before);
 console.log("D3 real adapters: queue launch, known topic, practice/proven look, missing resources, linked Habit round trip without duplicate awards.");
+
+// A different resource cannot satisfy a bound Daily pick; Curiosity also needs its answer.
+state.completionLog=[{questId:'curiosity',units:15,at:NOW,recommendationId:'different-topic'}];
+const bound={sourceType:'quest',sourceId:'curiosity',slot:'focus',pickedAt:NOW-1000,suggestedUnits:15,questContext:{kind:'curiosity',id:'topic-real'}};
+assert(!api.getPickCompletion(bound).done);
+state.completionLog[0].recommendationId='topic-real';
+state.smartQuests.curiosity.items[0].status='open';assert(!api.getPickCompletion(bound).done);
+state.smartQuests.curiosity.items[0].status='done';assert(api.getPickCompletion(bound).done);

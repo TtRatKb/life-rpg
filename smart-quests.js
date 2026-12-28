@@ -187,14 +187,17 @@
   function removeCuriosity(id) {
     const item = model().curiosity.items.find(entry => entry.id === id);
     if (!item) return;
+    if (model().curiosity.activeItemId===id && window.LifeRPGTime?.getActive?.()?.linkedQuestId===questByRole("curiosity-dive")?.id) return app.showToast?.("Finish or cancel the current Curiosity Dive first.");
     if (!window.confirm(`Remove “${item.text}” from the Curiosity Queue?`)) return;
     model().curiosity.items = model().curiosity.items.filter(entry => entry.id !== id);
     if (model().curiosity.activeItemId === id) model().curiosity.activeItemId = null;
     persist("curiosity-remove");
   }
 
-  function openNoteDialog({ mode, itemId = "", questId = "", questUnits = 1, title, source, text = "" }) {
+  let noteLearningSourceId=null;
+  function openNoteDialog({ mode, itemId = "", questId = "", questUnits = 1, title, source, sourceId=null, text = "" }) {
     if (!els.noteDialog) return;
+    noteLearningSourceId=sourceId;
     if (els.noteMode) els.noteMode.value = mode || "";
     if (els.noteItemId) els.noteItemId.value = itemId || "";
     if (els.noteQuestId) els.noteQuestId.value = questId || "";
@@ -236,12 +239,13 @@
     if (mode === "explain") {
       const notes = model().curiosity.explainNotes;
       const createdAt = Date.now();
-      notes.push({ id: makeId("explain"), text, source: els.noteSource?.textContent || "", createdAt });
+      const sourceId=noteLearningSourceId;
+      notes.push({ id: makeId("explain"), text, source: els.noteSource?.textContent || "", sourceId, createdAt });
       const questId = els.noteQuestId?.value;
       const units = Math.max(1, Number(els.noteQuestUnits?.value || 1));
       closeNoteDialog();
       app.saveState({ source: "explain-it-back-note" });
-      const result = app.logQuestProgress?.(questId, units, { showOverlay: false, smartBypass: true });
+      const result = app.logQuestProgress?.(questId, units, { showOverlay: false, smartBypass: true, recommendationId:sourceId });
       if (result && !result.pending) {
         model().curiosity.lastExplainAt = createdAt;
         app.saveState({ source: "explain-it-back-complete" });
@@ -331,6 +335,7 @@
 
   function launchRecommendation(quest, context) {
     if (context.kind==="curiosity") {
+      if (model().curiosity.items.find(x=>x.id===context.id)?.researchedAt && !app.getQuestAvailability?.(quest)?.available) return openCuriosityAnswer(context.id);
       if (!app.getQuestAvailability?.(quest)?.available) return app.showToast?.("Quest is not available right now.");
       if (window.LifeRPGTime?.getActive?.()) return app.showToast?.("Finish the current timer first.");
       return startCuriosityDive(context.id);
@@ -338,7 +343,7 @@
     if (context.kind==="explain") {
       if (!app.getQuestAvailability?.(quest)?.available) return app.showToast?.("Quest is not available right now.");
       const source=latestLearningSource(context.id);
-      if(source) openNoteDialog({mode:"explain",questId:quest.id,questUnits:1,title:"Explain it back",source:source.label,text:""});
+      if(source) openNoteDialog({mode:"explain",questId:quest.id,questUnits:1,title:"Explain it back",source:source.label,sourceId:source.id,text:""});
       return;
     }
     if (["look","proven-look"].includes(context.kind)) return window.LifeRPGInspirations?.openRecommendation?.(quest,context);
@@ -368,6 +373,7 @@
       questUnits: units || 1,
       title: "Explain it back",
       source: source.label,
+      sourceId: source.id,
       text: ""
     });
     return true;
@@ -376,7 +382,7 @@
   function afterQuestComplete({ quest }) {
     const role = quest?.systemRole;
     if (role === "curiosity-dive") {
-      const item = currentCuriosity();
+      const item = model().curiosity.items.find(x=>x.id===model().curiosity.activeItemId) || currentCuriosity();
       if (item) {
         item.researchedAt = Date.now();
         app.saveState({ source: "curiosity-researched" });
@@ -485,6 +491,7 @@
   window.LifeRPGSmartQuests = {
     availabilityForQuest,
     contextForQuest, recommendationContext, launchRecommendation, openCuriosityInGarden,
+    activeCuriosityId:()=>model().curiosity.activeItemId,
     interceptQuestCompletion,
     afterQuestComplete,
     openCuriosity: () => { app.showView?.("quests"); window.setTimeout(() => byId("curiosityQueuePanel")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50); },

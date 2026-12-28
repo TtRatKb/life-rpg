@@ -2902,6 +2902,7 @@
       deduped: reward.deduped,
       batchCount: Number(reward.batchProgress?.earnedBatches || 0),
       batchRemainder: Number(reward.batchProgress?.remainder || 0),
+      recommendationId: options.completedInspirationId || options.recommendationId || (quest.systemRole==="curiosity-dive"?window.LifeRPGSmartQuests?.activeCuriosityId?.():null) || null,
       nativeActionKey: options.nativeActionKey || (recentHomeQuick ? `home-quick:${recentHomeQuick.actionId}` : null),
       nativeRewardEventId: options.nativeRewardEventId || recentHomeQuick?.rewardEventId || null,
       nativeSource: options.nativeSource || (recentHomeQuick ? "home-quick-action" : null),

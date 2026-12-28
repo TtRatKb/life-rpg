@@ -1472,7 +1472,7 @@
         </div>
         <div class="daily-pick-actions-v14 ${isTimedQuest(quest) && !done ? "has-direct-timer-v306a" : ""}">
           ${!done && pick.questContext && ["curiosity","explain","look","proven-look","routine"].includes(pick.questContext.kind)
-            ? `<button class="primary-button" data-daily-concrete="${escAttr(pick.slot)}" type="button">${pick.questContext.kind==="routine"?"Start routine timer":pick.questContext.kind==="curiosity"?"Start Curiosity Dive":pick.questContext.kind==="explain"?"Write takeaways":"Open saved look"}</button>${pick.questContext.kind==="curiosity"?`<button class="secondary-button" data-daily-curiosity-garden="${escAttr(pick.questContext.id)}" type="button">Knowledge Garden</button>`:""}<button class="secondary-button" data-daily-swap="${escAttr(pick.slot)}" type="button">↻ Swap</button>`
+            ? `<button class="primary-button" data-daily-concrete="${escAttr(pick.slot)}" type="button">${pick.questContext.kind==="routine"?"Start routine timer":pick.questContext.kind==="curiosity"?(progress>=goal?"Save answer":"Start Curiosity Dive"):pick.questContext.kind==="explain"?"Write takeaways":"Open saved look"}</button>${pick.questContext.kind==="curiosity"?`<button class="secondary-button" data-daily-curiosity-garden="${escAttr(pick.questContext.id)}" type="button">Knowledge Garden</button>`:""}<button class="secondary-button" data-daily-swap="${escAttr(pick.slot)}" type="button">↻ Swap</button>`
             : !done && nativeAction
             ? `<button class="primary-button" data-daily-native="${escAttr(quest.id)}" data-daily-native-slot="${escAttr(pick.slot)}" type="button">${esc(nativeAction.label)}</button><button class="text-button" data-daily-log="${escAttr(quest.id)}" data-daily-units="${goal}" type="button">Log manually</button><button class="secondary-button" data-daily-swap="${escAttr(pick.slot)}" type="button">↻ Swap</button>`
             : !done && ["new-hairstyle", "makeup-look"].includes(quest.systemRole)
@@ -2289,6 +2289,7 @@
     if(looksLikeGenericReadingQuest(quest) && eligibleBooks().some(b=>b.status!=="paused" && bookRoleMeta(b.role).realm===quest.realm))return "represented by a concrete reading item";
     if(looksLikeGenericGamingQuest(quest) && eligibleGames().some(g=>g.status!=="paused"))return "represented by a concrete game";
     if ((app.getState().habits?.items||[]).some(h=>h.active!==false && h.linkedQuestId===quest.id)) return "already an active habit";
+    if (quest.systemRole==="craft-session") return "represented by concrete Adventure steps";
     if (!isQuestRecommendationReady(quest)) return "no executable recommendation adapter";
     const availability = app.getQuestAvailability?.(quest);
     if(availability && !availability.available)return availability.reason||"not available";
@@ -4089,10 +4090,13 @@
     }
 
     const goal = Number(pick.suggestedUnits || questTargetValue(findQuest(pick.sourceId) || {}));
+    const boundId=["curiosity","explain","look","proven-look"].includes(pick.questContext?.kind)?pick.questContext.id:null;
     const progress = (app.getState().completionLog || [])
-      .filter(log => log.questId === pick.sourceId && timeFromValue(log.at) >= start)
+      .filter(log => log.questId === pick.sourceId && timeFromValue(log.at) >= start && (!boundId || log.recommendationId===boundId))
       .reduce((sum, log) => sum + Math.max(0, Number(log.units || 0)), 0);
-    return { done: progress >= goal - 1e-9, progress, progressText: `${formatNumber(progress)} / ${formatNumber(goal)}` };
+    const answerRequired=pick.questContext?.kind==="curiosity";
+    const answered=!answerRequired || (app.getState().smartQuests?.curiosity?.items||[]).some(item=>item.id===boundId&&item.status==="done"&&item.answer);
+    return { done: progress >= goal - 1e-9 && answered, progress, progressText: `${formatNumber(progress)} / ${formatNumber(goal)}` };
   }
 
   function bonusIdentity(pick,item=sourceItemForCandidate(pick.sourceType||"quest",pick.sourceId)) {
