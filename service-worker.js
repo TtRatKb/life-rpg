@@ -1,4 +1,4 @@
-const CACHE_NAME = "life-rpg-v0.31.4-j2";
+const CACHE_NAME = "life-rpg-v0.31.4-j3";
 const ASSET_CACHE_NAME = "life-rpg-assets-v6";
 const MAX_RUNTIME_ASSETS = 96;
 const CORE = [
@@ -197,7 +197,7 @@ const CORE = [
   "./bullet-journal-daily-tracker.css?v=0.31.4-atelier-preview1",
   "./weekly-review.js?v=0.31.4ag",
   "./manifest.webmanifest?v=0.30.3a",
-  "./pwa.js?v=0.31.4-j2",
+  "./pwa.js?v=0.31.4-j3",
   "./focus-dock.css?v=0.31.4dz16",
   "./focus-dock.js?v=0.31.4dz50c",
   "./visual-performance.js?v=0.31.4-ui12",
@@ -222,6 +222,8 @@ const CORE = [
   "./book-journal.css?v=16",
   "./journal-paper-notebook.css?v=7",
   "./journal-page-design.css?v=1",
+  "./journal-three-year.css?v=1",
+  "./journal-three-year.js?v=1",
   "./journal-page-design.js?v=1",
   "./assets/journal/j1-heart.svg",
   "./assets/journal/j1-washi.svg",
@@ -253,9 +255,9 @@ const CORE = [
   "./japanese-practice-library.js?v=0.31.4-refocus-economy1",
   "./daily.js?v=0.31.4-daily-life4",
   "./data/year-journal-questions.js?v=0.31.4ar",
-  "./journal.js?v=0.31.4-refocus-economy1",
-  "./journal-personal-writing.js?v=0.31.4-reading-correction1",
-  "./bullet-journal-book.js?v=0.31.4-j2",
+  "./journal.js?v=0.31.4-j3",
+  "./journal-personal-writing.js?v=0.31.4-j3",
+  "./bullet-journal-book.js?v=0.31.4-j3",
   "./bullet-journal-monthly.js?v=0.31.4-j2",
   "./bullet-journal-collections.js?v=0.31.4-book-journal1",
   "./story-engine.js?v=0.31.4-kirishima-hero1",

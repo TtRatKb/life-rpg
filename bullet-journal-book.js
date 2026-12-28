@@ -428,6 +428,11 @@
         '</div>'+
         '<footer class="bj-book-footer">Start with a simple book. Make it yours as you go. ♡</footer>'+
       '</div>';
+    if(window.LifeRPGThreeYearJournal){
+      bookView.querySelectorAll(".bj-book-chapter-tabs").forEach(nav=>nav.insertAdjacentHTML("beforeend",'<button type="button" data-bj-chapter="three-year">3 Years</button>'));
+      const navigation='<nav class="bj-book-chapter-tabs" aria-label="Notebook chapters"><button type="button" data-bj-chapter="daily">Days</button><button type="button" data-bj-chapter="weekly">Weeks</button><button type="button" data-bj-chapter="monthly">Months</button><button type="button" data-bj-chapter="collections">Collections</button><button type="button" data-bj-chapter="three-year" aria-current="page">3 Years</button></nav>';
+      bookView.querySelector("#bjBookCollectionsSpread").insertAdjacentHTML("afterend",'<div class="bj-book-spread bj-j3-spread" id="bjBookThreeYearSpread" hidden><section class="bj-book-page bj-book-writing"><div class="bj-book-page-inner">'+navigation+'<h1>Three-Year Journal</h1><div id="bjThreeYearQuestion"></div></div></section><section class="bj-book-page bj-book-recorded"><div class="bj-book-page-inner" id="bjThreeYearAnswers"></div></section></div>');
+    }
     // Arrange the real writable fields on paper, not on a fixed background.
     const daily=bookView.querySelector("#bjBookDailySpread"),left=daily.querySelector(".bj-daily-left .bj-book-page-inner"),right=daily.querySelector(".bj-daily-right .bj-book-page-inner");
     left.append(daily.querySelector(".bj-daily-note"));
@@ -543,6 +548,7 @@
       clearTimeout(saveTimer);if(illustrated)saveTimer=setTimeout(()=>save(),800);
     });
     main.appendChild(bookView);
+    window.LifeRPGThreeYearJournal?.bind?.();
     // The historical illustrated layout remains opt-in.
     return bookView;
   }
@@ -633,7 +639,7 @@
       if(locked&&!value.trim())return "";
       const content=locked
         ? '<div class="bj-book-answer"><p>'+htmlEscape(value)+'</p></div><small>Saved previously · read only</small>'
-        : '<textarea id="bjBookPrompt-'+field+'" data-bj-prompt="'+field+'" rows="3" maxlength="2400" spellcheck="true" placeholder="'+htmlEscape(hint)+'">'+htmlEscape(value)+'</textarea>'+
+        : '<textarea id="bjBookPrompt-'+field+'" data-bj-prompt="'+field+'" rows="3" maxlength="'+(field==="yearQuestion"?Math.max(12000,value.length):2400)+'" spellcheck="true" placeholder="'+htmlEscape(hint)+'">'+htmlEscape(value)+'</textarea>'+
           '<small data-bj-prompt-status="'+field+'" aria-live="polite">'+(value?'Saved':'Optional · no pressure')+'</small>'+previewMarkup(field,key,value);
       return '<section class="bj-book-prompt-card" data-bj-field="'+field+'">'+
         '<label'+(locked?'':' for="bjBookPrompt-'+field+'"')+'><span aria-hidden="true">'+icon+'</span>'+
@@ -787,7 +793,7 @@
     };
     const entry=entryFor(activeDay), extras=extraValues(activeDay);
     const overview=paginateOverview(paperGroups(activeDay));
-    const rows=[{id:"reflection",text:noteFor(activeDay)},...PROMPTS.map(([field,,label])=>({id:"prompts",label:field==="yearQuestion"?(entry.yearQuestionPrompt||label):label,text:entry[field]})),{id:"thought",label:"Thought Untangler",text:entry.thoughtUntangler},...EXTRA_FIELDS.map((field,i)=>({id:"extras",label:["Focus for today","Today I will…","Little moments that made me happy"][i],text:extras[field]})),...(window.LifeRPGPersonalWriting?.readingRows(entry)||[]).map(row=>({...row,id:"writing"}))].filter(row=>String(row.text||"").trim());
+    const rows=[{id:"reflection",text:noteFor(activeDay)},...PROMPTS.map(([field,,label])=>({id:"prompts",label:field==="yearQuestion"?(journal.reflectionPromptFor?.(field,activeDay)||entry.yearQuestionPrompt||label):label,text:entry[field]})),{id:"thought",label:"Thought Untangler",text:entry.thoughtUntangler},...EXTRA_FIELDS.map((field,i)=>({id:"extras",label:["Focus for today","Today I will…","Little moments that made me happy"][i],text:extras[field]})),...(window.LifeRPGPersonalWriting?.readingRows(entry)||[]).map(row=>({...row,id:"writing"}))].filter(row=>String(row.text||"").trim());
     const reflection=paginate("My reflection",design()?.ordered(activeDay,"right",rows)||rows);
     readPages=[overview[0],reflection[0],...overview.slice(1),...reflection.slice(1)];
     drawPersonalSpread();
@@ -862,7 +868,7 @@
     return true;
   }
   function showChapter(target){
-    if(!["daily","weekly","monthly","collections"].includes(target))return false;
+    if(!["daily","weekly","monthly","collections","three-year"].includes(target)||(target==="three-year"&&!window.LifeRPGThreeYearJournal))return false;
     if(!leaveEdit())return false;
     chapter=target;
     if(!activeWeek)activeWeek=monday(activeDay||today());
@@ -872,6 +878,7 @@
     view.querySelector("#bjBookWeeklySpread").hidden=chapter!=="weekly";
     view.querySelector("#bjBookMonthlySpread").hidden=chapter!=="monthly";
     view.querySelector("#bjBookCollectionsSpread").hidden=chapter!=="collections";
+    const threeYear=get("bjBookThreeYearSpread");if(threeYear)threeYear.hidden=chapter!=="three-year";
     view.querySelectorAll("[data-bj-chapter]").forEach(button=>{
       if(button.dataset.bjChapter===chapter)button.setAttribute("aria-current","page");
       else button.removeAttribute("aria-current");
@@ -880,6 +887,7 @@
     if(chapter==="weekly")renderWeek();
     if(chapter==="monthly")renderMonth();
     if(chapter==="collections")renderCollections();
+    if(chapter==="three-year")window.LifeRPGThreeYearJournal?.render?.(activeDay||today());
     return true;
   }
   function changeWeek(target){
@@ -958,19 +966,19 @@
       if(!save()){app.showView?.("bullet-journal");return;}
     }
     if(e?.detail?.view==="bullet-journal"&&activeDay&&!editing){
-      if(chapter==="weekly")renderWeek();else if(chapter==="monthly")renderMonth();else if(chapter==="daily")renderDay();
+      if(chapter==="weekly")renderWeek();else if(chapter==="monthly")renderMonth();else if(chapter==="daily")renderDay();else if(chapter==="three-year")window.LifeRPGThreeYearJournal?.render?.();
     }
     if(e?.detail?.view==="bullet-journal")scheduleReadLayout();
     if(e?.detail?.view==="bullet-journal"&&!activeDay){
       activeDay=today();activeWeek=monday(activeDay);activeMonth=monthStart(activeDay);renderDay();showChapter("daily");
     }
   });
-  for(const event of ["life-rpg:state-persisted","life-rpg:render","life-rpg:health-journal-changed"])window.addEventListener(event,()=>{updateOverview();refreshPeriod();});
-  document.addEventListener("life-rpg:cloud-status",()=>{updateOverview();refreshPeriod();});
+  for(const event of ["life-rpg:state-persisted","life-rpg:render","life-rpg:health-journal-changed"])window.addEventListener(event,()=>{updateOverview();refreshPeriod();if(chapter==="three-year"&&bookView?.classList.contains("active"))window.LifeRPGThreeYearJournal?.render?.();});
+  document.addEventListener("life-rpg:cloud-status",()=>{updateOverview();refreshPeriod();if(chapter==="three-year"&&bookView?.classList.contains("active"))window.LifeRPGThreeYearJournal?.render?.();});
   window.addEventListener("resize",scheduleReadLayout);
   document.fonts?.ready.then(scheduleReadLayout);
   window.addEventListener("beforeunload",e=>{if(dirty||pendingPrompts.size||pendingExtras.size){e.preventDefault();e.returnValue="";}});
   if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",initialize,{once:true});
   else initialize();
-  window.LifeRPGBulletJournalBook={version:VERSION,projectDay,projectPeriod,isoWeekKey,open,openReflection,openWeekly,openMonth,openCollections,close,save,changeDate,changeWeek,changeMonth,showChapter,getDate:()=>activeDay,getWeek:()=>activeWeek,getMonth:()=>activeMonth,getChapter:()=>chapter,refreshDesign:()=>{design()?.apply(activeDay,get("bjBookDailySpread"));updateOverview();},openAtelier:()=>{beginEdit();window.LifeRPGJournalAtelier?.openCurrent?.();}};
+  window.LifeRPGBulletJournalBook={version:VERSION,projectDay,projectPeriod,isoWeekKey,open,openReflection,openWeekly,openMonth,openCollections,openThreeYear:(date=today())=>{if(!open(date))return false;return showChapter("three-year");},close,save,changeDate,changeWeek,changeMonth,showChapter,getDate:()=>activeDay,getWeek:()=>activeWeek,getMonth:()=>activeMonth,getChapter:()=>chapter,refreshDesign:()=>{design()?.apply(activeDay,get("bjBookDailySpread"));updateOverview();},openAtelier:()=>{beginEdit();window.LifeRPGJournalAtelier?.openCurrent?.();}};
 })();

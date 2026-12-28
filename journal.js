@@ -366,9 +366,15 @@
         return;
       }
       const idx = Number(picker.value);
-      entry.yearQuestionPrompt = idx >= 0 && idx < YEAR_QUESTION_ALTERNATIVES.length ? YEAR_QUESTION_ALTERNATIVES[idx] : "";
-      entry.updatedAt = Date.now();
-      app.saveState({source:"journal-question-choice",suppressUiRefresh:true});
+      const chosen=idx >= 0 && idx < YEAR_QUESTION_ALTERNATIVES.length ? YEAR_QUESTION_ALTERNATIVES[idx] : null;
+      if(window.LifeRPGThreeYearJournal){
+        try{window.LifeRPGThreeYearJournal.applyQuestions([{day:date.slice(5),question:chosen}]);}
+        catch(error){app.showToast?.(error.message);showQuestionPicker(mode,entry);return;}
+      }else{
+        entry.yearQuestionPrompt=chosen||"";
+        entry.updatedAt=Date.now();
+        app.saveState({source:"journal-question-choice",suppressUiRefresh:true});
+      }
       if (mode === "day") syncYearQuestionDayField(entry);
       else {
         const prompt = yearQuestionForDate(date);
@@ -608,6 +614,8 @@
     showQuestionPicker("reflection", entry);
     if (els.reflectionTextarea) {
       els.reflectionTextarea.value = entry[field] || "";
+      if(field==="yearQuestion")els.reflectionTextarea.maxLength=Math.max(12000,els.reflectionTextarea.value.length);
+      else els.reflectionTextarea.maxLength=2400;
       els.reflectionTextarea.placeholder = field === "gratitude" ? "Tiny things count…" : field === "smallWin" ? "What deserves credit?" : field === "yearQuestion" ? "Type it — or tap Speak answer and just talk…" : "You don't have to solve it here…";
       renderReflectionRewardMeter();
       setTimeout(() => els.reflectionTextarea.focus(), 30);
@@ -622,8 +630,8 @@
     const entry = entryFor(date, true);
     const value = cleanText(rawText);
     if (entry[field] === value || (!entry[field] && !value)) return {ok:true,unchanged:true};
-    entry[field] = value;
     if (field === "yearQuestion" && !entry.yearQuestionPrompt) entry.yearQuestionPrompt = yearQuestionForDate(date);
+    entry[field] = value;
     entry.updatedAt = Date.now();
     const rewards = maybeAwardReflectionRewards(date, entry);
     if (app.saveState({source:"journal-book-reflection-"+field,suppressUiRefresh:true}) === false) {
@@ -636,6 +644,7 @@
   function saveReflectionField() {
     if (!reflectionField || !els.reflectionTextarea) return;
     const entry = entryFor(reflectionDate, true);
+    if(reflectionField==="yearQuestion"&&!entry.yearQuestionPrompt&&cleanText(els.reflectionTextarea.value))entry.yearQuestionPrompt=yearQuestionForDate(reflectionDate);
     entry[reflectionField] = cleanText(els.reflectionTextarea.value);
     entry.updatedAt = Date.now();
     entry.lastReflectionCompanionId = reflectionCompanion.id;
@@ -675,6 +684,7 @@
     if (!els.dayYearQuestion) return;
     const unlocked = reflectionFieldUnlocked("yearQuestion");
     els.dayYearQuestion.value = entry.yearQuestion || "";
+    els.dayYearQuestion.maxLength=Math.max(12000,els.dayYearQuestion.value.length);
     els.dayYearQuestion.disabled = !unlocked;
     els.dayYearQuestion.closest("label")?.classList.toggle("is-talent-locked", !unlocked);
     if (els.dayYearQuestionPrompt && editingDate) {
@@ -715,7 +725,11 @@
     entry.gratitude = cleanText(els.dayGratitude?.value);
     entry.smallWin = cleanText(els.daySmallWin?.value);
     entry.hardThing = cleanText(els.dayHardThing?.value);
-    if (reflectionFieldUnlocked("yearQuestion")) entry.yearQuestion = cleanText(els.dayYearQuestion?.value);
+    if (reflectionFieldUnlocked("yearQuestion")) {
+      const answer=cleanText(els.dayYearQuestion?.value);
+      if(answer&&!entry.yearQuestionPrompt)entry.yearQuestionPrompt=yearQuestionForDate(editingDate);
+      entry.yearQuestion=answer;
+    }
     entry.updatedAt = Date.now();
     const rewards = maybeAwardReflectionRewards(editingDate, entry);
     app.saveState({ source: "journal-day-edit" });
@@ -1161,6 +1175,8 @@
   function yearQuestionForDate(dateKeyValue = todayKey()) {
     const date = typeof dateKeyValue === "string" ? dateFromKey(dateKeyValue) : dateKeyValue;
     const key = typeof dateKeyValue === "string" ? dateKeyValue : localDateKey(date);
+    const j3=window.LifeRPGThreeYearJournal?.promptForDate?.(key);
+    if(j3)return j3;
     const saved = entryFor(key, false)?.yearQuestionPrompt;
     return (typeof saved === "string" && saved.trim()) || window.LifeRPGYearJournalQuestions?.questionForDate?.(date)
       || "What feels worth noticing about today?";
@@ -1183,7 +1199,7 @@
       select.innerHTML = `<option value="-1">Original dated question</option>` + YEAR_QUESTION_ALTERNATIVES.map((question,i) => `<option value="${i}">${esc(question)}</option>`).join("");
       anchor.insertAdjacentElement("afterend",select);
     }
-    const index = YEAR_QUESTION_ALTERNATIVES.indexOf(entry.yearQuestionPrompt || "");
+    const index = YEAR_QUESTION_ALTERNATIVES.indexOf(yearQuestionForDate(reflection?reflectionDate:editingDate));
     select.value = String(index);
     select.hidden = Boolean(cleanText(entry.yearQuestion));
     select.disabled = Boolean(cleanText(entry.yearQuestion));

@@ -1,0 +1,31 @@
+/* J3 · a paper spread matching the Rose & Linen journal, without fixed-height text. */
+#view-bullet-journal .bj-j3-spread{grid-template-columns:minmax(0,.82fr) minmax(0,1.18fr);min-width:0;max-width:1180px;height:auto;max-height:none;overflow:visible;box-sizing:border-box;background:#c9a6ae;padding:5px;gap:2px;border-radius:9px}
+#view-bullet-journal .bj-j3-spread[hidden]{display:none!important}
+#view-bullet-journal .bj-j3-spread .bj-book-page{min-width:0;background:#fcf8f2;color:#403735;overflow:visible}
+#view-bullet-journal .bj-j3-spread .bj-book-page-inner{min-width:0;max-width:100%;height:auto;max-height:none;overflow:visible;gap:12px;padding:clamp(16px,2.4vw,32px);font:500 .9rem/1.5 Quicksand,system-ui,sans-serif}
+#view-bullet-journal .bj-j3-spread h1{font:400 clamp(1.7rem,2.4vw,2.3rem)/1.15 "DM Serif Display",Georgia,serif;color:#403735;margin:4px 0}
+#view-bullet-journal .bj-j3-spread h2{font:400 1.5rem/1.2 "DM Serif Display",Georgia,serif;color:#684953;margin:6px 0 12px}
+#view-bullet-journal .bj-j3-spread h3{font:500 1.05rem Quicksand,system-ui,sans-serif;color:#684953;margin:0}
+#view-bullet-journal .bj-j3-spread :is(button,input,select){min-width:0;max-width:100%;background:#fffaf6;color:#493b3e;border:1px solid #d5b9ba;border-radius:7px;padding:7px 10px;font:500 .84rem Quicksand,system-ui,sans-serif;box-sizing:border-box}
+#view-bullet-journal .bj-j3-spread button{cursor:pointer}
+#view-bullet-journal .bj-j3-spread button:disabled{opacity:.5;cursor:default}
+#view-bullet-journal .bj-j3-spread [aria-current=page]{background:#f1e1e4;color:#79505d}
+#view-bullet-journal :is(.bj-j3-date-nav,.bj-j3-actions,.bj-j3-answer-head){display:flex;flex-wrap:wrap;align-items:center;gap:7px}
+#view-bullet-journal .bj-j3-date-nav input{flex:1}
+#view-bullet-journal .bj-j3-question{font:400 clamp(1.3rem,2vw,1.75rem)/1.45 "DM Serif Display",Georgia,serif;white-space:pre-wrap;overflow-wrap:anywhere;border-block:1px solid #d6b8bf;padding:18px 0;margin:8px 0 14px}
+#view-bullet-journal .bj-j3-hint{font:500 .8rem/1.6 Quicksand,system-ui,sans-serif;color:#77645f;white-space:pre-wrap;margin:8px 0}
+#view-bullet-journal .bj-j3-link{border-top:1px dashed #d6b8bf;padding-top:14px;margin-top:22px}
+#view-bullet-journal .bj-j3-link p{overflow-wrap:anywhere}
+#view-bullet-journal .bj-j3-answer-head{justify-content:space-between}
+#view-bullet-journal .bj-j3-answer{padding:12px 0 16px;border-bottom:1px dashed #d6b8bf;min-width:0}
+#view-bullet-journal .bj-j3-answer header{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+#view-bullet-journal .bj-j3-answer header h3{font:400 1.45rem "DM Serif Display",Georgia,serif;color:#684953}
+#view-bullet-journal .bj-j3-answer header small{font-size:.75rem;color:#77645f}
+#view-bullet-journal .bj-j3-original{font:500 .85rem/1.45 Quicksand,system-ui,sans-serif;color:#79505d;white-space:pre-wrap;overflow-wrap:anywhere}
+#view-bullet-journal .bj-j3-answer-text{min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;color:#403735;font:400 1rem/1.6 Quicksand,system-ui,sans-serif}
+#view-bullet-journal .bj-j3-answer-text :is(p,li,blockquote){max-width:100%;overflow-wrap:anywhere}
+#view-bullet-journal .bj-j3-answer-text p{margin:8px 0}
+.bj-j3-import-preview{display:grid;gap:6px;max-height:45dvh;overflow:auto}
+.bj-j3-import-preview label{display:grid;grid-template-columns:auto minmax(0,1fr);gap:5px 8px;padding:9px;border-bottom:1px solid #e4d8ce;overflow-wrap:anywhere}
+.bj-j3-import-preview label span{grid-column:2;white-space:pre-wrap;font-size:.84rem}
+@media(max-width:780px){#view-bullet-journal .bj-j3-spread{grid-template-columns:minmax(0,1fr);padding:4px;max-width:100%}#view-bullet-journal .bj-j3-spread .bj-book-page-inner{padding:15px}#view-bullet-journal .bj-j3-spread .bj-book-chapter-tabs{display:flex;flex-wrap:wrap;gap:4px}}

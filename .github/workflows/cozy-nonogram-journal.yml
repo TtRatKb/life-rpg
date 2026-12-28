@@ -12,6 +12,9 @@ on:
       - "bullet-journal-book.js"
       - "bullet-journal-atelier.js"
       - "journal-page-design.*"
+      - "journal-three-year.*"
+      - "journal-personal-writing.js"
+      - "tests/test_journal_three_year_j3.cjs"
       - "habits.js"
       - "bullet-journal-habit-tracker.*"
       - "bullet-journal-monthly.*"
@@ -58,6 +61,8 @@ jobs:
         run: node tests/test_journal_page_design.cjs
       - name: Test J2 canonical Habit status and reward safety
         run: node tests/test_journal_habit_j2.cjs
+      - name: Test J3 dated questions, import and data safety
+        run: node tests/test_journal_three_year_j3.cjs
       - name: Install focused browser test dependencies
         run: |
           python -m pip install playwright
@@ -68,3 +73,5 @@ jobs:
         run: PYTHONPATH=tests python -m unittest test_journal_book_browser.JournalBookBrowserTests.test_j1_design_themes_layout_decorations_and_long_entry
       - name: Test J2 journal and native Habit sync, wheel, mood pixels and reload
         run: PYTHONPATH=tests python -m unittest test_journal_book_browser.JournalBookBrowserTests.test_j2_habit_week_month_wheel_pixels_and_native_sync
+      - name: Test J3 multi-year answers, question replacement, import and reload
+        run: PYTHONPATH=tests python -m unittest test_journal_book_browser.JournalBookBrowserTests.test_j3_three_year_questions_answers_import_and_reload

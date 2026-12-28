@@ -3,7 +3,7 @@
   "use strict";
   const SCHEMA="life-rpg-personal-journal-v1";
   const SECTIONS={accomplishments:"Accomplishments",highlights:"Highlights",onMyMind:"On my mind",insights:"Insights",ideas:"Ideas"};
-  const FIELD_LABELS={reflection:"Notes & thoughts",...SECTIONS,promptAnswers:"Prompt answers",taskSuggestions:"Task suggestions · not tasks"};
+  const FIELD_LABELS={reflection:"Notes & thoughts",...SECTIONS,promptAnswers:"Prompt answers",yearQuestion:"Three-Year Journal answer",taskSuggestions:"Task suggestions · not tasks"};
   const BUILTINS=[
     ["checkout","Quick Check-out",["What did I accomplish today?","What is still on my mind?","What can wait until tomorrow?"]],
     ["daily","Daily Reflection",["How did today feel?","What went well, even in a small way?","What did I learn?"]],
@@ -16,6 +16,7 @@
   const copy=v=>JSON.parse(JSON.stringify(v));
   const nonempty=v=>typeof v==="string"&&v.trim()!=="";
   const clean=v=>v.trim().replace(/\r\n?/g,"\n");
+  const localToday=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");};
   function validDate(v){
     if(typeof v!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(v))return false;
     const d=new Date(v+"T12:00:00");return Number.isFinite(+d)&&d.getFullYear()===Number(v.slice(0,4))&&d.getMonth()+1===Number(v.slice(5,7))&&d.getDate()===Number(v.slice(8,10));
@@ -29,7 +30,7 @@
     const unknown=(obj,allowed,path)=>{for(const key of Object.keys(obj))if(!allowed.includes(key))warnings.push("Ignored "+path+key);};
     const string=(v,path,max=4000,preserve=false)=>{if(typeof v!=="string")throw Error(path+" must be text.");if(v.length>max)throw Error(path+" is too long (max "+max+").");return preserve?v:clean(v);};
     const array=(v,path)=>{if(!Array.isArray(v)||v.length>50)throw Error(path+" must be an array of at most 50 items.");return v;};
-    unknown(raw,["schema","date","reflection","sections","promptAnswers","taskSuggestions"],"");
+    unknown(raw,["schema","date","reflection","sections","promptAnswers","yearQuestion","taskSuggestions"],"");
     if(own(raw,"reflection")){const v=string(raw.reflection,"reflection",60000,true);if(nonempty(v))out.reflection=v;}
     if(own(raw,"sections")){
       if(!record(raw.sections))throw Error("sections must be an object.");
@@ -50,6 +51,13 @@
         }
         if(!question&&nonempty(answer))throw Error(path+" needs a question.");return nonempty(answer)?item:null;
       }).filter(Boolean);if(items.length)out.promptAnswers=items;
+    }
+    if(own(raw,"yearQuestion")){
+      const value=raw.yearQuestion;if(!record(value))throw Error("yearQuestion must contain question and answer.");
+      unknown(value,["question","answer"],"yearQuestion.");
+      const question=string(value.question,"yearQuestion.question",2000,true),answer=string(value.answer,"yearQuestion.answer",12000,true);
+      if(!nonempty(question))throw Error("yearQuestion requires the exact question.");
+      if(nonempty(answer))out.yearQuestion={question,answer};
     }
     if(own(raw,"taskSuggestions")){
       const items=array(raw.taskSuggestions,"taskSuggestions").map((v,i)=>{
@@ -123,8 +131,25 @@
       }
       next[field]=after;shown.push({field,before,after});
     }
-    if(JSON.stringify(next).length+reflection.length>300000)throw Error("This day exceeds the journal storage limit. Keep your existing entry and import fewer areas.");
-    return {reflection,next,shown,conflicts};
+    let yearAnswer;
+    if(payload.yearQuestion){
+      const incoming=payload.yearQuestion;
+      const before=nonempty(entry?.yearQuestion)?{question:entry.yearQuestionPrompt||window.LifeRPGThreeYearJournal?.promptForDate?.(payload.date)||window.LifeRPGJournal?.reflectionPromptFor?.("yearQuestion",payload.date),answer:entry.yearQuestion}:null;
+      if(before&&before.question!==incoming.question)throw Error("The existing Three-Year answer belongs to a different question. Deselect this field or import it as a regular prompt answer; the original is preserved.");
+      yearAnswer=incoming;
+      if(before){
+        if(before.answer===incoming.answer)yearAnswer=before;
+        else if(mode==="append")yearAnswer={question:before.question,answer:before.answer+"\n\n"+incoming.answer};
+        else if(mode==="merge"){
+          const choice=decide("yearQuestion",FIELD_LABELS.yearQuestion,before,incoming);
+          yearAnswer=choice==="old"?before:choice==="new"?incoming:{question:before.question,answer:before.answer+"\n\n"+incoming.answer};
+        }
+      }
+      if(yearAnswer.answer.length>Math.max(12000,before?.answer.length||0))throw Error("Three-Year answer exceeds the 12,000-character limit.");
+      shown.push({field:"yearQuestion",before,after:yearAnswer});
+    }
+    if(JSON.stringify(next).length+reflection.length+(yearAnswer?.answer.length||0)>300000)throw Error("This day exceeds the journal storage limit. Keep your existing entry and import fewer areas.");
+    return {reflection,next,shown,conflicts,yearAnswer};
   }
   const app=()=>window.LifeRPGApp;
   const account=()=>window.LifeRPGCloudStatus?.snapshot()?.uid||null;
@@ -160,7 +185,8 @@
   const formatted=v=>Array.isArray(v)?v.map(formatItem).join("\n\n"):record(v)?formatItem(v):String(v??"");
   function copyPrompt(day,root){
     const contract={schema:SCHEMA,date:day,reflection:"...",sections:Object.fromEntries(Object.keys(SECTIONS).map(k=>[k,["..."]])),promptAnswers:[{question:"...",answer:"..."}],taskSuggestions:[{title:"...",action:"create",dueDate:"YYYY-MM-DD",durationMinutes:20,project:"..."}]};
-    return "Ich diktiere meinen Tagesabschluss. Verwende nur meine eigenen Aussagen, nicht deine bisherigen Ratschläge. Formuliere eine natürliche persönliche Reflexion in meiner Sprache und Ich-Perspektive. Extrahiere nur ausdrücklich genannte Erfolge, schöne Momente, offene Gedanken, Erkenntnisse, Ideen und konkrete neue oder erledigte Aufgaben. Dezente Markdown-Formatierung ist erlaubt (Überschriften, Hervorhebungen, Listen); keine ungefragten Emojis. Keine Erfindungen, keine künstliche Positivität, keine Wiederholung zur künstlichen Verlängerung. Ideen sind keine Aufgaben. Unbekannte oder leere Felder weglassen; keine Fristen, Dauern oder IDs erfinden. action ist create oder complete. promptId nur bei tatsächlich vorgegebener stabiler ID verwenden. Gib ausschließlich ein gültiges JSON-Objekt für "+day+" nach diesem Vertrag aus:\n"+JSON.stringify(contract,null,2)+"\nBekannte Prompt-IDs (optional):\n"+allCollections(root).flatMap(c=>list(c.questions).map(q=>q.id+": "+q.question)).join("\n");
+    if(window.LifeRPGThreeYearJournal&&window.LifeRPGJournal?.isReflectionUnlocked?.("yearQuestion"))contract.yearQuestion={question:window.LifeRPGThreeYearJournal.promptForDate(day),answer:"..."};
+    return "Ich diktiere meinen Tagesabschluss. Verwende nur meine eigenen Aussagen, nicht deine bisherigen Ratschläge. Formuliere eine natürliche persönliche Reflexion in meiner Sprache und Ich-Perspektive. Extrahiere nur ausdrücklich genannte Erfolge, schöne Momente, offene Gedanken, Erkenntnisse, Ideen und konkrete neue oder erledigte Aufgaben. Dezente Markdown-Formatierung ist erlaubt (Überschriften, Hervorhebungen, Listen); keine ungefragten Emojis. Keine Erfindungen, keine künstliche Positivität, keine Wiederholung zur künstlichen Verlängerung. Ideen sind keine Aufgaben. Unbekannte oder leere Felder weglassen; keine Fristen, Dauern oder IDs erfinden. action ist create oder complete. promptId nur bei tatsächlich vorgegebener stabiler ID verwenden. yearQuestion ausschließlich bei einer ausdrücklich diktierten Antwort auf die exakt angegebene Three-Year-Frage aufnehmen; sonst weglassen. Gib ausschließlich ein gültiges JSON-Objekt für "+day+" nach diesem Vertrag aus:\n"+JSON.stringify(contract,null,2)+"\nBekannte Prompt-IDs (optional):\n"+allCollections(root).flatMap(c=>list(c.questions).map(q=>q.id+": "+q.question)).join("\n");
   }
   // Dialog UI: native controls, no HTML from imported content.
   function el(tag,text,attrs={}){
@@ -206,6 +232,11 @@
           legend.append(field(FIELD_LABELS[key],check));wrap.append(legend);
           let read;
           if(key==="reflection"){const t=area(value,6);wrap.append(t);read=()=>t.value;}
+          else if(key==="yearQuestion"){
+            const question=input(value.question),answer=area(value.answer,5);
+            wrap.append(field("Exact Three-Year question",question),field("Answer",answer));read=()=>({question:question.value,answer:answer.value});
+            if(!window.LifeRPGJournal?.isReflectionUnlocked?.("yearQuestion")){check.checked=false;check.disabled=true;wrap.append(el("small","Existing 365 Question unlock required; this field will not be imported."));}
+          }
           else if(own(SECTIONS,key)){
             const fields=value.map(v=>area(v,2));for(const t of fields)wrap.append(t);read=()=>fields.map(t=>t.value);
           }else{
@@ -243,6 +274,7 @@
         const receipt=await fingerprint(p);if(!d.open||serial!==previewSerial)return;
         hash=receipt;
         if(list(dataOf(entry).importReceipts).includes(hash)){status.textContent="This exact selected content was already imported. Nothing changed.";return;}
+        if(p.yearQuestion&&(!window.LifeRPGJournal?.isReflectionUnlocked?.("yearQuestion")||p.date>localToday()))throw Error("Three-Year answers require the existing unlock and a non-future date.");
         plan=makePlan(entry,p,mode.value,choices);
         result.append(el("h3","Result for "+p.date));
         for(const conflict of plan.conflicts){
@@ -267,6 +299,10 @@
         if(list(dataOf(entry).importReceipts).includes(hash)){status.textContent="Already imported.";apply.disabled=true;return;}
         const next=nextEntry(entry,selectedPayload.date);
         if(selectedPayload.reflection)next.bookNote=plan.reflection;
+        if(plan.yearAnswer){
+          if(!window.LifeRPGJournal?.isReflectionUnlocked?.("yearQuestion"))throw Error("The existing unlock is required.");
+          next.yearQuestion=plan.yearAnswer.answer;next.yearQuestionPrompt=plan.yearAnswer.question;
+        }
         next.personalJournalV1={...plan.next,importReceipts:[...list(plan.next.importReceipts),hash]};
         transaction(root,uid,selectedPayload.date,expected,next,"journal-personal-import");
         d.close();onSaved?.(selectedPayload.date);
