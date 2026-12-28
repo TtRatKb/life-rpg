@@ -695,6 +695,8 @@
         return;
       }
 
+      const bookGarden = event.target.closest?.("[data-daily-book-garden]");
+      if (bookGarden) return window.LifeRPGKnowledgeWorkshop?.openBookNotes?.(bookGarden.dataset.dailyBookGarden);
       const nativeAction = event.target.closest?.("[data-daily-native]");
       if (nativeAction) {
         window.LifeRPGNativeActions?.launchQuest?.(nativeAction.dataset.dailyNative, { origin: "daily", slot: nativeAction.dataset.dailyNativeSlot || "" });
@@ -1315,7 +1317,7 @@
       if (!book) return unavailablePickMarkup(pick, slot, "This book is no longer in the Library. Reroll this card to replace it.");
       const completion = pickCompletion(pick);
       const done = completion.done;
-      if (!isEligibleBook(book) && !done) return unavailablePickMarkup(pick, slot, "This book is no longer available for reading. Reroll this card to replace it.");
+      if ((!isEligibleBook(book) || intentExclusion("book",book,todayRecord()?.checkIn||{})) && !done) return unavailablePickMarkup(pick, slot, "This book is no longer available for reading. Reroll this card to replace it.");
       const progress = bookProgress(book);
       const role = bookRoleMeta(book.role);
       const goal = pick.bookGoal || bookGoal(book, pick.slot, todayRecord()?.checkIn || {});
@@ -1343,6 +1345,7 @@
           </div>
           <div class="daily-pick-actions-v14">
             <button class="primary-button" data-daily-book-log="${escAttr(book.id)}" data-daily-book-goal-type="${escAttr(goal.type)}" data-daily-book-goal-amount="${Number(goal.amount || 0)}" type="button">${done ? "Log more" : "Log this reading"}</button>
+            ${book.role!=="fun" && book.role ? `<button class="secondary-button" data-daily-book-garden="${escAttr(book.id)}" type="button">Knowledge Garden</button>`:""}
             <button class="secondary-button" data-daily-swap="${escAttr(pick.slot)}" type="button">↻ Swap</button>
           </div>
         </article>`;
@@ -2334,11 +2337,17 @@
       if(area.every(x=>x==="digital-clutter") && !/file|digital/.test(label))return "different home area";
     }
     if(category==="home" && /sort \/ declutter files/.test(label) && !detail.home?.areas?.includes("digital-clutter"))return "digital review not requested";
+    if(category==="reading") {
+      const pref=detail.reading;
+      const isFun=type==="book"?(item.role||"fun")==="fun":sourceRealm(type,item)==="Hobbies";
+      if(pref?.extra==="no")return "no additional reading requested";
+      if(isFun && app.getState().bookLibrary?.eveningFunRoutine===true && pref?.extra!=="yes")return "usual evening fun reading — no extra suggestion requested";
+    }
     if(type==="book") {
       const pref=detail.reading;
       if(pref?.purpose && (item.role||"fun")!==pref.purpose)return "different reading purpose";
-      if(pref?.extra==="no")return "no additional reading requested";
     }
+    if(type==="quest" && category==="reading" && detail.reading?.purpose)return "use a concrete book for the selected purpose";
     if(type==="game"){
       const pref=detail.gaming;
       if(pref?.kind==="familiar" && item.status==="backlog")return "new game, not familiar";
@@ -2437,7 +2446,7 @@
   }
 
   function isEligibleBook(book) {
-    if (!book?.id || !book.title || !(["reading","paused"].includes(book.status) || (["owned","want"].includes(book.status) && (book.ownership === "owned" || (book.status === "owned" && book.ownership !== "unowned"))))) return false;
+    if (!book?.id || !book.title || !(book.status==="reading" || (["owned","want"].includes(book.status) && (book.ownership === "owned" || (book.status === "owned" && book.ownership !== "unowned"))))) return false;
     if (!book.kind || book.kind === "book") return !(Number(book.totalPages) > 0 && Number(book.currentPage) >= Number(book.totalPages));
     const volumes = book.kind !== "fanfiction" && book.progressUnit === "volumes";
     const current = Number(volumes ? book.currentVolume : book.currentChapter) || 0;
@@ -2618,7 +2627,7 @@
   function candidateMinutes(type,item,slot,checkIn) {
     if (type === "book") {
       const goal=bookGoal(item,slot,checkIn);
-      return goal.type==="minutes"?goal.amount:goal.type==="pages"?goal.amount*2:25;
+      return bookGoalMinutes(goal);
     }
     if (type === "game") return gameGoal(item,slot,checkIn).minutesEstimate || 0;
     if (type === "adventure") return adventureGoal(item,slot,checkIn).minutes;
@@ -2670,7 +2679,7 @@
     if (type === "book") {
       const bookRole = item?.role || "fun";
       if (slot === "focus") return ["knowledge", "growth", "japanese", "work"].includes(bookRole);
-      if (slot === "joy") return ["fun", "growth", "japanese"].includes(bookRole);
+      if (slot === "joy") return ["fun", "growth", "japanese"].includes(bookRole) || (bookRole==="knowledge" && checkIn.intent?.detail?.reading?.purpose==="knowledge");
       return bookRole !== "work";
     }
     if (type === "game") {
@@ -2855,7 +2864,8 @@
       } else if (candidate.sourceType === "series") {
         if (previous.seriesEpisodeId === window.LifeRPGSeries.nextEpisode(candidate.item)?.id && previous.seriesCycleId === candidate.item.activeCycleId) return previous;
       } else if (pickEstimatedMinutes(previous,candidate.item)<=candidateMinutes(candidate.sourceType,candidate.item,slot,checkIn) &&
-        (candidate.sourceType!=="quest" || JSON.stringify(previous.questContext||null)===JSON.stringify(concreteQuestContext(candidate.item,checkIn)))) {
+        (candidate.sourceType!=="quest" || JSON.stringify(previous.questContext||null)===JSON.stringify(concreteQuestContext(candidate.item,checkIn))) &&
+        (candidate.sourceType!=="book" || JSON.stringify(previous.bookGoal||null)===JSON.stringify(bookGoal(candidate.item,slot,checkIn)))) {
         const reason=intentReason(candidate.sourceType,candidate.item,checkIn,candidateMinutes(candidate.sourceType,candidate.item,slot,checkIn));
         return reason?{...previous,reason}:previous;
       }
@@ -3135,7 +3145,7 @@
     const capacity = effectiveCapacity(checkIn);
     const demand = bookDemand(book);
     const goal = bookGoal(book, slot, checkIn);
-    const duration = goal.type === "minutes" ? goal.amount : goal.type === "pages" ? goal.amount * 2 : goal.type === "chapter" ? 25 : 20;
+    const duration = bookGoalMinutes(goal);
     const timeBudget = TIME_BUDGET[checkIn.time] || 30;
     const days = daysSinceTimestamp(book.lastReadAt || book.startedAt || book.createdAt);
     const progress = bookProgress(book) || 0;
@@ -3373,56 +3383,47 @@
     const role = book.role || "fun";
     let demand = ({ fun: 0.7, growth: 0.9, knowledge: 1.15, japanese: 1.2, work: 1.35 })[role] ?? 0.9;
     if (book.source === "audio") demand -= 0.2;
+    if (book.readingEffort==="low") demand=0.65;
+    else if (book.readingEffort==="medium") demand=1;
+    else if (book.readingEffort==="high") demand=1.55;
     return clamp(demand, 0.2, 2.2);
   }
 
+  function bookGoalMinutes(goal) {
+    return Math.max(1,Number(goal?.minutesEstimate)|| (goal?.type==="minutes"?Number(goal.amount||0):goal?.type==="pages"?Number(goal.amount||0)*2:25));
+  }
+
   function bookGoal(book, slot, checkIn) {
-    const preferred = book.preferredGoal || "auto";
-    const budget = TIME_BUDGET[checkIn.time] || 30;
+    const budget = TIME_BUDGET[checkIn.time] ?? 30;
     const capacity = effectiveCapacity(checkIn);
     const gentle = slot === "gentle" || checkIn.gentle || capacity < 1;
     const title = book.title || "this book";
-
-    if (book.kind && book.kind !== "book") {
-      const volumes = book.kind !== "fanfiction" && book.progressUnit === "volumes";
-      const unit = volumes ? "volume" : "chapter";
-      const current = Number(volumes ? book.currentVolume : book.currentChapter) || 0;
-      return { type: "chapter", unit, amount: 1, label: `Read ${unit} ${current + 1} of ${title}` };
+    const serial=book.kind && book.kind!=="book";
+    const preferred=book.preferredGoal||"auto";
+    const learning=(book.role||"fun")!=="fun";
+    const configured=Number(book.preferredSessionMinutes)>0 ? Math.min(180,Math.max(1,Number(book.preferredSessionMinutes))) : null;
+    const defaultMinutes=learning?15:gentle?15:20;
+    const session=configured||defaultMinutes;
+    // Explicit goals survive; Auto uses time for learning material and dense reading.
+    const useTime=book.source==="audio" || preferred==="minutes" || (preferred==="auto" && (learning||book.readingEffort==="high"));
+    if(useTime) {
+      const amount=Math.max(1,Math.min(session,Math.max(1,budget)));
+      return {type:"minutes",amount,minutesEstimate:amount,label:`${book.source==="audio"?"Listen to":"Read"} ${title} for ${amount} minutes at your own pace`};
     }
-
-    if (book.source === "audio" || preferred === "minutes") {
-      let amount = gentle ? 15 : budget >= 60 && capacity >= 2 ? 30 : 20;
-      amount = Math.max(10, Math.min(amount, Math.max(10, budget)));
-      return { type: "minutes", amount, label: `${book.source === "audio" ? "Listen to" : "Read"} ${title} for ${amount} minutes` };
+    if(serial || preferred==="chapter"){
+      const volumes=serial&&book.kind!=="fanfiction"&&book.progressUnit==="volumes";
+      const unit=volumes?"volume":"chapter";
+      const current=Number(volumes?book.currentVolume:book.currentChapter)||0;
+      return {type:"chapter",unit,amount:1,minutesEstimate:configured||25,label:serial?`Read ${unit} ${current+1} of ${title}`:`Read one chapter or section of ${title}`};
     }
-
-    if (preferred === "chapter") {
-      return { type: "chapter", amount: 1, label: `Read 1 chapter of ${title}` };
-    }
-
-    let amount = gentle ? 5 : budget >= 60 && capacity >= 2 ? 20 : 10;
-    if (slot === "joy" && !gentle && budget >= 30) amount = 15;
-    const current = Math.max(0, Number(book.currentPage || 0));
-    if (book.totalPages) {
-      const total = Math.max(1, Number(book.totalPages));
-      const remaining = Math.max(0, total - current);
-      const progressPct = clamp((current / total) * 100, 0, 100);
-      if (remaining > 0) amount = Math.min(amount, remaining);
-      if (remaining > 0 && amount >= remaining && progressPct >= 85) {
-        return { type: "pages", amount: remaining, label: `Finish the last ${formatNumber(remaining)} page${remaining === 1 ? "" : "s"} of ${title}` };
-      }
-      if (remaining > 0 && amount >= remaining && progressPct < 85) {
-        amount = Math.max(1, Math.min(amount, Math.ceil(remaining / 2)));
-      }
-    }
-
-    amount = Math.max(1, amount);
-    if (current > 0) {
-      const startPage = Math.floor(current) + 1;
-      const endPage = Math.floor(current + amount);
-      return { type: "pages", amount, label: `Read pages ${startPage}–${endPage} of ${title}` };
-    }
-    return { type: "pages", amount, label: `Read the first ${formatNumber(amount)} page${amount === 1 ? "" : "s"} of ${title}` };
+    const explicitPages=Number(book.preferredPageGoal)>0?Math.min(500,Math.max(1,Math.floor(Number(book.preferredPageGoal)))):null;
+    const pace=book.readingEffort==="high"?3:book.readingEffort==="low"?1:2;
+    let amount=explicitPages|| (gentle?5:budget>=60&&capacity>=2?20:slot==="joy"&&budget>=30?15:10);
+    if(configured && !explicitPages) amount=Math.max(1,Math.min(amount,Math.floor(configured/pace)));
+    const current=Math.max(0,Number(book.currentPage||0));
+    if(book.totalPages) amount=Math.min(amount,Math.max(1,Number(book.totalPages)-current));
+    const last=book.totalPages&&current+amount>=Number(book.totalPages);
+    return {type:"pages",amount,minutesEstimate:configured||amount*pace,label:last?`Read the remaining ${formatNumber(amount)} page${amount===1?"":"s"} of ${title}`:current>0?`Read pages ${Math.floor(current)+1}–${Math.floor(current+amount)} of ${title}`:`Read the first ${formatNumber(amount)} page${amount===1?"":"s"} of ${title}`};
   }
 
   function adventureGoal(item, slot, checkIn) {
@@ -4391,7 +4392,7 @@
     if (type === "quest") return estimatedMinutes(item);
     if (type === "game") return gameEstimatedMinutes(item || {}, gameSessionAmount(item || {}));
     if (type === "adventure") return Math.max(10, Number(item?.sessionMinutes || 30));
-    if (type === "book") return item?.source === "audio" ? 20 : 25;
+    if (type === "book") return bookGoalMinutes(bookGoal(item||{},"joy",todayRecord()?.checkIn||{}));
     if (type === "kotoba") return Math.max(5, Number(item?.minutes || 15));
     if (type === "japanese-media") {
       const mode = window.LifeRPGJapanesePractice?.suggestedMode?.(item, "focus") || "listening";
@@ -4407,9 +4408,7 @@
     if (type === "holiday") return Math.max(5, Number(item?.minutes || 20));
     if (type === "book") {
       const goal = pick.bookGoal || bookGoal(item || {}, pick.slot, todayRecord()?.checkIn || {});
-      if (goal.type === "minutes") return Math.max(5, Number(goal.amount || 0));
-      if (goal.type === "pages") return Math.max(5, Math.round(Number(goal.amount || 0) * 2));
-      if (goal.type === "chapter") return 25;
+      return bookGoalMinutes(goal);
     }
     if (type === "game") {
       const goal = (pick.gameGoal?.amount ? pick.gameGoal : gameGoal(item || {}, pick.slot, todayRecord()?.checkIn || {}));
