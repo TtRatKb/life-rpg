@@ -242,3 +242,49 @@
   #bjBookDailySpread #bjPersonalReader h2{font-size:1.75rem}
   #bjBookDailySpread #bjPersonalReader p{font-size:16px}
 }
+
+/* J4 · flowing recap spreads, Rose & Linen paper; no completion target. */
+#view-bullet-journal :is(.bj-book-weekly-spread,.bj-book-monthly-spread){
+  width:100%;max-width:1180px;min-width:0;height:auto;max-height:none;overflow:visible;box-sizing:border-box;
+  background:#c9a6ae;padding:5px;gap:2px;border-radius:9px
+}
+#view-bullet-journal :is(.bj-book-weekly-spread,.bj-book-monthly-spread)[hidden]{display:none!important}
+#view-bullet-journal :is(.bj-book-weekly-spread,.bj-book-monthly-spread) .bj-book-page{
+  min-width:0;overflow:visible;background-color:#fcf8f2;background-image:radial-gradient(circle,#d9c7c34d .65px,transparent .8px);color:#403735
+}
+#view-bullet-journal :is(.bj-book-weekly-spread,.bj-book-monthly-spread) .bj-book-page-inner{
+  min-width:0;max-width:100%;height:auto;max-height:none;overflow:visible;padding:clamp(16px,2.4vw,32px);font:500 .9rem/1.5 Quicksand,system-ui,sans-serif
+}
+#view-bullet-journal :is(.bj-book-weekly-spread,.bj-book-monthly-spread) .bj-book-date-heading>h1{
+  font:400 clamp(1.7rem,2.4vw,2.3rem)/1.15 "DM Serif Display",Georgia,serif!important;color:#684953
+}
+#view-bullet-journal :is(.bj-book-weekly-spread,.bj-book-monthly-spread) .bj-book-chapter-tabs{flex-wrap:wrap;max-width:100%}
+.bj-recap-options{font:500 .83rem Quicksand,system-ui,sans-serif;margin:0 0 12px;color:#684953}
+.bj-recap-options summary{cursor:pointer}
+.bj-recap-options>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:7px;margin:10px 0}
+.bj-recap-options label{display:flex;align-items:center;gap:5px;cursor:pointer}
+.bj-recap-options small,.bj-recap-options [role=status]{display:block}
+.bj-recap-timeline{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin:10px 0 4px}
+.bj-period-section .bj-recap-date{display:flex;flex-direction:column;align-items:center;gap:2px;min-width:0;padding:5px 2px;background:#fffaf6;border-color:#e0d1cb;font-variant-numeric:tabular-nums}
+.bj-period-section .bj-recap-date.has-data{background:#eedde0;border-color:#c49ca7;color:#714855}
+.bj-period-section .bj-recap-date:disabled{opacity:.55;cursor:default}
+.bj-recap-date span{font-size:.72rem;line-height:1}
+.bj-recap-legend{display:block;color:#685255;font-size:.73rem}
+.bj-recap-feature{padding:12px 0;border-bottom:1px solid #dfcfcb}
+.bj-recap-feature h3,.bj-recap-subtitle{font:400 1.2rem "DM Serif Display",Georgia,serif;color:#79575d;margin:8px 0}
+.bj-recap-metrics{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.bj-recap-metric{flex:1 1 82px;min-width:0;padding:8px;border-top:2px solid #d5abb6;background:#f4e8e5;overflow-wrap:anywhere}
+.bj-recap-metric strong{display:block;font:400 1.45rem "DM Serif Display",Georgia,serif;color:#684953}
+.bj-recap-metric span{font-size:.75rem;color:#685255}
+.bj-recap-feature summary{cursor:pointer;font-size:.85rem}
+.bj-recap-feature ul{list-style:none;padding:0;margin:6px 0}
+.bj-recap-feature li{display:flex;flex-direction:column;gap:2px;padding:5px 0;border-bottom:1px dashed #e2d3d0}
+.bj-recap-feature li span:last-child{font-size:.78rem;color:#685255}
+.bj-period-group summary .bj-recap-bar{display:block;height:5px;background:#ebdfdd;border-radius:5px;overflow:hidden;margin:6px 0 0 16px}
+.bj-recap-bar i{display:block;height:100%;background:#c59aa5;border-radius:5px}
+#view-bullet-journal :is(.bj-book-weekly-spread,.bj-book-monthly-spread) .bj-period-writing{font:400 1rem/1.65 Quicksand,system-ui,sans-serif;overflow-wrap:anywhere}
+#view-bullet-journal :is(.bj-book-weekly-spread,.bj-book-monthly-spread) .bj-period-writing img{max-width:100%}
+@media(max-width:780px){
+  #view-bullet-journal :is(.bj-book-weekly-spread,.bj-book-monthly-spread){grid-template-columns:minmax(0,1fr);max-width:100%;padding:4px}
+  #view-bullet-journal :is(.bj-book-weekly-spread,.bj-book-monthly-spread) .bj-book-page-inner{padding:15px}
+}

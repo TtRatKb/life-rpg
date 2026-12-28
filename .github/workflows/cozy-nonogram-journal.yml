@@ -15,6 +15,8 @@ on:
       - "journal-three-year.*"
       - "journal-personal-writing.js"
       - "tests/test_journal_three_year_j3.cjs"
+      - "tests/test_journal_recaps_j4.cjs"
+      - "journal-paper-notebook.css"
       - "habits.js"
       - "bullet-journal-habit-tracker.*"
       - "bullet-journal-monthly.*"
@@ -63,6 +65,8 @@ jobs:
         run: node tests/test_journal_habit_j2.cjs
       - name: Test J3 dated questions, import and data safety
         run: node tests/test_journal_three_year_j3.cjs
+      - name: Test J4 recap dates, module preferences and preserved reflections
+        run: node tests/test_journal_recaps_j4.cjs
       - name: Install focused browser test dependencies
         run: |
           python -m pip install playwright
@@ -75,3 +79,5 @@ jobs:
         run: PYTHONPATH=tests python -m unittest test_journal_book_browser.JournalBookBrowserTests.test_j2_habit_week_month_wheel_pixels_and_native_sync
       - name: Test J3 multi-year answers, question replacement, import and reload
         run: PYTHONPATH=tests python -m unittest test_journal_book_browser.JournalBookBrowserTests.test_j3_three_year_questions_answers_import_and_reload
+      - name: Test J4 recap modules, historical corrections and reflections in browser
+        run: PYTHONPATH=tests python -m unittest test_journal_book_browser.JournalBookBrowserTests.test_j4_recap_modules_historical_corrections_and_reflections test_journal_book_browser.JournalBookBrowserTests.test_period_recaps_reflections_archive_and_legacy_review
