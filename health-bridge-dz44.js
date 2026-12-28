@@ -34,7 +34,7 @@ const core = window.LifeRPGHealthImportCore;
 if(!core)throw new Error('Health-Import-Prüfung nicht geladen. Bitte Life RPG neu öffnen.');
 const input = document.getElementById('healthImportJson');
 let user = null, dbPromise = null, online = navigator.onLine, activeDate = localISODate();
-let days = new Map(), pendingPayload = null, busy = false;
+let days = new Map(), pendingPayload = null, busy = false, localReady = false;
 const STORY_PREF_PREFIX='life-rpg-health-story-optin-v1:';
 const STORY_SEEN_PREFIX='life-rpg-health-story-seen-v1:';
 const inMemorySeen=new Set();
@@ -219,7 +219,7 @@ async function putLocalBatch(records) {
   });
 }
 async function mergeBatch(records) {
-  if(!user)throw new Error('Bitte zuerst mit Google anmelden.');
+  if(!user||!localReady)throw new Error('Bitte zuerst mit Google anmelden und Health-Speicher laden lassen.');
   const account=user.uid;
   const staged=new Map(),stamp=Date.now();
   for(const record of records){
@@ -334,8 +334,8 @@ function render() {
   text('healthCramps',({none:'Keine',mild:'Leicht',moderate:'Mittel',strong:'Stark'})[well.periodCramps]||'—');
   text('healthMood',({very_low:'Sehr unangenehm',low:'Unangenehm',neutral:'Neutral',good:'Angenehm',very_good:'Sehr angenehm'})[well.mood]||'—');
   const manual=$('healthWellbeingForm');
-  if(manual && manual.dataset.date!==activeDate){
-    manual.dataset.date=activeDate;
+  if(manual && (manual.dataset.date!==activeDate || (manual.dataset.dirty!=="true" && manual.dataset.signature!==JSON.stringify(well)))){
+    manual.dataset.date=activeDate;manual.dataset.signature=JSON.stringify(well);manual.dataset.dirty="false";
     for(const key of ['periodActive','periodCramps','mood']){
       const field=manual.elements.namedItem(key);
       if(field)field.value=well[key]===undefined?'':String(well[key]);
@@ -349,8 +349,8 @@ function render() {
   const storyBox=$('healthStoryReactionsOptIn');if(storyBox)storyBox.checked=Boolean(storyPreference());
   text('healthTodaySource',has?`${sourceLabel} · ${row.pending?'nur lokal / Sync ausstehend':'synchronisiert'}`:'Noch keine Health-Journal-Angaben für diesen Tag');
   const form=$('healthNutritionForm');
-  if(form && form.dataset.date!==activeDate){
-    form.dataset.date=activeDate;
+  if(form && (form.dataset.date!==activeDate || (form.dataset.dirty!=="true" && form.dataset.signature!==JSON.stringify(n)))){
+    form.dataset.date=activeDate;form.dataset.signature=JSON.stringify(n);form.dataset.dirty="false";
     for(const key of Object.keys(NUTRIENTS)){const field=form.elements.namedItem(key);if(field)field.value=n[key]??'';}
   }
   const seven=[];const base=new Date(`${activeDate}T12:00:00`);
@@ -367,7 +367,7 @@ function render() {
 }
 async function saveNutrition(event){
   event.preventDefault();
-  if(!user){setStatus('Bitte erst mit Google anmelden, damit private Health-Daten sicher zugeordnet werden.','error');return;}
+  if(!user||!localReady){setStatus('Bitte erst mit Google anmelden und Health-Speicher laden lassen.','error');return;}
   const account=user.uid;
   const form=$('healthNutritionForm');const n={};
   try {
@@ -378,13 +378,13 @@ async function saveNutrition(event){
   }catch(e){setStatus(e.message,'error');return;}
   const prev=days.get(activeDate)||{date:activeDate,imported:{}};
   const row={...prev,date:activeDate,nutrition:n,source:prev.source||'Life RPG · manuell',updatedAt:Date.now(),pending:true};
-  try {await putLocal(row);if(user?.uid!==account)return;days.set(row.date,row);render();setStatus('Ernährung/Workout lokal gespeichert · Cloud-Abgleich läuft …');void syncPending();}
+  try {await putLocal(row);if(user?.uid!==account)return;days.set(row.date,row);if(activeDate===row.date)form.dataset.dirty='false';render();setStatus('Ernährung/Workout lokal gespeichert · Cloud-Abgleich läuft …');void syncPending();}
   catch(e){setStatus(`Speichern fehlgeschlagen: ${e.message}`,'error');}
 }
 async function saveWellbeing(event){
   event.preventDefault();
   const form=$('healthWellbeingForm');if(!form)return;
-  if(!user){setStatus('Bitte zuerst mit Google anmelden.','error');return;}
+  if(!user||!localReady){setStatus('Bitte zuerst mit Google anmelden und Health-Speicher laden lassen.','error');return;}
   if(!form.elements.namedItem('consent')?.checked){setStatus('Für diese privaten Angaben bitte die Einwilligung aktivieren.','error');return;}
   const account=user.uid;
   const button=form.querySelector('button[type="submit"]');
@@ -403,12 +403,13 @@ async function saveWellbeing(event){
     const old=prev.wellbeing||{};
     const equal=Object.keys(old).length===Object.keys(selected).length &&
       Object.entries(selected).every(([key,value])=>old[key]===value);
-    if(equal){setStatus('Keine Änderung nötig.','success');return;}
+    if(equal){form.dataset.dirty='false';setStatus('Keine Änderung nötig.','success');return;}
     const row={...prev,date:activeDate,wellbeing:selected,
       source:prev.source||'Life RPG · manuell',updatedAt:Date.now(),pending:true};
     await putLocalBatch([row]);
     if(user?.uid!==account)return;
     days.set(row.date,row);
+    if(activeDate===row.date)form.dataset.dirty='false';
     if(activeDate===localISODate())storyChanged();
     render();
     setStatus('Private Tagesangaben lokal gespeichert · Cloud-Abgleich wird versucht.','success');
@@ -443,6 +444,10 @@ async function importPastedJSON(){
   }catch(e){setStatus('Import fehlgeschlagen: '+e.message,'error');}
 }
 function bind(){
+  for(const id of ['healthNutritionForm','healthWellbeingForm']){
+    const form=$(id);
+    for(const event of ['input','change'])form?.addEventListener(event,e=>{if(e.target.name!=='consent')form.dataset.dirty='true';});
+  }
   $('healthPrevDay')?.addEventListener('click',()=>shiftDate(-1));
   $('healthNextDay')?.addEventListener('click',()=>shiftDate(1));
   $('healthNutritionForm')?.addEventListener('submit',saveNutrition);
@@ -467,10 +472,15 @@ async function start(){
   // Clear private URL payload before Firebase/auth networking begins.
   await handleHash();
   onAuthStateChanged(auth,async next=>{
-    user=next||null;
+    user=next||null;localReady=false;
+    for(const id of ['healthNutritionForm','healthWellbeingForm']){const form=$(id);if(form){form.dataset.date='';form.dataset.dirty='false';}}
     days=new Map();render();storyChanged();
     if(!user){setStatus(pendingPayload?'Health-Link wartet auf Google-Anmeldung.':'Für dein privates Health Journal mit Google anmelden.');return;}
-    try {await refreshLocal();}catch(e){setStatus('Lokaler Health-Speicher nicht verfügbar.','error');return;}
+    const account=user.uid;
+    try {await refreshLocal();}catch(e){if(user?.uid===account)setStatus('Lokaler Health-Speicher nicht verfügbar.','error');return;}
+    if(user?.uid!==account)return;
+    localReady=true;
+    if(!online)setStatus('Offline · Health-Daten lokal geladen. Cloud-Abgleich ausstehend.');
     if(pendingPayload){
       const payload=pendingPayload;pendingPayload=null;
       try{await mergeIncoming(payload);}catch(e){pendingPayload=payload;setStatus('Health-Import fehlgeschlagen. Bitte erneut versuchen.','error');}

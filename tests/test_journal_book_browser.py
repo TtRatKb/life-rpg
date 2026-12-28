@@ -809,3 +809,68 @@ class JournalBookBrowserTests(unittest.TestCase):
         self.assertIn("7",p.locator(mr+" [data-recap-feature=book]").inner_text())
         self.assertEqual("Keep monthly",p.locator("#bjBookMonthReflectionText").inner_text())
         self.assertEqual("Old daily note",p.evaluate("LifeRPGApp.getState().journal.entries['2020-02-29'].bookNote"))
+
+    def test_j5_custom_collections_bingo_and_decorations_reload(self):
+        p=self.page
+        self.html=self.html.replace('<link rel="stylesheet" href="/book-journal.css">',
+            '<link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/bullet-journal-book.css">'
+            '<link rel="stylesheet" href="/bullet-journal-collections.css"><link rel="stylesheet" href="/book-journal.css">')
+        self.html=self.html.replace('<script src="/bullet-journal-book.js"></script>',
+            '<script src="/bullet-journal-book.js"></script><script src="/bullet-journal-collections.js"></script>'
+            '<script src="/journal-custom-collections.js"></script>')
+        p.set_viewport_size({"width":1440,"height":950})
+        p.reload(wait_until="domcontentloaded")
+        p.add_style_tag(content="#mobileCloudGate{display:none!important}.life-rpg-hydrating body{visibility:visible!important}")
+        p.evaluate("""()=>{
+          const s=LifeRPGApp.getState();
+          s.journalCollectionsV1={pages:{readingMedia:{note:'Old media note',pinned:{books:['old-book']}}}};
+          s.bookLibrary={items:[{id:'old-book',title:'Saved book',status:'reading',role:'fun'}],logs:[]};
+          s.bookJournalV1={readingAdventure2027:{completed:{'bingo:dragon':{bookId:'old-book'}}}};
+          s.journal.pageDesignV1={themes:{'custom-theme':{name:'My saved palette',value:{preset:'botanical',paper:'#f7f8ee',accent:'#74916c'}}}};
+          LifeRPGApp.saveState();LifeRPGBulletJournalBook.openCollections();
+        }""")
+        nav=p.locator("#bjJ5Navigator")
+        content=p.locator("#bjJ5Content")
+        content.get_by_role("button",name="My 2027 Bingo",exact=True).click()
+        d=p.locator("#bjJ5Dialog")
+        d.get_by_role("button",name="Save",exact=True).click()
+        self.assertEqual(content.locator(".bj-j5-square").count(),16)
+        first=content.locator(".bj-j5-square").first
+        first.locator("[data-j5=toggle]").click()
+        self.assertIn("is-done",first.get_attribute("class"))
+        first.get_by_role("button",name="Edit goal").click()
+        d.get_by_label("Goal or item").fill("Try a new bookshop")
+        d.get_by_role("button",name="Save",exact=True).click()
+        self.assertIn("Try a new bookshop",first.inner_text())
+        self.assertIn("is-done",first.get_attribute("class"))
+        content.get_by_role("button",name="Customize").click()
+        d.get_by_label("Paper theme").select_option("saved:custom-theme")
+        d.get_by_label("Automatic decoration").uncheck()
+        d.get_by_label("Add decoration").select_option("j1-heart")
+        d.get_by_label("Placement").select_option("bottom-right")
+        d.get_by_role("button",name="Save",exact=True).click()
+        self.assertEqual(1,content.locator(".bj-j5-decor-row img").count())
+        content.get_by_role("button",name="+ Block",exact=True).click()
+        d.get_by_label("Block type").select_option("text")
+        d.get_by_label("Block title").fill("Memories")
+        d.get_by_role("button",name="Save",exact=True).click()
+        notes=content.locator(".bj-j5-block").filter(has_text="Memories")
+        notes.get_by_role("button",name="Edit",exact=True).click()
+        d.get_by_label("Text (Markdown)").fill("**A memory**")
+        d.get_by_role("button",name="Save",exact=True).click()
+        self.assertEqual("A memory",notes.locator("strong").inner_text())
+        nav.get_by_role("button",name="Reading & Media",exact=True).click()
+        self.assertIn("Saved book",p.locator("#bjBookCollectionsContent").inner_text())
+        nav.get_by_role("button",name="My 2027 Bingo",exact=True).click()
+        p.set_viewport_size({"width":390,"height":844})
+        self.assertTrue(p.locator("#bjBookCollectionsSpread").evaluate("el=>el.getBoundingClientRect().width<=innerWidth+2"))
+        p.reload(wait_until="domcontentloaded")
+        p.add_style_tag(content="#mobileCloudGate{display:none!important}")
+        p.evaluate("LifeRPGBulletJournalBook.openCollections()")
+        nav.get_by_role("button",name="My 2027 Bingo",exact=True).click()
+        self.assertIn("Try a new bookshop",content.locator(".bj-j5-square").first.inner_text())
+        self.assertIn("is-done",content.locator(".bj-j5-square").first.get_attribute("class"))
+        self.assertEqual("A memory",content.locator(".bj-j5-writing strong").inner_text())
+        self.assertEqual(1,content.locator(".bj-j5-decor-row img").count())
+        self.assertEqual("Old media note",p.evaluate("LifeRPGApp.getState().journalCollectionsV1.pages.readingMedia.note"))
+        self.assertEqual("old-book",p.evaluate("LifeRPGApp.getState().bookJournalV1.readingAdventure2027.completed['bingo:dragon'].bookId"))

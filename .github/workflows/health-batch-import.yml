@@ -12,6 +12,7 @@ on:
       - 'pwa.js'
       - 'service-worker.js'
       - 'tests/health_import.test.cjs'
+      - 'tests/test_health_form_hydration_j5.cjs'
       - 'tests/test_health_import_browser.py'
       - '.github/workflows/health-batch-import.yml'
   push:
@@ -26,6 +27,7 @@ on:
       - 'pwa.js'
       - 'service-worker.js'
       - 'tests/health_import.test.cjs'
+      - 'tests/test_health_form_hydration_j5.cjs'
       - 'tests/test_health_import_browser.py'
 
 permissions:
@@ -43,6 +45,8 @@ jobs:
           node-version: '22'
       - name: Strict import parser and idempotency tests
         run: node --test tests/health_import.test.cjs
+      - name: Test saved form hydration and draft retention
+        run: node tests/test_health_form_hydration_j5.cjs
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'

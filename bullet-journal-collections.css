@@ -232,3 +232,39 @@
 }
 
 .bj-media-favourites-hint{display:block;font:italic .66rem/1.45 Georgia,serif;color:#977e83}
+
+/* J5 · collection desk, real paper blocks and personal bingo. */
+#view-bullet-journal .bj-book-collections-spread{width:100%;max-width:1180px;min-width:0;height:auto;max-height:none;overflow:visible;box-sizing:border-box;background:#c9a6ae;padding:5px;gap:2px;border-radius:9px}
+#view-bullet-journal .bj-book-collections-spread[hidden],#view-bullet-journal .bj-book-collections-spread [hidden]{display:none!important}
+#view-bullet-journal .bj-book-collections-spread .bj-book-page{min-width:0;overflow:visible;background:#fcf8f2;color:#403735}
+#view-bullet-journal .bj-book-collections-spread .bj-book-page-inner{min-width:0;max-width:100%;height:auto;overflow:visible;padding:clamp(16px,2.4vw,32px);font:500 .9rem/1.5 Quicksand,system-ui,sans-serif}
+#view-bullet-journal .bj-book-collections-spread .bj-book-chapter-tabs{flex-wrap:wrap}
+.bj-j5-index,.bj-j5-templates{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:9px}
+#view-bullet-journal :is(#bjJ5Navigator,#bjJ5Content) button{font:500 .85rem/1.35 Quicksand,system-ui,sans-serif;border:1px solid #d5b9ba!important;border-radius:7px;background:#fffaf6!important;color:#684953!important;padding:8px;cursor:pointer;min-width:0;max-width:100%;overflow-wrap:anywhere}
+#view-bullet-journal #bjJ5Navigator button{min-height:44px;text-align:left;background:#f4e7e5!important}
+#view-bullet-journal #bjJ5Navigator button[aria-current=page]{background:#e8ced5!important;border-color:#b97887!important;font-weight:700}
+.bj-j5-home h2,.bj-j5-paper h2,.bj-j5-block h3{font:400 1.65rem/1.2 "DM Serif Display",Georgia,serif;margin:6px 0;color:inherit;overflow-wrap:anywhere}
+.bj-j5-home p{font-size:.86rem;color:#685255}
+.bj-j5-paper{box-sizing:border-box;min-width:0;padding:16px;background:var(--j5-paper);color:var(--j5-ink);border:1px solid var(--j5-accent);border-radius:8px;display:grid;gap:14px;overflow-wrap:anywhere}
+.bj-j5-heading,.bj-j5-block header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px}
+.bj-j5-heading>div,.bj-j5-block header>div{display:flex;flex-wrap:wrap;gap:4px}
+.bj-j5-block{border-top:1px solid var(--j5-accent);padding:10px 0 0;min-width:0}
+.bj-j5-block h3{font-size:1.2rem}
+.bj-j5-writing{white-space:pre-wrap;overflow-wrap:anywhere;font:400 1rem/1.65 Quicksand,system-ui,sans-serif}
+.bj-j5-writing img{max-width:100%}
+.bj-j5-quote{border-left:3px solid var(--j5-accent);padding-left:12px;font-style:italic}
+.bj-j5-checklist{display:grid;gap:5px;margin:8px 0}
+.bj-j5-checklist>div{display:flex;gap:5px}
+.bj-j5-checklist>div button:first-child{flex:1;text-align:left}
+.bj-j5-bingo{display:grid;grid-template-columns:repeat(var(--j5-grid),minmax(0,1fr));gap:4px;margin:10px 0}
+.bj-j5-square{position:relative;display:flex;flex-direction:column;min-width:0;min-height:90px;border:1px solid var(--j5-accent);border-radius:6px;background:#fffaf6;color:#493b3e}
+#view-bullet-journal #bjJ5Content .bj-j5-square button{border:0!important;background:transparent!important;padding:5px;font-size:clamp(.65rem,1.3vw,.84rem)}
+.bj-j5-square button:first-child{flex:1}
+#view-bullet-journal #bjJ5Content .bj-j5-square.is-done{background:#e9d8df}
+#view-bullet-journal #bjJ5Content .bj-j5-square.is-done button:first-child{font-weight:700;text-decoration:underline;text-decoration-color:#b97887}
+.bj-j5-square button:last-child{align-self:flex-end}
+.bj-j5-decor-row{display:flex;justify-content:space-between;gap:8px;min-width:0}
+.bj-j5-decor-row>div{display:flex;flex-wrap:wrap;gap:5px;max-width:50%;min-width:0}
+.bj-j5-decor-row img,.bj-j5-decor-edit img{width:46px;height:34px;object-fit:contain;max-width:100%}
+.bj-j5-decor-edit{display:flex;align-items:center;gap:8px}
+@media(max-width:780px){#view-bullet-journal .bj-book-collections-spread{grid-template-columns:minmax(0,1fr);padding:4px}#view-bullet-journal .bj-book-collections-spread .bj-book-page-inner{padding:15px}.bj-j5-paper{padding:8px}.bj-j5-square{min-height:75px}}

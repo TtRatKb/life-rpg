@@ -4,7 +4,7 @@
   const app = window.LifeRPGApp;
   const journal = window.LifeRPGJournal;
   if (!app?.getState || !app?.saveState || !journal?.getEntry || window.LifeRPGBulletJournalBook) return;
-  const VERSION = "0.31.4-j4";
+  const VERSION = "0.31.4-j5";
   const htmlEscape = value => String(value ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
   const get = id => document.getElementById(id);
   const dateKey = d => [d.getFullYear(), String(d.getMonth()+1).padStart(2,"0"), String(d.getDate()).padStart(2,"0")].join("-");
@@ -503,12 +503,12 @@
               '<h1>The little things I keep</h1>'+
             '</div>'+
             '<p class="bj-collections-intro">A home for the things you love, with no deadlines or streaks.</p>'+
-            '<div id="bjBookCollectionsIndex" class="bj-collections-index"></div>'+
+            '<div id="bjJ5Navigator"></div><div id="bjBookCollectionsIndex" class="bj-collections-index"></div>'+
           '</div></section>'+
           '<section class="bj-book-page bj-book-recorded"><div class="bj-book-page-inner">'+
-            '<small>COLLECTION · READING & MEDIA</small>'+
-            '<h2 class="bj-book-week-right-title">Stories on my shelves</h2>'+
-            '<div id="bjBookCollectionsContent" class="bj-collections-content"></div>'+
+            '<small id="bjCollectionLegacyHeading">COLLECTION · READING & MEDIA</small>'+
+            '<h2 class="bj-book-week-right-title bj-j5-legacy-title">Stories on my shelves</h2>'+
+            '<div id="bjBookCollectionsContent" class="bj-collections-content"></div><div id="bjJ5Content" hidden></div>'+
           '</div></section>'+
         '</div>'+
         '<footer class="bj-book-footer">Start with a simple book. Make it yours as you go. ♡</footer>'+
@@ -950,6 +950,7 @@
   }
   function renderCollections(){
     window.LifeRPGBulletJournalCollections?.render?.();
+    window.LifeRPGCustomCollections?.render?.();
   }
   function openCollections(){
     ensureButton();
