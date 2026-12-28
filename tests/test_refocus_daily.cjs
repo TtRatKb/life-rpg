@@ -11,7 +11,7 @@ const localStorage={getItem(){return null;},removeItem(){}};
 const document={getElementById(){return null;},querySelectorAll(){return [];},addEventListener(){}};
 const window={LifeRPGApp:app,LifeRPGWeekV2:{isHoliday:()=>holiday},LifeRPGTime:{getTodaySummary:()=>({workMinutes})},LifeRPGSeries:{eligibleItems:()=>series,find:id=>series.find(s=>s.id===id),nextEpisode:item=>item.episode,completion:()=>({done:false})},addEventListener(){},setInterval(){}};
 const ctx=vm.createContext({window,document,localStorage,console,Date:FixedDate,Math,JSON,Set,Map,Intl,requestAnimationFrame:()=>{},structuredClone});
-vm.runInContext(fs.readFileSync(path.join(__dirname,'..','daily.js'),'utf8').replace(/\}\)\(\);\s*$/, 'window.checkInTest={companionPhase,companionPresent,companionForSavedDay,companionForDate,companionById,dialogueVariant,dialogueSpeaker,conversationReaction,conversationQuestion,companionDoneLine};})();'),ctx);
+vm.runInContext(fs.readFileSync(path.join(__dirname,'..','daily.js'),'utf8').replace(/\}\)\(\);\s*$/, 'window.checkInTest={companionPhase,companionPresent,companionForSavedDay,companionForDate,companionById,dialogueVariant,dialogueSpeaker,conversationReaction,conversationQuestion,companionDoneLine,buildPicks,intentExclusion,rememberReroll};})();'),ctx);
 const api=window.LifeRPGDaily;
 const open={mood:'good',sleep:'great',energy:'lots',stress:'calm',time:'plenty',obligations:'open'};
 const low={mood:'rough',sleep:'bad',energy:'fumes',stress:'high',gentle:true,time:'none',obligations:'busy'};
@@ -65,12 +65,12 @@ state.flags.SHARED_APARTMENT_EMOTIONAL_HOME_STARTED=true;
 assert.equal(ci.companionPhase("kirishima"),3);
 const speaker=ci.companionById("bakugo");
 for(const key of ["mood","sleep","energy","stress","physicalImpact","symptoms","illness","sickLeave","sickLeaveWhy"]){
-  assert.equal(ci.dialogueSpeaker(speaker,key).id,"luca");
-  assert.equal(ci.conversationQuestion(speaker,key),ci.conversationQuestion(ci.companionById("luca"),key));
-  assert.equal(ci.conversationReaction(speaker,key,"yes"),ci.conversationReaction(ci.companionById("luca"),key,"yes"));
+  assert.equal(ci.dialogueSpeaker(speaker,key).id,"bakugo");
+  assert.notEqual(ci.conversationQuestion(speaker,key),ci.conversationQuestion(ci.companionById("luca"),key));
+  assert.notEqual(ci.conversationReaction(speaker,key,"yes"),ci.conversationReaction(ci.companionById("luca"),key,"yes"));
 }
 assert.equal(ci.dialogueSpeaker(speaker,"time").id,"bakugo");
-schedule={...schedule,working:true};assert.equal(ci.dialogueSpeaker(speaker,"time").id,"luca");assert.equal(ci.companionForDate().id,"luca");
+schedule={...schedule,working:true};assert.equal(ci.dialogueSpeaker(speaker,"time").id,"bakugo");assert.equal(ci.companionForDate().id,"guide");
 schedule={...schedule,working:false};
 state.dailyPlanner.days={"2026-12-25":{date:"2026-12-25",companion:{id:"bakugo",variant:1,phase:1}}};
 const variant=ci.dialogueVariant("bakugo",DAY);assert.equal(variant,2);assert.equal(ci.dialogueVariant("bakugo",DAY),variant);
@@ -82,7 +82,7 @@ assert(!line.includes("SYNTHETIC"));assert(!line.includes("cramps"));
 assert.notEqual(line,ci.companionDoneLine(speaker,{...phase1,checkIn:{gentle:false}}));
 assert.notEqual(line,ci.companionDoneLine(speaker,{...phase1,companion:{...phase1.companion,phase:3}}));
 assert.equal(awards,3,"dialogue is read-only");
-console.log("P3c privacy: phase/schedule gates, stable rotating variants, sensitive answers only in self voice, no health/relationship access or rewards.");
+console.log("P3c privacy: phase/schedule gates, stable rotating variants, one companion in the local check-in, no health/relationship access or rewards.");
 // P4a: a completely new day receives individual and whole-plan bonuses once.
 state.dailyPlanner.days[DAY]={date:DAY,checkIn:open,economyPlanVersion:1,
   picks:[{sourceType:'quest',sourceId:'econ-q',slot:'joy',pickedAt:NOW,individualBonus:true,suggestedUnits:1}],batchHistory:[],batchIndex:1};
@@ -91,3 +91,47 @@ const prevCoins=state.coins,prevAwards=awards;
 api.render();assert.equal(state.coins,prevCoins+39);assert.equal(awards,prevAwards+2);
 api.render();assert.equal(awards,prevAwards+2);assert.equal(state.dailyPlanner.days[DAY].planClearBonus.coins,30);
 console.log("P4a Daily plan: +9 individual and +30 voluntary clear, idempotent.");
+
+
+// D1: stable day/session, rotate eligible companions, vary questions between visits.
+state.flags.STORY_MINA_FRIENDSHIP_STARTED=true;
+state.dailyPlanner.companionHistory=[{date:"2026-12-25",id:"mina"},{date:"2026-12-26",id:"bakugo"}];
+assert.equal(ci.companionForDate().id,"kirishima");
+state.dailyPlanner.days={};
+state.dailyPlanner.checkInDraft={date:DAY,companion:{id:"bakugo",variant:0}};
+const q0=ci.conversationQuestion(speaker,"mood");
+assert.equal(q0,ci.conversationQuestion(speaker,"mood"));
+state.dailyPlanner.checkInDraft.companion.variant=1;
+assert.notEqual(q0,ci.conversationQuestion(speaker,"mood"));
+delete state.dailyPlanner.checkInDraft;
+
+// D2: all fixtures use real, executable catalog items and existing plan pipeline.
+state.completionLog=[];state.sideAdventures.items=[];state.sideAdventures.logs=[];
+state.bookLibrary.items=[];state.gameLibrary.items=[];state.dailyPlanner.rerollMemory={};
+const clean=quest("clean","Home","low",10,["anchor","optional"]);
+const mobility={...quest("mobility","Health","low",5,["care","optional"]),systemRole:"mobility-break"};
+const lie={...quest("lie","Recovery","low",15,["care","optional"]),systemRole:"recovery-lie-down"};
+const creative=quest("drawing","Hobbies","low",5,["care","optional"]);
+catalog=[clean,mobility,lie,creative];
+const intent=(style,interests,detail={})=>({style,mode:"selected",interests,detail});
+let cozy={...open,health:{impact:"moderate",symptoms:["periodCramps"]},intent:intent("cozy",["creative"])};
+assert(api.previewPicks(cozy).some(p=>p.sourceId==="drawing"));assert(api.previewPicks(cozy).every(p=>p.sourceId==="drawing"));
+const neck={...open,health:{impact:"mild",symptoms:["neckShoulderPain"]},intent:intent("mixed",["bodyCare"],{bodyCare:{kind:"gentle-movement"}})};
+assert(api.previewPicks(neck).some(p=>p.sourceId==="mobility"&&p.reason.includes("pain-free")));
+assert(!api.previewPicks({...open,intent:intent("active",["creative"])}).some(p=>p.sourceId==="clean"));
+assert(!api.previewPicks({...open,intent:intent("mixed",["home"],{home:{clutter:"a-lot",willing:"no"}})}).length);
+assert(!api.previewPicks({...open,intent:{mode:"none"}}).length);
+assert(api.previewPicks({...open,intent:{mode:"unknown"}}).length>0);
+assert(!api.previewPicks({...neck,time:"none"}).some(p=>p.suggestedUnits>12));
+state.habits={items:[{id:"h",linkedQuestId:"mobility",active:true}]};
+assert(!api.previewPicks(neck).length);
+assert(api.auditCandidates(neck).find(x=>x.id==="mobility").slots.every(x=>x.reason.includes("habit")));
+state.habits.items=[];
+state.dailyPlanner.days={"2026-12-26":{date:"2026-12-26",picks:[{sourceType:"quest",sourceId:"lie"}]}};
+assert(!api.previewPicks({...open,intent:intent("mixed",["bodyCare"])}).find(p=>p.slot==="joy"&&p.sourceId==="lie"));
+ci.rememberReroll("quest:mobility","joy","not-today",neck);
+assert(!api.previewPicks(neck).length);
+const prev={sourceType:"quest",sourceId:"drawing",slot:"joy",pickedAt:NOW-1000,suggestedUnits:5};
+state.completionLog.push({questId:"drawing",at:NOW,units:5});
+assert.equal(ci.buildPicks({...open,intent:{mode:"none"}},[prev])[0],prev);
+console.log("D1/D2: companion continuity/rotation, intents, symptoms, time, linked habits, variety, temporary swaps and completed picks.");

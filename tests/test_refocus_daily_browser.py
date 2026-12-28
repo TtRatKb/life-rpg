@@ -1,5 +1,6 @@
 """P3a browser integration: actions, voluntary swap feedback, and one native-log bonus."""
 import functools
+import os
 import http.server
 from datetime import datetime
 from pathlib import Path
@@ -29,7 +30,7 @@ class RefocusDailyBrowser(unittest.TestCase):
         cls.server=http.server.ThreadingHTTPServer(("127.0.0.1",0),functools.partial(Handler,directory=ROOT))
         threading.Thread(target=cls.server.serve_forever,daemon=True).start()
         cls.origin=f"http://127.0.0.1:{cls.server.server_port}/"
-        cls.pw=sync_playwright().start();cls.browser=cls.pw.chromium.launch()
+        cls.pw=sync_playwright().start();cls.browser=cls.pw.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE"))
     @classmethod
     def tearDownClass(cls):
         cls.browser.close();cls.pw.stop();cls.server.shutdown();cls.server.server_close()
@@ -114,12 +115,19 @@ class RefocusDailyBrowser(unittest.TestCase):
             p.locator(f'label:has(input[name="{name}"][value="{value}"])').click()
             self.assertTrue(p.locator(f'input[name="{name}"][value="{value}"]').is_checked())
             if advance:p.locator("#dailyConversationNext").click()
-        self.assertIn("Luca",p.locator("#dailyDialogCompanion").inner_text())
+        self.assertIn("Bakugo",p.locator("#dailyDialogCompanion").inner_text())
         self.assertFalse(p.locator("#dailyConversationReflect").is_visible())
-        choose("dailyMood","rough");choose("dailySleep","bad");choose("dailyEnergy","low")
+        choose("dailyMood","rough");choose("dailySleep","bad");
+        p.locator("#dailyBriefingCancel").click()
+        p.reload(wait_until="domcontentloaded");p.wait_for_function("window.LifeRPGDaily");journal_scripts()
+        p.evaluate("LifeRPGDaily.openBriefing()")
+        self.assertIn("Bakugo",p.locator("#dailyDialogCompanion").inner_text())
+        self.assertTrue(p.locator("[data-daily-question=energy]").is_visible())
+        choose("dailyEnergy","low")
         choose("dailyPhysicalImpact","none");choose("dailyStress","high")
         self.assertIn("Bakugo",p.locator("#dailyDialogCompanion").inner_text())
-        choose("dailyTime","little");choose("dailyObligations","busy");choose("dailyGentleChoice","yes",False)
+        choose("dailyTime","little");choose("dailyObligations","busy");choose("dailyGentleChoice","yes")
+        choose("dailyStyle","cozy");choose("dailyInterestMode","unknown",False)
         self.assertTrue(p.locator("#dailyConversationReflect").is_enabled())
         p.locator("#dailyConversationReflect").click()
         p.wait_for_function("document.querySelector('#view-bullet-journal').classList.contains('active')")
@@ -142,8 +150,9 @@ class RefocusDailyBrowser(unittest.TestCase):
         journal_scripts()
         p.evaluate("LifeRPGDaily.editBriefing()")
         # No repeated journal input: simply save the pre-filled answers.
-        for _ in range(7):p.locator("#dailyConversationNext").click()
-        p.locator("#dailyConversationNext").click()
+        for _ in range(15):
+            if not p.locator("#dailyBriefingDialog").is_visible():break
+            p.locator("#dailyConversationNext").click()
         self.assertFalse(p.locator("#dailyBriefingDialog").is_visible())
         self.assertEqual(before,p.evaluate("LifeRPGApp.getState().rewardLedger.events.filter(e=>e.source==='daily-checkin').length"))
         self.assertEqual("Synthetic reflection",p.evaluate("LifeRPGJournal.getEntry('2026-12-27').smallWin"))

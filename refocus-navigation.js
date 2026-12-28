@@ -112,9 +112,6 @@
       });
       sub.hidden = !links.length || route==="basecamp";
     }
-    const greeting=byId("greeting"), date=byId("dateLine");
-    if (greeting && todayHeader) todayHeader.querySelector("h1").textContent=greeting.textContent;
-    if (date && todayHeader) todayHeader.querySelector(".p2a-date").textContent=date.textContent;
     const story=byId("navStoryPulse"), inbox=byId("navPhoneUnread");
     const hasUpdates=[story,inbox].some(n=>n&&!n.classList.contains("hidden")&&n.textContent.trim()!=="0");
     root.querySelector('[data-group="story"]')?.classList.toggle("has-updates",hasUpdates);
@@ -124,13 +121,11 @@
   }
   function mountToday(base) {
     const card = document.createElement("div"); card.className="p2a-today";
-    todayHeader=document.createElement("header"); todayHeader.className="p2a-today-hero";
-    todayHeader.innerHTML='<div><p class="p2a-date"></p><h1>Welcome home.</h1><p>What feels right for today?</p></div><div class="p2a-quick"></div>';
-    const quick=todayHeader.querySelector(".p2a-quick");
+    const hero=base.querySelector(".dashboard-hero-v3");
+    const quick=document.createElement("div");quick.className="p2a-quick";
     quick.append(button("✿ Quick Log",()=>go("quick")),button("◷ Focus",()=>go("rhythm")),button("▦ My Week",()=>go("week")));
-    card.append(todayHeader);
-    const storyCard=button("♡  Continue your story  ›",()=>go("story"),"p2a-story");
-    card.append(storyCard);
+    hero.querySelector(".dashboard-hero-copy-v3").append(quick);
+    card.append(hero);
     const actions=document.createElement("div"); actions.className="p2a-actions";
     for(const [icon,title,description,action] of [
       ["✦","Daily Check-in","Take a moment for yourself",()=>go("dailies")],
@@ -143,17 +138,20 @@
       const small=document.createElement("small");small.textContent=description;copy.append(strong,small);b.append(mark,copy);actions.append(b);
     }
     card.append(actions);
+    const priority=base.querySelector(".daily-life-priority-v314cv");
     const habits=base.querySelector(".dashboard-habits-preview");
-    if(habits) card.append(habits);
-    const recommendation=button("✧  Optional ideas for today  ›",()=>{
-      details.open=true; byId("dailyPicksPanel")?.scrollIntoView({block:"start",behavior:"smooth"});
-    },"p2a-recommendation");
-    card.append(recommendation);
+    const rewards=byId("dailyRewardsPanel");
+    const briefing=byId("dailyBriefingPanel"), plan=byId("dailyPicksPanel");
+    if (priority) card.append(priority);
+    if (habits && !priority?.contains(habits)) card.append(habits);
+    if (briefing) card.append(briefing);
+    if (plan) card.append(plan);
     details=document.createElement("details");details.className="p2a-today-details";
     const summary=document.createElement("summary");summary.textContent="More about today"; details.append(summary);
     const content=document.createElement("div");content.className="p2a-today-details-content";details.append(content);
     // Keep every original card, anchor and handler; existing renderers may move cards inside this wrapper.
     [...base.children].forEach(node=>content.append(node));
+    if(rewards) content.prepend(rewards);
     base.append(card,details);base.classList.add("p2a-today-active");
     new MutationObserver(records=>{
       for(const record of records)for(const node of record.addedNodes)
