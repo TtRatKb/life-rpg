@@ -72,3 +72,13 @@ Freigabe der Nutzerin nicht fingieren. Status „verifiziert“ setzt echte Erf�
 - UX3–UX5 unverändert und offen.
 
 - CI-Run 52514193187 (Commit 8725fac85): vier fokussierte Browser-Tests erneut erfolgreich, inklusive H1–H6, zusammengesetztem Text ohne Verlust und ohne Heading-only-Seiten in der synthetischen Testfixture. [Finale Screenshots dieses Runs](https://github.com/TtRatKb/life-rpg/actions/runs/52514193187/artifacts/18140918616) gesichtet; mobile Papierhöhe und Blättersteuerung jetzt korrekt. Character-Seite zeigt Portrait, aber isolierte Fixture ohne Modal-Manager zeigte nach Reload den unteren Dialogrand außerhalb des Screenshots; nächster Testlauf bindet tatsächlichen Modal-Manager sowie UI-Scale-CSS ein.
+
+### UX3 · 29.12.2026
+
+| ID | Status | Nachweis/Ort | Offener Punkt |
+|---|---|---|---|
+| IN-01 | Implementiert; Node-geprüft | `book-journal.js`: gemeinsamer PROMPTS-/Stage-Katalog, Reread unabhängig, First impressions im Reread nicht automatisch relevant; tatsächliche IDs und vorhandene Tag-Vokabeln; Auswahl der vorhandenen Book Reflection bzw. echten Reading-Round-ID. | Externe Interview-Antworten nicht deterministisch; kein echter ChatGPT-Dialog gegen private Journaldaten. |
+| IN-02 | Implementiert; Prompt-Vertrag Node-geprüft | Pflicht-Checkpoint: freie Erzählung, Zuordnung, answered/open/skipped/not_applicable, alle offenen relevanten Fragen gruppiert, warten, erneut prüfen, erst dann Export bzw. ausdrückliches Skip/Export. Finished/Reread, DNF und Mid-read im Test. Optionale Skip-Metadaten validiert, persistiert, kein Fülltext. | Echte externe Dialogführung und sämtliche semantischen Zuordnungen ungeprüft; Prompt kann keine externe LLM-Befolgung garantieren. |
+| IN-03 | Implementiert; Node-geprüft | ChatGPT Import → Complete missing reflections; bestehende Status, optional ausdrücklich ausgewählte Reflexionstexte erst beim Copy; stabiler readId (nur vorhandene echte IDs), Ergänzungsvorschau mit Feldwahl, leere Werte/abweichender Kontext/duplizierte Imports, Round-IDs und alte Antworten geschützt. Strukturierte Round-Antworten additiv in bestehendem rereadNotes und im Reader/Reading history erreichbar. | Browser-/Screenshot-Nachweis über PR-CI; authentifizierte Cloud/Backup und historische Migration von unzugeordneten Reflexionen nicht geprüft (keine automatische Neuzuordnung). |
+
+Lokal: `node tests/test_book_journal.cjs` (einschließlich alter Exporte, Idempotenz, Ratings/Character-/Round-Erhalt, Feld-/Status- und Kontextvalidierung), JS-Syntax und Python-Testsyntax bestanden. Lokaler Chromium-Launcher meldet fehlendes Binary; die echte Browser-Fixture mit selektivem Import, Save/Reload, Reader und Screenshots läuft in CI. Ergebnisse im PR dokumentieren. Alle nicht beauftragten IDs unverändert.

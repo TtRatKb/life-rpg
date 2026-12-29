@@ -100,7 +100,11 @@ jobs:
         env:
           UX_QA_DIR: ux-qa
         run: PYTHONPATH=tests python -m unittest test_book_journal_browser.BookJournalBrowserTests.test_long_reading_pages_keep_all_text_and_character_notes test_book_journal_browser.BookJournalBrowserTests.test_reader_section_order_and_optional_pages test_book_journal_browser.BookJournalBrowserTests.test_finished_reread_context_structured_import_and_inline_edit test_book_journal_browser.BookJournalBrowserTests.test_ux12_measured_reader_local_edit_and_portraits
-      - name: Preserve UX1 and UX2 browser screenshots
+      - name: UX3 completion, selected reading round and reload
+        env:
+          UX_QA_DIR: ux-qa
+        run: PYTHONPATH=tests python -m unittest test_book_journal_browser.BookJournalBrowserTests.test_ux3_complete_interview_selected_round
+      - name: Preserve reading journal browser screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
