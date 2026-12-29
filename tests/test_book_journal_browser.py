@@ -459,6 +459,8 @@ class BookJournalBrowserTests(unittest.TestCase):
         qa=os.environ.get("UX_QA_DIR")
         if qa:
             pathlib.Path(qa).mkdir(parents=True,exist_ok=True)
+            p.locator("[data-bj-interview-mode]").focus()
+            p.locator("[data-bj-interview-mode]").scroll_into_view_if_needed()
             p.screenshot(path=str(pathlib.Path(qa)/"ux3-interview.png"))
         payload={"schema":"life-rpg-book-notes-v1","bookId":"audio","readId":"two","interviewMode":"complete","reflectionContext":{"stage":"finished","reread":True},"prompts":{"rereadReason":"Do not overwrite","rereadDiscoveries":"I noticed the early hints.","rereadPerspective":"A detail to leave out."},"interviewStatus":{"rereadFavorites":"skipped"}}
         p.locator("[data-bj-import-text]").fill(json.dumps(payload))
@@ -466,6 +468,7 @@ class BookJournalBrowserTests(unittest.TestCase):
         self.assertTrue(p.locator("[data-bj-import-results]").is_visible())
         self.assertIn("existing value kept",p.locator("[data-bj-import-results]").inner_text())
         p.locator("[data-bj-addition=rereadPerspective]").uncheck()
+        self.assertLess(p.locator("[data-bj-addition=rereadPerspective]").bounding_box()["width"],30)
         if qa:
             p.locator("[data-bj-import-results]").scroll_into_view_if_needed()
             p.screenshot(path=str(pathlib.Path(qa)/"ux3-preview.png"))
@@ -495,7 +498,7 @@ class BookJournalBrowserTests(unittest.TestCase):
         self.assertTrue(p.locator("[data-bj-apply]").is_disabled())
         self.assertEqual(paid,self.count())
         p.set_viewport_size({"width":390,"height":844})
-        p.locator("[data-bj-copy-source]").scroll_into_view_if_needed()
+        p.locator("[data-bj-interview-mode]").scroll_into_view_if_needed()
         if qa:
             p.screenshot(path=str(pathlib.Path(qa)/"ux3-mobile.png"))
 
