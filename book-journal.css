@@ -538,7 +538,7 @@
 .book-journal-dialog .bj-category-controls label{flex-direction:row}
 [data-bj-categories]{flex:none;background:#eee3e1;border-bottom:1px solid #cbb6b3}
 [data-bj-categories][hidden],.bj-footer button[hidden]{display:none}
-@media(max-width:700px){.bj-reading-shell:not(.bj-index-shell):not(.bj-editor-shell):not(.bj-track-shell):not(.bj-challenge-shell):not(.bj-fav-shell) .bj-reading-page{height:clamp(460px,70dvh,650px);min-height:0}.bj-reading-shell:not(.bj-index-shell):not(.bj-editor-shell):not(.bj-track-shell):not(.bj-challenge-shell):not(.bj-fav-shell) .bj-reading-paper-content{overflow:auto}}
+@media(max-width:700px){.bj-reading-shell:not(.bj-index-shell):not(.bj-editor-shell):not(.bj-track-shell):not(.bj-challenge-shell):not(.bj-fav-shell):not(.bj-detail-reader) .bj-reading-page{height:clamp(460px,70dvh,650px);min-height:0}.bj-reading-shell:not(.bj-index-shell):not(.bj-editor-shell):not(.bj-track-shell):not(.bj-challenge-shell):not(.bj-fav-shell) .bj-reading-paper-content{overflow:auto}}
 @media(max-width:700px){.bj-reading-mode .bj-footer{flex-wrap:wrap;padding:6px 12px;gap:6px}.bj-reading-mode .bj-footer>div{flex:1 0 100%}.bj-reading-mode .bj-footer button{font-size:12px;min-height:34px;padding:5px 8px}}
 /* R3: detail reader only; an unused facing page is decorative on desktop. */
 .bj-reading-mode .bj-reading-quick{display:flex;flex-wrap:wrap;column-gap:12px;row-gap:4px;align-items:center}
@@ -563,3 +563,41 @@
 .bj-inline-editor textarea{width:100%;min-height:8rem;max-height:55vh;resize:vertical;color:inherit;background:#fffaf6}
 .bj-inline-editor>div{display:flex;gap:.5rem;flex-wrap:wrap}
 .bj-reading-paper-content{position:relative}
+
+/* UX1/2 · Reader headings are not page titles. Measure the same flowing
+   block markup that is displayed, at the actual paper dimensions. */
+.bj-detail-reader .bj-reading-paper-content{overflow:auto;scrollbar-width:thin}
+.bj-detail-reader .journal-markdown:is(h1,h2,h3,h4,h5,h6){
+  font-family:var(--reading-body);font-weight:500;line-height:1.28;
+  margin:.48em 0 .22em!important;padding:0!important;border:0!important;
+  text-transform:none!important;letter-spacing:normal;color:var(--ink)
+}
+.bj-reading-mode .bj-detail-reader .bj-reading-page h1.journal-markdown{font-size:clamp(18px,5.1cqw,23px)}
+.bj-reading-mode .bj-detail-reader .bj-reading-page h2.journal-markdown{font-size:clamp(17px,4.7cqw,21px)}
+.bj-reading-mode .bj-detail-reader .bj-reading-page h3.journal-markdown{font-size:clamp(16px,4.4cqw,19px)}
+.bj-detail-reader .journal-markdown:is(h4){font-size:clamp(15px,4.2cqw,18px)}
+.bj-detail-reader .journal-markdown:is(h5){font-size:clamp(14px,4cqw,17px)}
+.bj-detail-reader .journal-markdown:is(h6){font-size:clamp(13px,3.8cqw,16px)}
+.bj-detail-reader .bj-local-text{display:flow-root;outline:none;border-radius:3px;cursor:text}
+.bj-detail-reader .bj-local-text:hover,.bj-detail-reader .bj-local-text:focus-visible{outline:1px dashed #aa8287;outline-offset:-1px}
+.bj-detail-reader .bj-reading-page .bj-field-title{margin:8px 0 4px;font-weight:500}
+.bj-detail-reader .bj-reading-text{margin-bottom:5px}
+.bj-detail-reader .bj-inline-editor{position:relative;inset:auto;overflow:visible;padding:7px;box-shadow:none;border-radius:3px}
+.bj-detail-reader .bj-inline-editor textarea{min-height:3rem;max-height:24vh;resize:vertical;font:inherit;line-height:1.4;padding:6px}
+.bj-detail-reader .bj-reading-paper-content:has(.bj-inline-editor){overflow:auto}
+.bj-character-portrait{width:min(42%,145px);aspect-ratio:3/4;margin:4px auto 10px;padding:5px;background:#fffaf6;box-shadow:1px 3px 7px #624e4a33;transform:rotate(-2deg);box-sizing:border-box}
+.bj-character-portrait img{display:block;width:100%;height:100%;object-fit:cover}
+.bj-portrait-controls{padding:10px 0;display:grid;gap:8px}
+.bj-portrait-controls .bj-character-portrait{margin:0 auto}
+.bj-portrait-controls input[type=range]{accent-color:#956f75}
+@media(max-width:700px){
+  .bj-detail-reader .bj-reading-book{grid-template-columns:1fr}
+  .bj-detail-reader .bj-reading-paper-content{overflow:auto}
+}
+/* Fit the complete single sheet and page-turn controls above the mobile footer. */
+@media(max-width:700px){
+  .bj-reading-mode .bj-content:has(.bj-detail-reader){container-type:size}
+  .bj-detail-reader{height:100%;justify-content:flex-start}
+  .bj-reading-mode .bj-detail-reader .bj-reading-page{height:max(260px,calc(100cqh - 70px));min-height:0}
+}
+.bj-detail-reader .bj-inline-editor textarea{font-weight:400}

@@ -243,8 +243,8 @@ assert.equal(api.readingStats(historical,2026,6).completedReads,1);
 assert.equal(api.awardCandidates(historical,2026,"book").length,1);
 assert.equal(api.wrap(historical,2025).finished.length,1);
 const html=read("index.html"),sw=read("service-worker.js");
-for(const asset of ["book-journal.js?v=26","book-journal.css?v=16","skills.js?v=0.31.4-s3","library.js?v=0.31.4-daily-life3","cloud-save.js?v=0.31.4-reading-duplicates1","activity-log.js?v=0.31.4-reading-duplicates1"]) {assert.ok(html.includes(asset),asset);assert.ok(sw.includes(asset),asset);}
-assert.ok(html.indexOf("book-journal.js?v=26")<html.indexOf("skills.js?v="));
+for(const asset of ["book-journal.js?v=27","book-journal.css?v=17","skills.js?v=0.31.4-s3","library.js?v=0.31.4-daily-life3","cloud-save.js?v=0.31.4-reading-duplicates1","activity-log.js?v=0.31.4-reading-duplicates1"]) {assert.ok(html.includes(asset),asset);assert.ok(sw.includes(asset),asset);}
+assert.ok(html.indexOf("book-journal.js?v=27")<html.indexOf("skills.js?v="));
 assert.ok(read("skills.js").includes("bookJournalRewardIds.has(reward.id)"));
 assert.ok(read("bullet-journal-collections.js").includes("data-open-book-journal"));
 console.log("Book Journal: 12 milestones, 75 XP/coins, 31 distinct Skill XP, receipt recovery, no repeat awards, no quote rewards, Wrapped and PWA wiring passed.");
@@ -367,4 +367,12 @@ assert.equal(md.blocks("old plain text\nsecond line")[0].chars.join(""),"old pla
   const a={bookId:"merge-target",receipts:{writing50:{eventId:"target-event",at:"2026-12-01",skillXP:2,skillId:"language-expression"}}};
   a.mergedReceiptHistory=[{bookId:"merge-source",key:"writing50",receipt:{eventId:"source-event",at:"2026-12-02",skillXP:2,skillId:"language-expression"}}];
   assert.equal(api.skillReceipts({bookJournalV1:{entries:[a]}}).length,2);
+}
+{
+  const input="# One\n## Two\n### Three\n#### Four\n##### Five\n###### Six\n**Paragraph**\n\nAnother paragraph\n- [x] done\n";
+  const blocks=md.blocks(input,true);
+  assert.deepEqual(Array.from(blocks.slice(0,6),b=>b.kind),["h1","h2","h3","h4","h5","h6"]);
+  assert.equal(Array.from(blocks,b=>input.slice(b.sourceStart,b.sourceEnd)).join(""),input);
+  assert.equal(input.slice(blocks[6].sourceStart,blocks[6].sourceEnd),"**Paragraph**\n\n");
+  assert.ok(md.render(input).includes("<h6"));
 }
