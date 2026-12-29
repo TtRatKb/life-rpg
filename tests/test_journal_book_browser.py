@@ -682,6 +682,131 @@ class JournalBookBrowserTests(unittest.TestCase):
         self.assertEqual(ids,p.evaluate("LifeRPGHabits.getCompletions().map(c=>c.id)"))
         self.assertEqual("Keep my original entry",p.evaluate("LifeRPGApp.getState().journal.entries['2020-04-20'].bookNote"))
 
+    def test_ux4_native_home_and_habit_matrix(self):
+        p=self.page
+        self.html=self.html.replace('<link rel="stylesheet" href="/book-journal.css">',
+            '<link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/ui-chrome.css">'
+            '<link rel="stylesheet" href="/daily-life-v314cv.css"><link rel="stylesheet" href="/bullet-journal-book.css">'
+            '<link rel="stylesheet" href="/bullet-journal-monthly.css"><link rel="stylesheet" href="/bullet-journal-habit-tracker.css">'
+            '<link rel="stylesheet" href="/book-journal.css">')
+        self.html=self.html.replace('<script src="/bullet-journal-book.js"></script>',
+            '<script src="/habits.js"></script><script src="/daily-life-v314cv.js"></script><script src="/bullet-journal-book.js"></script>'
+            '<script src="/bullet-journal-monthly.js"></script><script src="/bullet-journal-habit-tracker.js"></script>')
+        p.set_viewport_size({"width":1366,"height":768})
+        p.reload(wait_until="domcontentloaded")
+        p.add_style_tag(content="#mobileCloudGate{display:none!important}.life-rpg-hydrating body,.life-rpg-hydrating #view-basecamp,.life-rpg-hydrating .bottom-nav{visibility:visible!important}")
+        p.evaluate("""()=>{const s=LifeRPGApp.getState(),q=LifeRPGApp.getQuestCatalog().find(q=>q.id&&Number(q.units)>1);
+          const base={active:true,realm:'Hobbies',daypart:'anytime',effort:'low',createdDate:'2020-01-01',scheduleStartDate:'2020-01-01',trackingFrom:1};
+          s.habits={schemaVersion:4,items:[
+            {...base,id:'uxdaily',name:'Read a little',schedule:{type:'daily'}},
+            {...base,id:'uxweekly',name:'Practice Japanese',schedule:{type:'weekly',target:2}},
+            {...base,id:'uxmonthly',name:'Creative project',schedule:{type:'monthly',target:3}},
+            {...base,id:'uxlinked',name:'Linked quest progress',linkedQuestId:q.id,schedule:{type:'daily'}},
+            {...base,id:'uxarchive',name:'Archived habit',active:false,schedule:{type:'daily'}}],completions:[],reminders:{}};
+          s.completionLog.push({questId:q.id,at:new Date().toISOString(),units:Number(q.units)/2});
+          LifeRPGApp.saveState();LifeRPGApp.showView('basecamp');LifeRPGApp.renderAll();}""")
+        home=p.locator("#view-basecamp #dashboardHabits")
+        toggle=home.locator("[data-habit-toggle=uxdaily]")
+        self.assertTrue(home.is_visible())
+        self.assertEqual(toggle.get_attribute("aria-pressed"),"false")
+        self.assertEqual(toggle.get_attribute("data-habit-date"),self.day)
+        self.assertEqual(home.locator("[data-habit-toggle=uxlinked]").count(),0)
+        self.assertTrue(home.locator("[data-habit-run-quest=uxlinked]").is_visible())
+        self.assertTrue(p.locator("#dailyRewardsPanel").is_visible())
+        toggle.click()
+        self.assertEqual(toggle.get_attribute("aria-pressed"),"true")
+        self.assertTrue(home.is_visible())
+        get_events="JSON.stringify(LifeRPGApp.getState().rewardLedger.events)"
+        get_ids="JSON.stringify(LifeRPGHabits.getCompletions().map(c=>c.id))"
+        ledger=p.evaluate(get_events);ids=p.evaluate(get_ids)
+        self.assertEqual(p.evaluate("LifeRPGApp.getState().rewardLedger.events.filter(e=>e.source==='habit' && e.sourceId.startsWith('uxdaily:')).length"),1)
+        toggle.press("Space")
+        self.assertEqual(toggle.get_attribute("aria-pressed"),"false")
+        toggle.press("Enter")
+        self.assertEqual(toggle.get_attribute("aria-pressed"),"true")
+        self.assertEqual(p.evaluate(get_events),ledger)
+        self.assertEqual(p.evaluate(get_ids),ids)
+        qa=os.environ.get("UX_QA_DIR")
+        if qa:
+            pathlib.Path(qa).mkdir(parents=True,exist_ok=True)
+            p.locator("#view-basecamp .daily-life-priority-v314cv").scroll_into_view_if_needed()
+            p.screenshot(path=str(pathlib.Path(qa)/"ux4-home.png"))
+        p.locator("#view-basecamp [data-view-target=habits]").first.click()
+        matrix=p.locator("#habitHistoryMatrix")
+        self.assertTrue(matrix.is_visible())
+        def cell(habit,date):
+            return matrix.locator(f'[data-habit-matrix-cell="{habit}"][data-habit-date="{date}"]')
+        self.assertEqual(cell("uxdaily",self.day).get_attribute("data-habit-status"),"done")
+        self.assertTrue(cell("uxlinked",self.day).is_disabled())
+        p.evaluate("""()=>{const s=LifeRPGApp.getState(),h=s.habits.items.find(h=>h.id==='uxlinked'),q=LifeRPGApp.getQuestById(h.linkedQuestId);
+          s.completionLog.push({questId:q.id,at:new Date().toISOString(),units:Number(q.units)/2});
+          LifeRPGApp.saveState();LifeRPGApp.renderAll();}""")
+        self.assertTrue(cell("uxlinked",self.day).is_disabled())
+        self.assertEqual(cell("uxlinked",self.day).get_attribute("data-habit-status"),"done")
+        self.assertEqual(p.evaluate("LifeRPGApp.getState().rewardLedger.events.filter(e=>e.source==='habit' && e.sourceId.startsWith('uxlinked:')).length"),0)
+        matrix.locator("[data-habit-matrix-date]").fill("2020-04-20")
+        cell("uxdaily","2020-04-20").click()
+        self.assertEqual(cell("uxdaily","2020-04-20").get_attribute("data-habit-status"),"done")
+        matrix.locator("[data-habit-matrix-brush=incomplete]").click()
+        cell("uxdaily","2020-04-21").click()
+        self.assertEqual(cell("uxdaily","2020-04-21").get_attribute("data-habit-status"),"incomplete")
+        matrix.locator("[data-habit-matrix-brush=toggle]").click()
+        cell("uxweekly","2020-04-20").click()
+        cell("uxweekly","2020-04-21").click()
+        self.assertIn("2 check-ins",cell("uxweekly","2020-04-20").locator("xpath=../..").inner_text())
+        matrix.locator("[data-habit-matrix-mode=month]").click()
+        self.assertEqual(matrix.locator("[data-habit-matrix-cell=uxdaily]").count(),30)
+        cell("uxmonthly","2020-04-22").click()
+        self.assertEqual(cell("uxmonthly","2020-04-22").get_attribute("data-habit-status"),"done")
+        cell("uxdaily","2020-04-20").click()
+        self.assertEqual(cell("uxdaily","2020-04-20").get_attribute("data-habit-status"),"open")
+        p.evaluate("LifeRPGBulletJournalBook.openWeekly('2020-04-20')")
+        week=p.locator("#bjBookHabitTracker")
+        jcell=week.locator('[data-bj-j2-habit="uxdaily"][data-bj-habit-date="2020-04-20"]')
+        self.assertIn("state-open",jcell.get_attribute("class"))
+        self.assertIn("state-incomplete",week.locator('[data-bj-j2-habit="uxdaily"][data-bj-habit-date="2020-04-21"]').get_attribute("class"))
+        before=p.evaluate(get_events);before_ids=p.evaluate(get_ids)
+        get_habit_receipts="JSON.stringify(LifeRPGApp.getState().rewardLedger.events.filter(e=>e.source==='habit'||e.source==='habit-daypart-clear').map(e=>[e.id,e.source,e.sourceId,e.xp,e.coins,e.storyEnergy]).sort((a,b)=>a[0].localeCompare(b[0])))"
+        before_receipts=p.evaluate(get_habit_receipts)
+        jcell.click()
+        self.assertIn("state-done",jcell.get_attribute("class"))
+        self.assertEqual(p.evaluate(get_events),before)
+        self.assertEqual(p.evaluate(get_ids),before_ids)
+        p.evaluate("LifeRPGApp.showView('habits')")
+        self.assertEqual(cell("uxdaily","2020-04-20").get_attribute("data-habit-status"),"done")
+        matrix.locator("[data-habit-matrix-mode=week]").click()
+        if qa:
+            matrix.scroll_into_view_if_needed()
+            p.locator("#habitToast").wait_for(state="hidden")
+            p.screenshot(path=str(pathlib.Path(qa)/"ux4-habits.png"))
+        p.evaluate("LifeRPGApp.showView('basecamp')")
+        self.assertEqual(toggle.get_attribute("data-habit-date"),self.day)
+        self.assertEqual(toggle.get_attribute("aria-pressed"),"true")
+        p.set_viewport_size({"width":390,"height":844})
+        p.add_style_tag(content="#mobileCloudGate{display:none!important}")
+        if qa:
+            home.scroll_into_view_if_needed()
+            p.locator("#habitToast").wait_for(state="hidden")
+            p.screenshot(path=str(pathlib.Path(qa)/"ux4-home-mobile.png"))
+        p.reload(wait_until="domcontentloaded")
+        p.add_style_tag(content="#mobileCloudGate{display:none!important}.life-rpg-hydrating #view-basecamp,.life-rpg-hydrating .bottom-nav{visibility:visible!important}")
+        p.evaluate("LifeRPGApp.showView('basecamp')")
+        self.assertEqual(toggle.get_attribute("aria-pressed"),"true")
+        p.evaluate("LifeRPGApp.showView('habits')")
+        matrix.locator("[data-habit-matrix-date]").fill("2020-04-20")
+        self.assertEqual(cell("uxdaily","2020-04-20").get_attribute("data-habit-status"),"done")
+        self.assertEqual(cell("uxdaily","2020-04-21").get_attribute("data-habit-status"),"incomplete")
+        scroller=matrix.locator(".habit-matrix-scroll-ux4")
+        self.assertLessEqual(scroller.evaluate("el=>el.clientWidth"),390)
+        self.assertLessEqual(scroller.evaluate("el=>el.scrollWidth-el.clientWidth"),2,"Mobile week fits as one grid")
+        if qa:
+            matrix.scroll_into_view_if_needed()
+            p.screenshot(path=str(pathlib.Path(qa)/"ux4-habits-mobile.png"))
+        self.assertEqual(p.evaluate(get_ids),before_ids)
+        # Startup sorts historical events and migrates our synthetic quest log.
+        # Compare actual Habit receipt identity and reward amounts, not ledger order.
+        self.assertEqual(p.evaluate(get_habit_receipts),before_receipts)
+
     def test_j3_three_year_questions_answers_import_and_reload(self):
         import json
         p=self.page

@@ -47,4 +47,18 @@ state=JSON.parse(JSON.stringify(state));w=boot();h=w.LifeRPGHabits;assert.equal(
 assert.equal(h.getJournalTrackerMonth("2024-02-01").days.length,29);assert.equal(h.getJournalTrackerMonth("2026-02-01").days.length,28);
 const year=w.LifeRPGBulletJournalMonthly.moodYearData(2024);assert.equal(year[1].length,29);assert.equal(year[1][28].mood,"good");assert.equal(year[1][27].mood,"");
 assert.deepEqual(state.unlocks,["keep"]);assert.equal(state.journal.entries["2024-02-29"].bookNote,"keep");
+// UX4: both native controls dispatch through the same safe toggle, never a new ledger.
+const nowDate="2026-04-04",pastDate="2026-04-01";
+assert(h.toggleDayStatus("daily",nowDate));assert.equal(cell("daily",nowDate),"done");
+const toggleReceipt=state.habits.completions.find(c=>c.habitId==="daily"&&c.date===nowDate).id;
+const toggleLedger=JSON.stringify(state.rewardLedger.events);
+assert(h.toggleDayStatus("daily",nowDate));assert.equal(cell("daily",nowDate),"open");
+assert(h.toggleDayStatus("daily",nowDate));assert.equal(cell("daily",nowDate),"done");
+assert.equal(state.habits.completions.find(c=>c.habitId==="daily"&&c.date===nowDate).id,toggleReceipt);
+assert.equal(JSON.stringify(state.rewardLedger.events),toggleLedger);
+assert(!h.toggleDayStatus("linked","2026-03-31"));
+assert(!h.toggleDayStatus("archive",pastDate));assert(!h.toggleDayStatus("daily","2026-04-05"));
+assert(h.setDayStatus("weekly",pastDate,"incomplete"));assert.equal(cell("weekly",pastDate),"incomplete");
+assert(h.toggleDayStatus("weekly",pastDate));assert.equal(cell("weekly",pastDate),"done");
+fail=true;const toggleRollback=JSON.stringify(state);assert(!h.toggleDayStatus("daily",nowDate));assert.equal(JSON.stringify(state),toggleRollback);fail=false;
 console.log("J2: canonical backfill, explicit incomplete/blank, restore without reward duplication, linked/archived protection, rollback/reload, DST/week/month/leap-year boundaries.");
