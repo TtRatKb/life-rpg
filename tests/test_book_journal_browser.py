@@ -26,10 +26,10 @@ class BookJournalBrowserTests(unittest.TestCase):
         html = re.sub(r"<script\b[^>]*>.*?</script>", "", html, flags=re.S)
         html = re.sub(r"<link\b[^>]*>", "", html)
         cls.html = html.replace("</body>",
-            '<link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/book-journal.css"><link rel="stylesheet" href="/book-catalog.css">'
+            '<link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/ui-chrome.css"><link rel="stylesheet" href="/book-journal.css"><link rel="stylesheet" href="/book-catalog.css">'
             '<style>.view:not(.active),.hidden{display:none!important}.life-rpg-hydrating body{visibility:visible!important}</style>'
             '<script src="/data/quests.js"></script><script src="/pako.min.js"></script>'
-            '<script src="/app.js"></script><script src="/library.js"></script><script src="/journal-markdown.js"></script><script src="/book-journal.js"></script>'
+            '<script src="/app.js"></script><script src="/modal-manager.js"></script><script src="/library.js"></script><script src="/journal-markdown.js"></script><script src="/book-journal.js"></script>'
             '<script src="/skills.js"></script><script src="/activity-log.js"></script></body>')
 
     @classmethod
@@ -443,13 +443,14 @@ class BookJournalBrowserTests(unittest.TestCase):
         text="First paragraph with **emphasis**.\n\n"+"".join("#"*n+" Heading "+str(n)+"\n"+("A sentence with detail and a little humour. "*20)+"\n\n" for n in range(1,7))+"- [x] checklist\n> a quote\n---\n"+"z"*900
         p.evaluate("""text=>{const s=LifeRPGApp.getState();s.bookJournalV1={entries:[{bookId:'audio',prompts:{review:text,first:'Preserve me.'},characters:[{id:'hero',name:'Synthetic hero',personality:'Quiet and curious.'}]}]};LifeRPGApp.saveState();LifeRPGBookJournal.open('audio','memory')}""",text)
         path='[data-bj-inline-edit="prompts:review"]'
-        for width,height in [(1366,768),(390,844)]:
+        for width,height,scale in [(1366,768,"100"),(390,844,"100"),(1366,768,"120")]:
+            p.evaluate("scale=>document.documentElement.dataset.uiScale=scale",scale)
             p.set_viewport_size({"width":width,"height":height})
             p.locator(".bj-reading-register").get_by_role("button",name="Review",exact=True).click()
             p.wait_for_function(f"document.querySelectorAll('.bj-detail-reader .bj-reading-page').length=={1 if width==390 else 2}")
             if os.environ.get("UX_QA_DIR"):
                 pathlib.Path(os.environ["UX_QA_DIR"]).mkdir(parents=True,exist_ok=True)
-                p.screenshot(path=str(pathlib.Path(os.environ["UX_QA_DIR"])/f"ux1-{width}.png"))
+                p.screenshot(path=str(pathlib.Path(os.environ["UX_QA_DIR"])/(f"ux1-{width}"+("-scale120" if scale=="120" else "")+".png")))
             if width==390:
                 main_bottom=p.locator("[data-bj-content]").bounding_box()["y"]+p.locator("[data-bj-content]").bounding_box()["height"]
                 turn=p.locator(".bj-reading-turn").bounding_box()
@@ -469,6 +470,7 @@ class BookJournalBrowserTests(unittest.TestCase):
             else:self.fail("Pagination did not terminate")
             expected=p.evaluate("""text=>{const el=document.createElement("template");el.innerHTML=LifeRPGJournalMarkdown.render(text);return [...el.content.querySelectorAll(".bj-reading-text")].map(e=>e.textContent).join("")}""",text)
             self.assertEqual(expected,"".join(render_chunks))
+        p.evaluate("document.documentElement.dataset.uiScale='100'")
         p.set_viewport_size({"width":1366,"height":768})
         p.locator(".bj-reading-register").get_by_role("button",name="Review",exact=True).click()
         first=p.locator(path).first
