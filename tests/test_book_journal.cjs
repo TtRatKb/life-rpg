@@ -243,8 +243,8 @@ assert.equal(api.readingStats(historical,2026,6).completedReads,1);
 assert.equal(api.awardCandidates(historical,2026,"book").length,1);
 assert.equal(api.wrap(historical,2025).finished.length,1);
 const html=read("index.html"),sw=read("service-worker.js");
-for(const asset of ["book-journal.js?v=27","book-journal.css?v=17","skills.js?v=0.31.4-s3","library.js?v=0.31.4-daily-life3","cloud-save.js?v=0.31.4-reading-duplicates1","activity-log.js?v=0.31.4-reading-duplicates1"]) {assert.ok(html.includes(asset),asset);assert.ok(sw.includes(asset),asset);}
-assert.ok(html.indexOf("book-journal.js?v=27")<html.indexOf("skills.js?v="));
+for(const asset of ["book-journal.js?v=28","book-journal.css?v=18","skills.js?v=0.31.4-s3","library.js?v=0.31.4-daily-life3","cloud-save.js?v=0.31.4-reading-duplicates1","activity-log.js?v=0.31.4-reading-duplicates1"]) {assert.ok(html.includes(asset),asset);assert.ok(sw.includes(asset),asset);}
+assert.ok(html.indexOf("book-journal.js?v=28")<html.indexOf("skills.js?v="));
 assert.ok(read("skills.js").includes("bookJournalRewardIds.has(reward.id)"));
 assert.ok(read("bullet-journal-collections.js").includes("data-open-book-journal"));
 console.log("Book Journal: 12 milestones, 75 XP/coins, 31 distinct Skill XP, receipt recovery, no repeat awards, no quote rewards, Wrapped and PWA wiring passed.");
@@ -338,7 +338,7 @@ const completed={...b,status:"finished",readingHistory:[{id:"reread",reread:true
 const ctx={stage:"finished",reread:true}, fresh=t.blank(b.id,completed);
 const generated=t.importPrompt({...fresh,reflectionContext:ctx},completed);
 assert.ok(generated.includes('"reread": true'));
-assert.ok(generated.includes('"first": ""'));
+assert.ok(!generated.includes('"first": ""'));
 assert.ok(!generated.includes('"theories": ""'));
 assert.ok(generated.includes('"rereadDiscoveries": ""'));
 assert.ok(t.importPrompt({...fresh,reflectionContext:{stage:"reading",reread:false}},completed).includes('"theories": ""'));
@@ -351,6 +351,35 @@ for(const [k,v] of Object.entries(structured.prompts))assert.equal(previewC.next
 assert.equal(api.prepareImport(JSON.stringify(structured),JSON.parse(JSON.stringify(previewC.next)),{...completed,status:"reading"}).changes.length,0);
 assert.equal(fresh.reflectionContext,undefined);
 assert.throws(()=>api.prepareImport(JSON.stringify({...structured,reflectionContext:{stage:"bad",reread:true}}),fresh,completed),/Invalid reflectionContext/);
+// UX3 — real prompt checklist and targeted, additive completion.
+const ux3book={...completed,readingHistory:[{id:"round-first",reread:false},{id:"round-second",reread:true}]};
+const ux3record={...t.blank(b.id,ux3book),reflectionContext:ctx,prompts:{rereadReason:"I wanted comfort.",review:"Private existing review."},ratings:{overall:4.5},rereadNotes:[{readId:"round-first",text:"Older note",rating:4},{readId:"round-second",text:"Existing round note",prompts:{rereadReason:"I wanted to revisit the ending."},interviewStatus:{rereadPerspective:"skipped"}}],characters:[{id:"c",name:"Hero"}]};
+const originalUX3=JSON.stringify(ux3record);
+const ux3whole=t.importPrompt(ux3record,ux3book);
+for(const expected of ["FIRST wait","Ask ALL still relevant open questions","WAIT for my reply","NEVER output final JSON","rereadReason | answered","rereadDiscoveries | open","rereadFavorites | open","first | not_applicable","theories | not_applicable"])assert.ok(ux3whole.includes(expected),expected);
+assert.ok(!ux3whole.includes("Private existing review."));
+const completeUX3=t.importPrompt(ux3record,ux3book,{complete:true,readId:"round-second"});
+for(const expected of ['"readId": "round-second"','"interviewMode": "complete"',"rereadReason | answered","rereadPerspective | skipped","rereadDiscoveries | open"])assert.ok(completeUX3.includes(expected),expected);
+assert.ok(!completeUX3.includes('"rereadReason": ""'));assert.ok(!completeUX3.includes("Existing round note"));
+assert.ok(t.importPrompt(ux3record,ux3book,{complete:true,readId:"round-second",includeText:true}).includes("Existing round note"));
+assert.ok(!t.importPrompt(ux3record,ux3book,{complete:true,readId:"round-second",includeText:true}).includes("Private existing review."));
+const ux3payload={schema:"life-rpg-book-notes-v1",bookId:b.id,reflectionContext:ctx,readId:"round-second",interviewMode:"complete",prompts:{rereadReason:"Must not overwrite",rereadDiscoveries:"I noticed the early hints.",rereadFavorites:""},interviewStatus:{rereadFavorites:"skipped"}};
+const completedUX3=api.prepareImport(JSON.stringify(ux3payload),ux3record,ux3book);
+assert.equal(JSON.stringify(ux3record),originalUX3);
+assert.equal(completedUX3.next.rereadNotes[1].prompts.rereadReason,ux3record.rereadNotes[1].prompts.rereadReason);
+assert.equal(completedUX3.next.rereadNotes[1].prompts.rereadDiscoveries,"I noticed the early hints.");
+assert.equal(completedUX3.next.rereadNotes[1].interviewStatus.rereadFavorites,"skipped");
+assert.equal(JSON.stringify(completedUX3.next.prompts),JSON.stringify(ux3record.prompts));
+assert.equal(JSON.stringify(completedUX3.next.ratings),JSON.stringify(ux3record.ratings));
+assert.equal(JSON.stringify(completedUX3.next.rereadNotes[0]),JSON.stringify(ux3record.rereadNotes[0]));
+assert.equal(api.prepareImport(JSON.stringify(ux3payload),JSON.parse(JSON.stringify(completedUX3.next)),ux3book).changes.length,0);
+for(const invalid of [{readId:"no-such-round"},{ratings:{overall:1}},{interviewStatus:{rereadFavorites:"answered"}},{reflectionContext:{stage:"dnf",reread:true}}])assert.throws(()=>api.prepareImport(JSON.stringify({...ux3payload,...invalid}),ux3record,ux3book));
+const oldComplete={schema:"life-rpg-book-notes-v1",bookId:b.id,reflectionContext:ctx,interviewMode:"complete",prompts:{rereadReason:"",rereadDiscoveries:"New detail.",first:"Not relevant."}};
+const oldResult=api.prepareImport(JSON.stringify(oldComplete),ux3record,ux3book);
+assert.equal(oldResult.next.prompts.rereadReason,ux3record.prompts.rereadReason);
+assert.equal(oldResult.next.prompts.rereadDiscoveries,"New detail.");assert.equal(oldResult.next.prompts.first,undefined);
+assert.ok(dnfPrompt.includes("stopped | open"));assert.ok(dnfPrompt.includes("final | not_applicable"));
+assert.ok(t.importPrompt({...fresh,reflectionContext:{stage:"reading",reread:false}},completed).includes("theories | open"));
 const mdWindow={};vm.runInNewContext(read("journal-markdown.js"),{window:mdWindow});
 const md=mdWindow.LifeRPGJournalMarkdown,markdown="# Heading\n**bold** and *italic* and ~~old~~\n> quote\n---\n1. item\n- bullet\n- [x] done\n<script>alert(1)</script>";
 const marked=md.render(markdown);

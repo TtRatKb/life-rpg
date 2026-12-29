@@ -437,6 +437,72 @@ class BookJournalBrowserTests(unittest.TestCase):
         self.assertEqual(payload["prompts"]["first"],p.locator("[data-bj-prompt=first]").input_value())
         self.assertEqual(replacement+source.split("\n\n",1)[1],p.locator("[data-bj-prompt=review]").input_value())
 
+    def test_ux3_complete_interview_selected_round(self):
+        p=self.page
+        p.locator("[data-bj-close]").click()
+        p.evaluate("""() => {const s=LifeRPGApp.getState(), b=s.bookLibrary.items.find(x=>x.id==='audio');
+          b.readingHistory=[{id:'one',reread:false,finishedAt:Date.now()-86400000},{id:'two',reread:true,finishedAt:Date.now()}];
+          s.bookJournalV1={entries:[{bookId:'audio',prompts:{review:'Existing book review'},ratings:{overall:4.5},reflectionContext:{stage:'finished',reread:false},rereadNotes:[{readId:'one',text:'Original round'},{readId:'two',text:'My previous note',prompts:{rereadReason:'I wanted comfort.'}}],characters:[{id:'hero',name:'Hero'}]}]};
+          LifeRPGApp.saveState();LifeRPGBookJournal.open('audio','import');}""")
+        p.locator("[data-bj-interview-mode]").select_option("complete")
+        p.locator("[data-bj-interview-run]").select_option("two")
+        prompt=p.locator("[data-bj-copy-source]").input_value()
+        self.assertIn('"readId": "two"',prompt)
+        self.assertIn("rereadReason | answered",prompt)
+        self.assertIn("rereadDiscoveries | open",prompt)
+        self.assertIn("first | not_applicable",prompt)
+        self.assertNotIn("My previous note",prompt)
+        p.locator("[data-bj-interview-text]").check()
+        self.assertIn("My previous note",p.locator("[data-bj-copy-source]").input_value())
+        self.assertNotIn("Existing book review",p.locator("[data-bj-copy-source]").input_value())
+        p.locator("[data-bj-copy-prompt]").click()
+        qa=os.environ.get("UX_QA_DIR")
+        if qa:
+            pathlib.Path(qa).mkdir(parents=True,exist_ok=True)
+            p.locator("[data-bj-interview-mode]").focus()
+            p.locator("[data-bj-interview-mode]").scroll_into_view_if_needed()
+            p.screenshot(path=str(pathlib.Path(qa)/"ux3-interview.png"))
+        payload={"schema":"life-rpg-book-notes-v1","bookId":"audio","readId":"two","interviewMode":"complete","reflectionContext":{"stage":"finished","reread":True},"prompts":{"rereadReason":"Do not overwrite","rereadDiscoveries":"I noticed the early hints.","rereadPerspective":"A detail to leave out."},"interviewStatus":{"rereadFavorites":"skipped"}}
+        p.locator("[data-bj-import-text]").fill(json.dumps(payload))
+        p.locator("[data-bj-preview]").click()
+        self.assertTrue(p.locator("[data-bj-import-results]").is_visible())
+        self.assertIn("existing value kept",p.locator("[data-bj-import-results]").inner_text())
+        p.locator("[data-bj-addition=rereadPerspective]").uncheck()
+        self.assertLess(p.locator("[data-bj-addition=rereadPerspective]").bounding_box()["width"],30)
+        self.assertEqual("row",p.locator("[data-bj-addition=rereadPerspective]").evaluate("e=>getComputedStyle(e.parentElement).flexDirection"))
+        if qa:
+            p.locator("[data-bj-import-results]").scroll_into_view_if_needed()
+            p.screenshot(path=str(pathlib.Path(qa)/"ux3-preview.png"))
+        p.locator("[data-bj-apply]").click()
+        p.locator("[data-bj-save]").click()
+        saved=p.evaluate("LifeRPGApp.getState().bookJournalV1.entries.find(x=>x.bookId==='audio')")
+        self.assertEqual(saved["prompts"]["review"],"Existing book review")
+        self.assertEqual(saved["ratings"]["overall"],4.5)
+        self.assertEqual(saved["characters"][0]["id"],"hero")
+        self.assertEqual(saved["rereadNotes"][0]["text"],"Original round")
+        run=saved["rereadNotes"][1]
+        self.assertEqual(run["prompts"],{"rereadReason":"I wanted comfort.","rereadDiscoveries":"I noticed the early hints."})
+        self.assertEqual(run["interviewStatus"]["rereadFavorites"],"skipped")
+        paid=self.count()
+        p.reload(wait_until="domcontentloaded")
+        p.evaluate("LifeRPGBookJournal.open('audio','memory')")
+        p.locator(".bj-reading-register").get_by_role("button",name="Reading rounds",exact=True).click()
+        self.assertTrue(p.get_by_text("I noticed the early hints.",exact=True).is_visible())
+        p.locator("[data-bj-nav] [data-bj-tab=import]").click()
+        p.locator("[data-bj-interview-mode]").select_option("complete")
+        p.locator("[data-bj-interview-run]").select_option("two")
+        new_prompt=p.locator("[data-bj-copy-source]").input_value()
+        self.assertIn("rereadDiscoveries | answered",new_prompt)
+        self.assertIn("rereadFavorites | skipped",new_prompt)
+        p.locator("[data-bj-import-text]").fill(json.dumps({**payload,"prompts":{"rereadDiscoveries":"I noticed the early hints."}}))
+        p.locator("[data-bj-preview]").click()
+        self.assertTrue(p.locator("[data-bj-apply]").is_disabled())
+        self.assertEqual(paid,self.count())
+        p.set_viewport_size({"width":390,"height":844})
+        p.locator("[data-bj-interview-mode]").scroll_into_view_if_needed()
+        if qa:
+            p.screenshot(path=str(pathlib.Path(qa)/"ux3-mobile.png"))
+
     def test_ux12_measured_reader_local_edit_and_portraits(self):
         p=self.page
         p.locator("[data-bj-close]").click()
