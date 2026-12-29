@@ -2099,6 +2099,8 @@
     let readingFrame=0;
     const relayout=()=>{if(!dialog.open||mode!=="detail"||tab!=="memory")return;cancelAnimationFrame(readingFrame);readingFrame=requestAnimationFrame(()=>{readingAnchor=anchorVisible();layoutReadingBook();});};
     window.addEventListener("resize",relayout);
+    if(typeof ResizeObserver==="function")new ResizeObserver(relayout).observe(content());
+    if(typeof MutationObserver==="function")new MutationObserver(relayout).observe(document.documentElement,{attributes:true,attributeFilter:["data-ui-scale"]});
     document.fonts?.ready.then(relayout);
     document.fonts?.addEventListener?.("loadingdone",relayout);
     window.addEventListener("beforeunload",e=>{if(dialog.open&&(dirty||retry||seriesDirty||favoriteRetry||moodRetry||dialog.querySelector(".bj-inline-editor"))){e.preventDefault();e.returnValue="";}});

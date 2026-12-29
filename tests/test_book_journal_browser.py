@@ -450,14 +450,25 @@ class BookJournalBrowserTests(unittest.TestCase):
             if os.environ.get("UX_QA_DIR"):
                 pathlib.Path(os.environ["UX_QA_DIR"]).mkdir(parents=True,exist_ok=True)
                 p.screenshot(path=str(pathlib.Path(os.environ["UX_QA_DIR"])/f"ux1-{width}.png"))
+            if width==390:
+                main_bottom=p.locator("[data-bj-content]").bounding_box()["y"]+p.locator("[data-bj-content]").bounding_box()["height"]
+                turn=p.locator(".bj-reading-turn").bounding_box()
+                self.assertLessEqual(turn["y"]+turn["height"],main_bottom+2)
+            render_chunks=[]
             for _ in range(100):
                 self.assertEqual(0,p.locator(".bj-detail-reader h2",has_text="continued").count())
                 for paper in p.locator(".bj-detail-reader .bj-reading-paper-content").all():
                     if paper.locator(path).count():
                         self.assertLessEqual(paper.evaluate("e=>e.scrollHeight-e.clientHeight"),2)
+                        render_chunks.extend(paper.locator(path+" .bj-reading-text").all_text_contents())
+                        for heading in paper.locator(path+" :is(h1,h2,h3,h4,h5,h6)").all():
+                            self.assertTrue(heading.evaluate("e=>!!e.closest('[data-bj-inline-edit]').nextElementSibling"))
+
                 if p.locator(".bj-reading-turn button").last.is_disabled():break
                 p.locator(".bj-reading-turn button").last.click()
             else:self.fail("Pagination did not terminate")
+            expected=p.evaluate("""text=>{const el=document.createElement("template");el.innerHTML=LifeRPGJournalMarkdown.render(text);return [...el.content.querySelectorAll(".bj-reading-text")].map(e=>e.textContent).join("")}""",text)
+            self.assertEqual(expected,"".join(render_chunks))
         p.set_viewport_size({"width":1366,"height":768})
         p.locator(".bj-reading-register").get_by_role("button",name="Review",exact=True).click()
         first=p.locator(path).first
@@ -470,6 +481,19 @@ class BookJournalBrowserTests(unittest.TestCase):
         self.assertEqual(text.replace("First paragraph with **emphasis**.","Changed paragraph.",1),p.evaluate("LifeRPGApp.getState().bookJournalV1.entries[0].prompts.review"))
         p.locator("[data-bj-inline-undo]").click()
         self.assertEqual(text,p.evaluate("LifeRPGApp.getState().bookJournalV1.entries[0].prompts.review"))
+        continuation=p.locator(path+'[data-fragment-start]:not([data-fragment-start="0"])').first
+        start=int(continuation.get_attribute("data-source-start"))
+        end=int(continuation.get_attribute("data-source-end"))
+        continuation.click()
+        original=p.locator("[data-bj-inline-source]").input_value()
+        self.assertIn("A sentence with detail",original)
+        edited=original.replace("a little humour","a little joy",1)
+        p.locator("[data-bj-inline-source]").fill(edited)
+        p.locator("[data-bj-inline-save]").click()
+        self.assertEqual(text[:start]+edited+text[end:],p.evaluate("LifeRPGApp.getState().bookJournalV1.entries[0].prompts.review"))
+        p.locator("[data-bj-inline-undo]").click()
+        self.assertEqual(text,p.evaluate("LifeRPGApp.getState().bookJournalV1.entries[0].prompts.review"))
+        self.assertEqual(0,self.count())
         p.locator("[data-bj-nav] [data-bj-tab=characters]").click()
         upload=p.locator("[data-bj-portrait-file]")
         upload.set_input_files({"name":"bad.txt","mimeType":"text/plain","buffer":b"bad"})
@@ -478,10 +502,16 @@ class BookJournalBrowserTests(unittest.TestCase):
         png=base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGP4P3NmecdMBggFADdfB5MvIYz6AAAAAElFTkSuQmCC")
         upload.set_input_files({"name":"portrait.png","mimeType":"image/png","buffer":png})
         p.locator("[data-bj-portrait-remove]").wait_for()
+        old=p.locator("[data-bj-portrait-file]").element_handle()
+        p.locator("[data-bj-portrait-file]").set_input_files({"name":"replacement.png","mimeType":"image/png","buffer":png})
+        p.wait_for_function("old=>!old.isConnected",arg=old)
+        position=p.locator('[data-bj-portrait-position="0:y"]')
+        position.focus();position.press("Home");position.press("ArrowRight")
         p.locator("[data-bj-save]").click()
         p.reload(wait_until="domcontentloaded")
         p.evaluate("LifeRPGBookJournal.open('audio','characters')")
         self.assertEqual(1,p.locator(".bj-character-portrait img").count())
+        self.assertEqual("1",p.locator('[data-bj-portrait-position="0:y"]').input_value())
         p.locator("[data-bj-nav] [data-bj-tab=memory]").click()
         p.locator(".bj-reading-register").get_by_role("button",name="Characters",exact=True).click()
         if os.environ.get("UX_QA_DIR"):

@@ -594,3 +594,10 @@
   .bj-detail-reader .bj-reading-book{grid-template-columns:1fr}
   .bj-detail-reader .bj-reading-paper-content{overflow:auto}
 }
+/* Fit the complete single sheet and page-turn controls above the mobile footer. */
+@media(max-width:700px){
+  .bj-reading-mode .bj-content:has(.bj-detail-reader){container-type:size}
+  .bj-detail-reader{height:100%;justify-content:flex-start}
+  .bj-reading-mode .bj-detail-reader .bj-reading-page{height:max(260px,calc(100cqh - 62px));min-height:0}
+}
+.bj-detail-reader .bj-inline-editor textarea{font-weight:400}
