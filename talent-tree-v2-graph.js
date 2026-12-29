@@ -1282,7 +1282,7 @@
         const focus=pathFocus.get(realm);
         if(focus&&focus!=="all"&&String(node?.path)!==focus)pathFocus.set(realm,"all");
         renderRealm(realm);
-
+        document.getElementById(treeId(realm))?.querySelector("[data-ux5-close]")?.focus({preventScroll:true});
         return;
       }
       const rewardSkill=event.target.closest?.("[data-s3-rank]");

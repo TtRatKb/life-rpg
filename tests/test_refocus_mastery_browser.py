@@ -146,7 +146,7 @@ class MasteryBrowser(base.SeriesLibraryTests):
         p.set_viewport_size({"width":1366,"height":768})
         p.evaluate("""() => {for(const r of window.LifeRPGTalentV2?.realms||['Work','Knowledge','Japanese','Health','Recovery','Home','Hobbies'])LifeRPGApp.getState().skills.realmBonusPoints[r]=30;}""")
         # Actual app DOM and production styles; no authenticated or real save.
-        for sheet in ("styles.css","ui-chrome.css","skills.css","talent-v2.css","talent-tree-v2-graph.css","qol-dz50c.css","refocus-navigation.css"):
+        for sheet in ("styles.css","ui-chrome.css","skills.css","talent-v2.css","talent-tree-v2-graph.css","skillpoint-exchange.css","qol-dz50c.css","refocus-navigation.css"):
             p.add_style_tag(url="/"+sheet)
         p.add_style_tag(content="#mobileCloudGate{display:none!important}.life-rpg-hydrating .bottom-nav{visibility:visible!important}")
         self.load_mastery()
@@ -154,6 +154,7 @@ class MasteryBrowser(base.SeriesLibraryTests):
         p.evaluate("LifeRPGTalentV2.purchase('Work','resonance');LifeRPGTalentV2.purchase('Work','momentum');LifeRPGTalentTreeGraph.purchaseContent('Work','work-debrief');LifeRPGTalentTreeGraph.purchaseContent('Hobbies','coloring-studio');LifeRPGTalentTreeGraph.purchaseContent('Hobbies','color-card-bakugo-hero-classic')")
         p.evaluate("LifeRPGTalentTreeGraph.focusRealm('Work')")
         p.locator("#talentV2WorkTree .s1-node").first.wait_for(state="visible")
+        p.wait_for_timeout(1700)
         qa=os.environ.get("UX5_QA_DIR")
         if qa:Path(qa).mkdir(parents=True,exist_ok=True)
         for width,height in [(1366,768),(1440,900),(1920,1080)]:
@@ -186,13 +187,15 @@ class MasteryBrowser(base.SeriesLibraryTests):
         core.press("Enter")
         self.assertTrue(tree.locator("[data-s1-detail]").is_visible())
         self.assertEqual(p.evaluate("JSON.stringify(LifeRPGApp.getState())"),before)
+        self.assertTrue(tree.locator("[data-s1-detail]").evaluate("e=>{const b=e.getBoundingClientRect();return b.top>=0&&b.bottom<=innerHeight+1}"))
         if qa:p.screenshot(path=str(Path(qa)/"ux5-details.png"))
         p.keyboard.press("Escape")
         self.assertEqual(tree.locator("[data-s1-detail]").count(),0)
         self.assertTrue(core.evaluate("e=>e===document.activeElement"))
         # High zoom CSS viewport and phone: same nodes, compact one-axis list.
-        for width,height in [(1138,640),(390,844)]:
+        for width,height in [(1366,768),(1138,640),(390,844)]:
             p.set_viewport_size({"width":width,"height":height})
+            p.evaluate("w=>{if(w===1366)document.documentElement.dataset.uiScale='120';else delete document.documentElement.dataset.uiScale}",width)
             p.locator('[data-skill-tree-tab="Hobbies"]').click()
             tree=p.locator("#talentV2HobbiesTree")
             self.assertFalse(tree.locator(".s1-edges").is_visible())
@@ -204,6 +207,8 @@ class MasteryBrowser(base.SeriesLibraryTests):
             card=tree.locator('[data-s1-select="Hobbies|coloring-studio"]')
             card.click()
             self.assertTrue(tree.locator("[data-s1-detail]").is_visible())
+            self.assertTrue(tree.locator("[data-s1-detail]").evaluate("e=>{const b=e.getBoundingClientRect();return b.top>=0&&b.bottom<=innerHeight+1}"))
+            if qa and width==390:p.screenshot(path=str(Path(qa)/"ux5-mobile-details.png"))
             tree.locator("[data-ux5-close]").click()
 
     def test_s3_rank_purchase_and_reload(self):

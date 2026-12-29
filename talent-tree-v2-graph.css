@@ -633,7 +633,7 @@
 .s2-synergy-requirements li strong{font-size:.88rem}
 
 /* UX5 — approved compact radial realm graph. Geometry is independent of saves. */
-#skillsTalentHub{scroll-margin-top:84px;padding:14px;}
+#skillsTalentHub{scroll-margin-top:84px;padding:14px;backdrop-filter:none;}
 #skillsTalentHub .skills-talent-hub-head-v314ag h2{font-size:clamp(1.25rem,2vw,1.65rem);margin:0}
 #skillsTalentHub .skills-talent-tabs-v314ag{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;margin:9px 0;padding:2px;overflow:visible}
 #skillsTalentHub .skills-talent-tabs-v314ag button{min-width:0;padding:6px;column-gap:4px;border-radius:10px}
@@ -642,7 +642,7 @@
 #skillsTalentHub .skills-talent-tree-column-v314dz21{display:flex;flex-direction:column;min-width:0}
 #skillsTalentHub #skillsTalentMeta{order:2;margin:10px 0 0}
 #skillsTalentHub .skills-talent-skill-rail-v314dz21{position:static;max-height:none;overflow:visible}
-#skillsTalentHub .talent-v2-tree{padding:9px 12px;min-width:0;overflow:visible}
+#skillsTalentHub .talent-v2-tree{padding:9px 12px;min-width:0;overflow:visible;backdrop-filter:none}
 #skillsTalentHub .talent-v3-head{align-items:center;margin:0 0 4px;gap:8px}
 #skillsTalentHub .talent-v3-head h2{font-size:clamp(1.05rem,2vw,1.35rem);margin:0}
 #skillsTalentHub .talent-v3-bank{display:flex;gap:5px;align-items:baseline;flex-wrap:wrap;justify-content:flex-end;min-width:0;padding:4px 8px;border-radius:9px}
@@ -688,14 +688,15 @@
 #skillsTalentHub .ux5-tip-right .ux5-tip{left:0;transform:none}
 #skillsTalentHub .ux5-tip-above .ux5-tip{top:auto;bottom:100%}
 #skillsTalentHub .s1-node:hover .ux5-tip,#skillsTalentHub .s1-node:focus-within .ux5-tip{display:block}
+#skillsTalentHub .s1-node:has(.s1-node-button[aria-pressed=true]) .ux5-tip{display:none}
 #skillsTalentHub .s1-legend{font-size:.65rem;gap:4px 12px;margin:4px 0 6px}
 #skillsTalentHub .ux5-realm-subtitle{font-size:.74rem;color:var(--muted-text,#74656d);margin:6px 0 10px}
 #skillsTalentHub .ux5-detail{position:fixed;z-index:120;right:24px;bottom:24px;width:min(410px,calc(100vw - 32px));max-height:70vh;overflow:auto;overscroll-behavior:contain;background:#fffcfa;border:1px solid #cda6bb;border-radius:17px;padding:18px;box-shadow:0 12px 43px #3523384a;color:#38223b}
-#skillsTalentHub .ux5-detail .s1-requirements{padding-right:36px}
-#skillsTalentHub .ux5-detail-close{position:absolute;right:9px;top:9px;width:32px;height:32px;border:1px solid #d5b9c9;border-radius:50%;background:#f1e5eb;color:#633d55;font-size:20px;cursor:pointer}
+#skillsTalentHub .ux5-detail .s1-requirements{padding-right:0;margin-top:0}
+#skillsTalentHub .ux5-detail-close{position:sticky;top:0;display:block;margin-left:auto;z-index:5;width:32px;height:32px;border:1px solid #d5b9c9;border-radius:50%;background:#f1e5eb;color:#633d55;font-size:20px;cursor:pointer}
 #skillsTalentHub .ux5-detail-close:focus-visible{outline:2px solid #a34a79}
 /* Same DOM, same IDs and actions on narrow/zoomed screens; no duplicate article count. */
-#skillsTalentHub .ux5-list-only .ux5-radial{aspect-ratio:auto}
+:is(#skillsTalentHub .ux5-list-only,html[data-ui-scale="120"] #skillsTalentHub .ux5-graph-wrap,html[data-ui-scale="130"] #skillsTalentHub .ux5-graph-wrap,html[data-ui-scale="150"] #skillsTalentHub .ux5-graph-wrap) .ux5-radial{aspect-ratio:auto}
 @container (max-width: 899px){
  #skillsTalentHub .ux5-radial{aspect-ratio:auto;display:grid;grid-template-columns:minmax(0,1fr);gap:4px;padding:5px}
  #skillsTalentHub .s1-edges,#skillsTalentHub .s1-root,#skillsTalentHub .ux5-tip{display:none!important}
@@ -721,16 +722,16 @@
  #skillsTalentHub .ux5-rank{position:static;transform:none;grid-column:3;grid-row:1/3;font-size:.73rem;line-height:1.3}
  #skillsTalentHub .skills-talent-tabs-v314ag{grid-template-columns:repeat(4,minmax(0,1fr))}
 }
-#skillsTalentHub .ux5-list-only .ux5-radial{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;padding:5px}
-#skillsTalentHub .ux5-list-only .s1-edges,#skillsTalentHub .ux5-list-only .s1-root,#skillsTalentHub .ux5-list-only .ux5-tip{display:none!important}
-#skillsTalentHub .ux5-list-only .ux5-list-group{display:block;font-weight:700;color:#77556d;margin:8px 0 2px}
-#skillsTalentHub .ux5-list-only .s1-node{position:relative;inset:auto!important;transform:none;width:100%;height:auto}
-#skillsTalentHub .ux5-list-only .s1-node-button{display:grid;grid-template-columns:32px minmax(0,1fr) auto;gap:4px 8px;text-align:left;min-height:44px;border:1px solid #e3d3de!important;border-radius:10px;padding:6px 9px;background:#fffaf8!important}
-#skillsTalentHub .ux5-list-only .ux5-list-title{display:block;grid-column:2;grid-row:1;white-space:normal;font-size:.82rem}
-#skillsTalentHub .ux5-list-only .ux5-list-status{display:block;grid-column:2;grid-row:2;font-size:.7rem}
-#skillsTalentHub .ux5-list-only .s1-icon{grid-row:1/3}
-#skillsTalentHub .ux5-list-only .ux5-path-dot{left:23px;top:6px}
-#skillsTalentHub .ux5-list-only .ux5-rank{position:static;transform:none;grid-column:3;grid-row:1/3;font-size:.73rem;line-height:1.3}
+:is(#skillsTalentHub .ux5-list-only,html[data-ui-scale="120"] #skillsTalentHub .ux5-graph-wrap,html[data-ui-scale="130"] #skillsTalentHub .ux5-graph-wrap,html[data-ui-scale="150"] #skillsTalentHub .ux5-graph-wrap) .ux5-radial{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;padding:5px}
+:is(#skillsTalentHub .ux5-list-only,html[data-ui-scale="120"] #skillsTalentHub .ux5-graph-wrap,html[data-ui-scale="130"] #skillsTalentHub .ux5-graph-wrap,html[data-ui-scale="150"] #skillsTalentHub .ux5-graph-wrap) .s1-edges,:is(#skillsTalentHub .ux5-list-only,html[data-ui-scale="120"] #skillsTalentHub .ux5-graph-wrap,html[data-ui-scale="130"] #skillsTalentHub .ux5-graph-wrap,html[data-ui-scale="150"] #skillsTalentHub .ux5-graph-wrap) .s1-root,:is(#skillsTalentHub .ux5-list-only,html[data-ui-scale="120"] #skillsTalentHub .ux5-graph-wrap,html[data-ui-scale="130"] #skillsTalentHub .ux5-graph-wrap,html[data-ui-scale="150"] #skillsTalentHub .ux5-graph-wrap) .ux5-tip{display:none!important}
+:is(#skillsTalentHub .ux5-list-only,html[data-ui-scale="120"] #skillsTalentHub .ux5-graph-wrap,html[data-ui-scale="130"] #skillsTalentHub .ux5-graph-wrap,html[data-ui-scale="150"] #skillsTalentHub .ux5-graph-wrap) .ux5-list-group{display:block;font-weight:700;color:#77556d;margin:8px 0 2px}
+:is(#skillsTalentHub .ux5-list-only,html[data-ui-scale="120"] #skillsTalentHub .ux5-graph-wrap,html[data-ui-scale="130"] #skillsTalentHub .ux5-graph-wrap,html[data-ui-scale="150"] #skillsTalentHub .ux5-graph-wrap) .s1-node{position:relative;inset:auto!important;transform:none;width:100%;height:auto}
+:is(#skillsTalentHub .ux5-list-only,html[data-ui-scale="120"] #skillsTalentHub .ux5-graph-wrap,html[data-ui-scale="130"] #skillsTalentHub .ux5-graph-wrap,html[data-ui-scale="150"] #skillsTalentHub .ux5-graph-wrap) .s1-node-button{display:grid;grid-template-columns:32px minmax(0,1fr) auto;gap:4px 8px;text-align:left;min-height:44px;border:1px solid #e3d3de!important;border-radius:10px;padding:6px 9px;background:#fffaf8!important}
+:is(#skillsTalentHub .ux5-list-only,html[data-ui-scale="120"] #skillsTalentHub .ux5-graph-wrap,html[data-ui-scale="130"] #skillsTalentHub .ux5-graph-wrap,html[data-ui-scale="150"] #skillsTalentHub .ux5-graph-wrap) .ux5-list-title{display:block;grid-column:2;grid-row:1;white-space:normal;font-size:.82rem}
+:is(#skillsTalentHub .ux5-list-only,html[data-ui-scale="120"] #skillsTalentHub .ux5-graph-wrap,html[data-ui-scale="130"] #skillsTalentHub .ux5-graph-wrap,html[data-ui-scale="150"] #skillsTalentHub .ux5-graph-wrap) .ux5-list-status{display:block;grid-column:2;grid-row:2;font-size:.7rem}
+:is(#skillsTalentHub .ux5-list-only,html[data-ui-scale="120"] #skillsTalentHub .ux5-graph-wrap,html[data-ui-scale="130"] #skillsTalentHub .ux5-graph-wrap,html[data-ui-scale="150"] #skillsTalentHub .ux5-graph-wrap) .s1-icon{grid-row:1/3}
+:is(#skillsTalentHub .ux5-list-only,html[data-ui-scale="120"] #skillsTalentHub .ux5-graph-wrap,html[data-ui-scale="130"] #skillsTalentHub .ux5-graph-wrap,html[data-ui-scale="150"] #skillsTalentHub .ux5-graph-wrap) .ux5-path-dot{left:23px;top:6px}
+:is(#skillsTalentHub .ux5-list-only,html[data-ui-scale="120"] #skillsTalentHub .ux5-graph-wrap,html[data-ui-scale="130"] #skillsTalentHub .ux5-graph-wrap,html[data-ui-scale="150"] #skillsTalentHub .ux5-graph-wrap) .ux5-rank{position:static;transform:none;grid-column:3;grid-row:1/3;font-size:.73rem;line-height:1.3}
 @media(max-width:600px){
  #skillsTalentHub{padding:8px;scroll-margin-top:65px}
  #skillsTalentHub .skills-talent-tabs-v314ag{grid-template-columns:repeat(3,minmax(0,1fr))}

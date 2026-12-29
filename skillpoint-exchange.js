@@ -93,7 +93,7 @@
       '<p class="point-exchange-note">Permanent, voluntary exchange. Choose the receiving Realm carefully. Normal Talent points are still earned through their own Skills.</p>'+
       '<p id="pointExchangeHistory" class="point-exchange-history"></p>'+
       '</div>';
-    head.insertAdjacentElement("afterend",root);
+    hub.appendChild(root);
     $("pointExchangeSource").value="Work";
     $("pointExchangeTarget").value="Hobbies";
     root.addEventListener("change",refresh);
