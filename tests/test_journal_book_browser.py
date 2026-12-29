@@ -738,6 +738,12 @@ class JournalBookBrowserTests(unittest.TestCase):
             return matrix.locator(f'[data-habit-matrix-cell="{habit}"][data-habit-date="{date}"]')
         self.assertEqual(cell("uxdaily",self.day).get_attribute("data-habit-status"),"done")
         self.assertTrue(cell("uxlinked",self.day).is_disabled())
+        p.evaluate("""()=>{const s=LifeRPGApp.getState(),h=s.habits.items.find(h=>h.id==='uxlinked'),q=LifeRPGApp.getQuestById(h.linkedQuestId);
+          s.completionLog.push({questId:q.id,at:new Date().toISOString(),units:Number(q.units)/2});
+          LifeRPGApp.saveState();LifeRPGApp.renderAll();}""")
+        self.assertTrue(cell("uxlinked",self.day).is_disabled())
+        self.assertEqual(cell("uxlinked",self.day).get_attribute("data-habit-status"),"done")
+        self.assertEqual(p.evaluate("LifeRPGApp.getState().rewardLedger.events.filter(e=>e.source==='habit' && e.sourceId.startsWith('uxlinked:')).length"),0)
         matrix.locator("[data-habit-matrix-date]").fill("2020-04-20")
         cell("uxdaily","2020-04-20").click()
         self.assertEqual(cell("uxdaily","2020-04-20").get_attribute("data-habit-status"),"done")
@@ -760,6 +766,8 @@ class JournalBookBrowserTests(unittest.TestCase):
         self.assertIn("state-open",jcell.get_attribute("class"))
         self.assertIn("state-incomplete",week.locator('[data-bj-j2-habit="uxdaily"][data-bj-habit-date="2020-04-21"]').get_attribute("class"))
         before=p.evaluate(get_events);before_ids=p.evaluate(get_ids)
+        get_habit_receipts="JSON.stringify(LifeRPGApp.getState().rewardLedger.events.filter(e=>e.source==='habit'||e.source==='habit-daypart-clear').map(e=>[e.id,e.source,e.sourceId,e.xp,e.coins,e.storyEnergy]).sort((a,b)=>a[0].localeCompare(b[0])))"
+        before_receipts=p.evaluate(get_habit_receipts)
         jcell.click()
         self.assertIn("state-done",jcell.get_attribute("class"))
         self.assertEqual(p.evaluate(get_events),before)
@@ -769,6 +777,7 @@ class JournalBookBrowserTests(unittest.TestCase):
         matrix.locator("[data-habit-matrix-mode=week]").click()
         if qa:
             matrix.scroll_into_view_if_needed()
+            p.locator("#habitToast").wait_for(state="hidden")
             p.screenshot(path=str(pathlib.Path(qa)/"ux4-habits.png"))
         p.evaluate("LifeRPGApp.showView('basecamp')")
         self.assertEqual(toggle.get_attribute("data-habit-date"),self.day)
@@ -777,6 +786,7 @@ class JournalBookBrowserTests(unittest.TestCase):
         p.add_style_tag(content="#mobileCloudGate{display:none!important}")
         if qa:
             home.scroll_into_view_if_needed()
+            p.locator("#habitToast").wait_for(state="hidden")
             p.screenshot(path=str(pathlib.Path(qa)/"ux4-home-mobile.png"))
         p.reload(wait_until="domcontentloaded")
         p.add_style_tag(content="#mobileCloudGate{display:none!important}.life-rpg-hydrating #view-basecamp,.life-rpg-hydrating .bottom-nav{visibility:visible!important}")
@@ -788,11 +798,14 @@ class JournalBookBrowserTests(unittest.TestCase):
         self.assertEqual(cell("uxdaily","2020-04-21").get_attribute("data-habit-status"),"incomplete")
         scroller=matrix.locator(".habit-matrix-scroll-ux4")
         self.assertLessEqual(scroller.evaluate("el=>el.clientWidth"),390)
+        self.assertLessEqual(scroller.evaluate("el=>el.scrollWidth-el.clientWidth"),2,"Mobile week fits as one grid")
         if qa:
             matrix.scroll_into_view_if_needed()
             p.screenshot(path=str(pathlib.Path(qa)/"ux4-habits-mobile.png"))
         self.assertEqual(p.evaluate(get_ids),before_ids)
-        self.assertEqual(p.evaluate(get_events),before)
+        # Startup sorts historical events and migrates our synthetic quest log.
+        # Compare actual Habit receipt identity and reward amounts, not ledger order.
+        self.assertEqual(p.evaluate(get_habit_receipts),before_receipts)
 
     def test_j3_three_year_questions_answers_import_and_reload(self):
         import json
