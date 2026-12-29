@@ -99,6 +99,11 @@ class MasteryBrowser(base.SeriesLibraryTests):
         p.evaluate("LifeRPGTalentTreeGraph.focusContent('Work','work-debrief')")
         p.wait_for_function("document.querySelector('[data-s1-select=\"Work|work-debrief\"]').getAttribute('aria-pressed')==='true'")
         self.assertTrue(tree.locator('[data-talent-v3-content="Work|work-debrief"]').is_visible())
+        # Mobile layout must use actual production shell/Skills styles, not the markup-only fixture.
+        tree.locator("[data-ux5-close]").click()
+        for sheet in ("styles.css","ui-chrome.css","skills.css","talent-v2.css","skillpoint-exchange.css","qol-dz50c.css"):
+            p.add_style_tag(url="/"+sheet)
+        p.add_style_tag(content="#mobileCloudGate{display:none!important}.life-rpg-hydrating .bottom-nav{visibility:visible!important}")
         p.set_viewport_size({"width":390,"height":844})
         self.assertTrue(tree.locator(".s1-scroll").evaluate("(e)=>e.scrollWidth<=e.clientWidth+2"))
         self.assertTrue(tree.locator(".ux5-list-title").first.is_visible())
