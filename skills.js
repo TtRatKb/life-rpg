@@ -1746,7 +1746,7 @@
       <section id="skillsSummary" class="skills-summary-v314aa"></section>
       <section id="skillsHabitMapping" class="skills-habit-map-v314aa"></section>
       <section id="skillsTalentHub" class="panel skills-talent-hub-v314ag">
-        <div class="skills-talent-hub-head-v314ag"><div><p class="eyebrow">REALM TALENT TREES · V2</p><h2>Spend points on rewards you can actually feel.</h2><p class="panel-subcopy">Rank visible bonuses, unlock real new content, or take permanent reward caches. Existing Life RPG features never become retroactively locked.</p></div></div>
+        <div class="skills-talent-hub-head-v314ag"><div><h2>Realm Talent Trees</h2></div></div>
         <div id="skillsTalentTabs" class="skills-talent-tabs-v314ag" role="tablist" aria-label="Talent tree Realm"></div>
         <div class="skills-talent-workbench-v314dz21">
           <div class="skills-talent-tree-column-v314dz21">

@@ -60,6 +60,17 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install playwright
           python -m playwright install --with-deps chromium
+      - name: UX5 actual radial tree browser QA
+        env:
+          UX5_QA_DIR: ux5-qa
+        run: python -m unittest discover -s tests -p 'test_refocus_mastery_browser.py' -k test_ux5_radial_all_realms -v
+      - name: Upload UX5 browser screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ux5-visual-qa
+          path: ux5-qa/
+          if-no-files-found: warn
       - name: Run real Series search UI regression
         run: |
           python -m unittest discover -s tests -p 'test_series_library.py' -k test_unknown_ongoing_specials_and_historical_import -v

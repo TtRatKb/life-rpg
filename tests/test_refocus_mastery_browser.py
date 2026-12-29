@@ -1,5 +1,7 @@
 """P4b: real graph, Skills, save codec and wallet; synthetic save, mocked cloud."""
 import test_series_library as base
+import os
+from pathlib import Path
 
 class MasteryBrowser(base.SeriesLibraryTests):
     def load_mastery(self):
@@ -19,6 +21,7 @@ class MasteryBrowser(base.SeriesLibraryTests):
         }""")
         self.load_mastery()
         p.evaluate("LifeRPGApp.showView('skills');LifeRPGTalentTreeGraph.refresh();LifeRPGTalentTreeGraph.focusRealm('Hobbies')")
+        p.locator('[data-s1-select="Hobbies|mastery"]').click()
         button=p.locator('[data-talent-v3-mastery="Hobbies|1"]')
         self.assertIn("2 points",button.inner_text())
         self.assertIn("+0% now → +5% next",p.locator('[aria-label="Joy Mastery"]').inner_text())
@@ -90,13 +93,20 @@ class MasteryBrowser(base.SeriesLibraryTests):
         p.wait_for_function("LifeRPGTalentV2.getRank('Work','resonance')===1")
         momentum=tree.locator('[data-s1-select="Work|momentum"]')
         p.wait_for_function("document.querySelector('[data-s1-select=\"Work|momentum\"]').getAttribute('aria-label').includes('Ready')")
+        tree.locator("[data-ux5-close]").click()
         momentum.click()
         self.assertIn("25% Realm XP",tree.locator("[data-s1-detail]").inner_text())
         p.evaluate("LifeRPGTalentTreeGraph.focusContent('Work','work-debrief')")
         p.wait_for_function("document.querySelector('[data-s1-select=\"Work|work-debrief\"]').getAttribute('aria-pressed')==='true'")
         self.assertTrue(tree.locator('[data-talent-v3-content="Work|work-debrief"]').is_visible())
+        # Mobile layout must use actual production shell/Skills styles, not the markup-only fixture.
+        tree.locator("[data-ux5-close]").click()
+        for sheet in ("styles.css","ui-chrome.css","skills.css","talent-v2.css","skillpoint-exchange.css","qol-dz50c.css"):
+            p.add_style_tag(url="/"+sheet)
+        p.add_style_tag(content="#mobileCloudGate{display:none!important}.life-rpg-hydrating .bottom-nav{visibility:visible!important}")
         p.set_viewport_size({"width":390,"height":844})
-        self.assertTrue(tree.locator(".s1-scroll").evaluate("(e)=>e.scrollWidth>e.clientWidth"))
+        self.assertTrue(tree.locator(".s1-scroll").evaluate("(e)=>e.scrollWidth<=e.clientWidth+2"))
+        self.assertTrue(tree.locator(".ux5-list-title").first.is_visible())
 
 
     def test_s2_path_focus_and_synergy_preview(self):
@@ -112,6 +122,7 @@ class MasteryBrowser(base.SeriesLibraryTests):
         self.assertIn("After Hours",tree.locator("[data-s1-detail]").inner_text())
         self.assertGreater(tree.locator(".s2-muted").count(),0)
         before=p.evaluate("LifeRPGSkills.getRealmPoints('Work').available")
+        tree.locator("[data-ux5-close]").click()
         synergy=tree.locator('[data-s2-path="Work|synergy"]')
         synergy.click()
         node=tree.locator('[data-s1-select="Work|synergy-work-hard-play-cozy"]')
@@ -134,6 +145,76 @@ class MasteryBrowser(base.SeriesLibraryTests):
         p.wait_for_function("""document.querySelector('[data-s1-select="Work|work-debrief"]').getAttribute('aria-pressed')==='true'""")
         self.assertEqual(tree.locator('[data-s2-path="Work|all"]').get_attribute("aria-pressed"),"true")
 
+
+    def test_ux5_radial_all_realms(self):
+        p=self.page
+        p.set_viewport_size({"width":1366,"height":768})
+        p.evaluate("""() => {for(const r of window.LifeRPGTalentV2?.realms||['Work','Knowledge','Japanese','Health','Recovery','Home','Hobbies'])LifeRPGApp.getState().skills.realmBonusPoints[r]=30;}""")
+        # Actual app DOM and production styles; no authenticated or real save.
+        for sheet in ("styles.css","ui-chrome.css","skills.css","talent-v2.css","talent-tree-v2-graph.css","skillpoint-exchange.css","qol-dz50c.css","refocus-navigation.css"):
+            p.add_style_tag(url="/"+sheet)
+        p.add_style_tag(content="#mobileCloudGate{display:none!important}.life-rpg-hydrating .bottom-nav{visibility:visible!important}")
+        self.load_mastery()
+        p.add_script_tag(url="/refocus-navigation.js")
+        p.evaluate("LifeRPGTalentV2.purchase('Work','resonance');LifeRPGTalentV2.purchase('Work','momentum');LifeRPGTalentTreeGraph.purchaseContent('Work','work-debrief');LifeRPGTalentTreeGraph.purchaseContent('Hobbies','coloring-studio');LifeRPGTalentTreeGraph.purchaseContent('Hobbies','color-card-bakugo-hero-classic')")
+        p.evaluate("LifeRPGTalentTreeGraph.focusRealm('Work')")
+        p.locator("#talentV2WorkTree .s1-node").first.wait_for(state="visible")
+        p.wait_for_timeout(1700)
+        qa=os.environ.get("UX5_QA_DIR")
+        if qa:Path(qa).mkdir(parents=True,exist_ok=True)
+        for width,height in [(1366,768),(1440,900),(1920,1080)]:
+            p.set_viewport_size({"width":width,"height":height})
+            for realm in ["Work","Knowledge","Japanese","Health","Recovery","Home","Hobbies"]:
+                p.locator(f'[data-skill-tree-tab="{realm}"]').click()
+                tree=p.locator(f"#talentV2{realm}Tree")
+                graph=tree.locator(".ux5-radial")
+                p.evaluate("document.getElementById('skillsTalentHub').scrollIntoView({block:'start',behavior:'instant'})")
+                p.wait_for_timeout(120)
+                self.assertEqual(tree.locator(".s1-node").count(),p.evaluate("r=>LifeRPGTalentTreeGraph.graphNodes(r).length",realm),realm)
+                self.assertTrue(graph.locator(".s1-edges").is_visible(),f"{realm} radial @ {width}")
+                actual=graph.evaluate("""e=>{const b=e.getBoundingClientRect(),nodes=[...e.querySelectorAll('.s1-node')].map(n=>n.getBoundingClientRect());return {top:b.top,bottom:b.bottom,width:b.width,scroll:e.scrollWidth-e.clientWidth,overlap:nodes.some((a,i)=>nodes.slice(i+1).some(b=>Math.hypot((a.left+a.right-b.left-b.right)/2,(a.top+a.bottom-b.top-b.bottom)/2)<Math.min(a.width,b.width)-.5)),clipped:nodes.some(n=>n.left<b.left-1||n.right>b.right+1||n.top<b.top-1||n.bottom>b.bottom+1)}}""")
+                self.assertLessEqual(actual["scroll"],2,actual)
+                self.assertFalse(actual["overlap"],actual)
+                self.assertFalse(actual["clipped"],actual)
+                self.assertGreaterEqual(actual["top"],0,actual)
+                self.assertLessEqual(actual["bottom"],height+2,actual)
+                edges=graph.locator(".s1-edges path").count()
+                self.assertEqual(edges,p.evaluate("r=>LifeRPGTalentTreeGraph.graphNodes(r).reduce((a,n)=>a+Math.max(1,n.parents.length),0)",realm))
+                if qa and realm in ("Work","Hobbies"):p.screenshot(path=str(Path(qa)/f"ux5-{realm.lower()}-{width}.png"))
+        p.set_viewport_size({"width":1366,"height":768})
+        p.locator('[data-skill-tree-tab="Work"]').click()
+        tree=p.locator("#talentV2WorkTree")
+        core=tree.locator('[data-s1-select="Work|resonance"]')
+        self.assertEqual(tree.locator("[data-s1-detail]").count(),0)
+        core.focus()
+        self.assertTrue(core.locator("..").locator("..").locator(".ux5-tip").is_visible())
+        before=p.evaluate("JSON.stringify(LifeRPGApp.getState())")
+        core.press("Enter")
+        self.assertTrue(tree.locator("[data-s1-detail]").is_visible())
+        self.assertEqual(p.evaluate("JSON.stringify(LifeRPGApp.getState())"),before)
+        self.assertTrue(tree.locator("[data-s1-detail]").evaluate("e=>{const b=e.getBoundingClientRect();return b.top>=0&&b.bottom<=innerHeight+1}"))
+        if qa:p.screenshot(path=str(Path(qa)/"ux5-details.png"))
+        p.keyboard.press("Escape")
+        self.assertEqual(tree.locator("[data-s1-detail]").count(),0)
+        self.assertTrue(core.evaluate("e=>e===document.activeElement"))
+        # High zoom CSS viewport and phone: same nodes, compact one-axis list.
+        for width,height in [(1366,768),(1138,640),(390,844)]:
+            p.set_viewport_size({"width":width,"height":height})
+            p.evaluate("w=>{if(w===1366)document.documentElement.dataset.uiScale='120';else delete document.documentElement.dataset.uiScale}",width)
+            p.locator('[data-skill-tree-tab="Hobbies"]').click()
+            tree=p.locator("#talentV2HobbiesTree")
+            self.assertFalse(tree.locator(".s1-edges").is_visible())
+            self.assertEqual(tree.locator(".s1-node").count(),66)
+            self.assertTrue(tree.locator(".ux5-list-title").first.is_visible())
+            self.assertTrue(tree.locator(".s1-scroll").evaluate("e=>e.scrollWidth<=e.clientWidth+2"))
+            p.evaluate("document.getElementById('skillsTalentHub').scrollIntoView({block:'start',behavior:'instant'})")
+            if qa:p.screenshot(path=str(Path(qa)/f"ux5-list-{width}.png"))
+            card=tree.locator('[data-s1-select="Hobbies|coloring-studio"]')
+            card.click()
+            self.assertTrue(tree.locator("[data-s1-detail]").is_visible())
+            self.assertTrue(tree.locator("[data-s1-detail]").evaluate("e=>{const b=e.getBoundingClientRect();return b.top>=0&&b.bottom<=innerHeight+1}"))
+            if qa and width==390:p.screenshot(path=str(Path(qa)/"ux5-mobile-details.png"))
+            tree.locator("[data-ux5-close]").click()
 
     def test_s3_rank_purchase_and_reload(self):
         p=self.page
