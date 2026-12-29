@@ -916,7 +916,7 @@
       const rank = v2.getRank(realm,id);
       const cfg = {icon,title,rank,max,permanent,requires:ready,prereq,branch:permanent?"REWARDS":"PASSIVE",copy:
         `Current: ${v2.getRankEffect(realm,id,rank)}${rank<max?` Next: ${v2.getRankEffect(realm,id,rank+1)}`:""}`};
-      add({id,icon,title,rank,max,cost:1,ready,parents:parent?[parent]:[],requirements:prereq||"Available immediately",detail:()=>rankNode(realm,id,cfg)});
+      add({id,icon,title,rank,max,cost:1,ready,summary:cfg.copy,parents:parent?[parent]:[],requirements:prereq||"Available immediately",detail:()=>rankNode(realm,id,cfg)});
     };
     core("reward-cache","🎁","Reward Cache",5,null,null,true,true);
     core("resonance","✨","Resonance",5,null,null,true);
@@ -924,7 +924,7 @@
     core(meta.special.id,meta.special.icon,meta.special.title,meta.special.max,"momentum","Momentum I",v2.getRank(realm,"momentum")>=1);
     add({id:"mastery",icon:"✦",title:MASTERY_TITLES[realm],rank:masteryRank(realm),max:null,cost:MASTERY_COST,ready:!masterySaveBlocked()&&Boolean(economy),requirements:"Repeatable · permanent",detail:()=>masteryNode(realm,points)});
     for (const item of meta.content) {
-      add({id:item.id,icon:item.icon,title:item.title,rank:getContentRank(realm,item),max:item.rankable?item.maxRank:1,
+      add({id:item.id,icon:item.icon,title:item.title,summary:item.copy,rank:getContentRank(realm,item),max:item.rankable?item.maxRank:1,
         cost:item.cost,planned:item.planned,ready:prereqStatus(realm,item).ok,
         parents:[item.requires?.content,item.requires?.special?meta.special.id:null].filter(Boolean),
         requirements:requirementLabel(realm,item),detail:()=>contentNode(realm,item,0)});
@@ -940,7 +940,7 @@
     if(economy)for(const def of REWARD_SKILLS){
       const rank=rewardRank(realm,def),cost=economy.rankCost(def.id,rank+1);
       const fullCost=def.max===null?0:Array.from({length:def.max},(_,i)=>economy.rankCost(def.id,i+1)).reduce((a,b)=>a+b,0);
-      add({id:def.id,icon:def.icon,title:def.title,rank,max:def.max,cost,fullCost,counted:!def.global,
+      add({id:def.id,icon:def.icon,title:def.title,summary:def.copy,rank,max:def.max,cost,fullCost,counted:!def.global,
         ready:!masterySaveBlocked(),requirements:def.global?"Global · each rank may be paid from any Realm":"Independent · no exclusive paths",
         detail:()=>rewardSkillDetail(realm,def,points)});
     }
@@ -957,59 +957,81 @@
     return nodes;
   }
 
-  function graphLayout(nodes) {
-    const byId = new Map(nodes.map(node=>[node.id,node]));
-    const depths = new Map();
-    function depth(id, path = new Set()) {
-      if(depths.has(id))return depths.get(id);
-      if(path.has(id))return 1;
-      const node=byId.get(id);
-      const value=1+Math.max(0,...(node?.parents||[]).filter(p=>byId.has(p)).map(p=>depth(p,new Set([...path,id]))));
-      depths.set(id,value); return value;
+  // Stable radial projection only: prerequisites, path metadata and purchases stay canonical.
+  function graphLayout(nodes, realm) {
+    const canvasWidth=1080,canvasHeight=480,cx=540,cy=239,gap=42;
+    const byId=new Map(nodes.map(n=>[n.id,n])),positions=new Map([["$root",{x:cx,y:cy}]]);
+    const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+    const polar=(r,a)=>({x:cx+2.18*r*Math.cos(a*Math.PI/180),y:cy+r*Math.sin(a*Math.PI/180)});
+    const depths=new Map();
+    function depth(n,seen=new Set()){
+      if(depths.has(n.id))return depths.get(n.id);
+      if(seen.has(n.id))return 1;
+      const d=1+Math.max(0,...n.parents.filter(id=>byId.has(id)).map(id=>depth(byId.get(id),new Set([...seen,n.id]))));
+      depths.set(n.id,d);return d;
     }
-    const layers = new Map();
-    for(const node of nodes) {
-      const layer=depth(node.id); if(!layers.has(layer))layers.set(layer,[]);
-      layers.get(layer).push(node);
+    const dense=realm==="Hobbies"||nodes.length>40;
+    const sectors=dense?[[175,265],[95,175],[-85,85]]:[[155,270],[35,150],[275,390]];
+    const pathOf=n=>n.synergy?(byId.get(n.parents[0])?.path??0):n.path;
+    for(const path of dense?[2,0,1]:[0,1,2]){
+      const group=nodes.filter(n=>pathOf(n)===path);
+      const [low,high]=sectors[path],mid=(low+high)/2,slots=[];
+      for(const r of group.length>24?[79,125,170,214]:[80,137,202]){
+        const count=Math.floor((high-low)/2)+1;
+        const angles=Array.from({length:count},(_,i)=>low+(high-low)*i/(count-1)).sort((a,b)=>Math.abs(a-mid)-Math.abs(b-mid));
+        const ring=[];
+        for(const a of angles){
+          const pt=polar(r,a);
+          if(pt.x<26||pt.x>canvasWidth-26||pt.y<23||pt.y>canvasHeight-23)continue;
+          if([...positions.values(),...slots.map(s=>s.pt),...ring.map(s=>s.pt)].every(q=>dist(pt,q)>=gap))ring.push({r,a,pt});
+        }
+        slots.push(...ring.sort((a,b)=>a.a-b.a));
+      }
+      const preferred=new Set(["resonance","reward-cache","coloring-studio","work-debrief"]);
+      const order=[...group].sort((a,b)=>depth(a)-depth(b)||Number(!!a.synergy)-Number(!!b.synergy)||Number(!a.parents.length&&!preferred.has(a.id))-Number(!b.parents.length&&!preferred.has(b.id))||(a.id<b.id?-1:a.id>b.id?1:0));
+      for(const [i,n] of order.entries()){
+        const parent=n.parents.map(id=>positions.get(id)).find(Boolean);
+        if(!slots.length)break;
+        const r=slots[0].r;
+        const wanted=n.synergy||depth(n)>=3?202:depth(n)===2?137:i<3?80:137;
+        const target=parent||polar(dense?r:wanted,mid);
+        const occupied=group.map(v=>positions.get(v.id)).filter(Boolean);
+        const score=s=>dense?dist(s.pt,target):Math.abs(s.r-wanted)*2.8+(parent?dist(s.pt,target)*.8:Math.abs(s.a-mid)*.5-Math.min(80,...occupied.map(q=>dist(s.pt,q)))*.35);
+        const candidate=(dense?slots.filter(s=>s.r===r):slots).reduce((best,s)=>!best||score(s)<score(best)?s:best,null);
+        positions.set(n.id,candidate.pt);slots.splice(slots.indexOf(candidate),1);
+      }
     }
-    const rows=Math.max(1,...Array.from(layers.values(),v=>Math.min(7,v.length)));
-    const width=124,height=94,rowStride=108,colStride=142;
-    const canvasHeight=rows*rowStride+20;
-    const positions=new Map([["$root",{x:12,y:(canvasHeight-height)/2}]]);
-    let x=174;
-    for(const [,layer] of [...layers].sort((a,b)=>a[0]-b[0])){
-      layer.sort((a,b)=>(a.path==="synergy"?3:a.path??-1)-(b.path==="synergy"?3:b.path??-1));
-      const columns=Math.ceil(layer.length/7), count=Math.ceil(layer.length/columns);
-      layer.forEach((node,i)=>{
-        const col=Math.floor(i/count), row=i%count;
-        const actual=Math.min(count,layer.length-col*count);
-        positions.set(node.id,{x:x+col*colStride,y:10+(rows-actual)*rowStride/2+row*rowStride});
-      });
-      x+=columns*colStride+40;
-    }
-    return {positions,width,height,canvasWidth:x-28,canvasHeight};
+    // A future catalog too large for these sectors must use the complete list,
+    // never silently hide a talent or squeeze overlapping hit targets.
+    return {positions,width:40,height:40,canvasWidth,canvasHeight,complete:nodes.every(n=>positions.has(n.id))};
   }
 
   function renderGraph(realm,nodes,selected,focus) {
-    const meta=META[realm], layout=graphLayout(nodes), {positions,width,height}=layout;
+    const meta=META[realm], layout=graphLayout(nodes,realm), {positions,canvasWidth,canvasHeight}=layout;
     const edges=nodes.flatMap(node=>(node.parents.length?node.parents:["$root"]).map(parent=>{
       const a=positions.get(parent), b=positions.get(node.id); if(!a||!b)return "";
-      const x=a.x+width,y=a.y+height/2, bx=b.x,by=b.y+height/2,mid=x+(bx-x)/2;
-      return `<path class="${node.status==="bought"?"is-owned":node.ready&&!node.planned?"is-open":""}" d="M${x} ${y} C${mid} ${y} ${mid} ${by} ${bx} ${by}"/>`;
+      const classes=[parent==="$root"?"ux5-membership":node.synergy?"ux5-synergy":node.id.startsWith("color-card-")?"ux5-dense":"",node.status==="bought"?"is-owned":node.ready&&!node.planned?"is-open":"",selected===parent||selected===node.id?"ux5-highlight":""].join(" ");
+      return `<path class="${classes}" data-from="${escAttr(parent)}" data-to="${escAttr(node.id)}" d="M${a.x} ${a.y} L${b.x} ${b.y}"/>`;
     })).join("");
-    const style=id=>{const p=positions.get(id);return `left:${p.x}px;top:${p.y}px`;};
+    const rings=[79,125,170,214].map(r=>`<ellipse class="ux5-ring" cx="540" cy="239" rx="${2.18*r}" ry="${r}"/>`).join("");
+    const style=id=>{const p=positions.get(id)||positions.get("$root");return `left:${p.x/canvasWidth*100}%;top:${p.y/canvasHeight*100}%;`;};
     const labels={bought:"✓ Owned",available:"✦ Ready",short:"Need points",locked:"🔒 Locked",planned:"Later"};
-    return `<div class="s1-scroll" tabindex="0" aria-label="${escAttr(realm)} skill tree, scroll to explore">
-      <div class="s1-graph" style="width:${layout.canvasWidth}px;height:${layout.canvasHeight}px">
-      <svg class="s1-edges" viewBox="0 0 ${layout.canvasWidth} ${layout.canvasHeight}" aria-hidden="true">${edges}</svg>
-      <div class="s1-root" style="${style("$root")}"><span>${meta.icon}</span><strong>${esc(realm)}</strong></div>
-      ${nodes.map(node=>{
-        const counted=node.counted!==false&&!node.planned&&node.max!==null;
-        const label=`${node.title} · ${pathName(realm,node)} · ${node.stage} · ${node.synergy?node.previewStatus:labels[node.status]} · ${node.max===null?`Rank ${node.rank}`:`${node.rank}/${node.max}`}${node.status==="bought"||node.planned?"":` · ${node.cost} pt`} · ${node.requirements}`;
-        return `<article id="talent-v3-content-${escAttr(realm)}-${escAttr(node.id)}" class="s1-node ${counted?"is-"+node.status:"s1-"+node.status} ${focus!=="all"&&String(node.path)!==focus?"s2-muted":""}" data-s2-node-path="${node.path}" style="${style(node.id)}" ${counted?`data-talent-max-rank="${node.max}" data-talent-current-rank="${node.rank}" data-talent-full-cost="${node.fullCost??node.cost*node.max}" data-talent-next-cost="${node.cost}"`:""}>
-          <h3 class="s1-sr">${esc(node.title)}</h3><span><button type="button" class="s1-node-button" data-s1-select="${escAttr(realm)}|${escAttr(node.id)}" aria-pressed="${selected===node.id}" aria-label="${escAttr(label)}" title="${escAttr(label)}"><span class="s1-icon">${node.icon}</span><strong>${esc(node.title)}</strong><small>${node.synergy?node.previewStatus:node.planned?"Future unlock":node.max===null?`Rank ${node.rank}`:`${node.rank}/${node.max}`}${node.planned||node.synergy?"": " · "+labels[node.status]}${node.status==="available"||node.status==="short"?` · ${node.cost}pt`:""}</small></button></span>
+    const markers={bought:"✓",available:"",short:"◇",locked:"L",planned:"·"};
+    const nodeMarkup=node=>{
+      const counted=node.counted!==false&&!node.planned&&node.max!==null;
+      const status=node.synergy?node.previewStatus:labels[node.status];
+      const rank=node.max===null?`${node.rank}∞`:`${node.rank}/${node.max}`;
+      const label=`${node.title} · ${pathName(realm,node)} · ${node.stage} · ${status} · ${node.max===null?`Rank ${node.rank}`:rank}${node.status==="bought"||node.planned?"":` · ${node.cost} pt`} · ${node.requirements}`;
+      const p=positions.get(node.id)||positions.get("$root");
+      return `<article id="talent-v3-content-${escAttr(realm)}-${escAttr(node.id)}" class="s1-node ${counted?"is-"+node.status:"s1-"+node.status} ${focus!=="all"&&String(node.path)!==focus?"s2-muted":""} ${node.synergy?"ux5-synergy-node":""} ${p.x>canvasWidth*.75?"ux5-tip-left":p.x<canvasWidth*.25?"ux5-tip-right":""} ${p.y>canvasHeight*.62?"ux5-tip-above":""}" data-s2-node-path="${node.path}" style="${style(node.id)}" ${counted?`data-talent-max-rank="${node.max}" data-talent-current-rank="${node.rank}" data-talent-full-cost="${node.fullCost??node.cost*node.max}" data-talent-next-cost="${node.cost}"`:""}>
+          <h3 class="s1-sr">${esc(node.title)}</h3><span><button type="button" class="s1-node-button" data-s1-select="${escAttr(realm)}|${escAttr(node.id)}" aria-pressed="${selected===node.id}" aria-label="${escAttr(label)}"><span class="ux5-path-dot" aria-hidden="true"></span><span class="s1-icon" aria-hidden="true">${node.synergy?"◇":node.icon}</span><strong class="ux5-list-title">${esc(node.title)}</strong><small class="ux5-rank">${markers[node.status]} ${rank}</small><small class="ux5-list-status">${esc(status)}${node.status==="available"||node.status==="short"?` · ${node.cost} pt`:""}</small></button></span><span class="ux5-tip" aria-hidden="true"><b>${esc(node.title)}</b><span>${esc(status)} · ${rank}${node.status==="bought"||node.planned?"":` · ${node.cost} SP`}</span><span>${esc(node.summary||node.requirements)}</span></span>
         </article>`;
-      }).join("")}</div></div>`;
+    };
+    return `<div class="s1-scroll ux5-graph-wrap ${layout.complete?"":"ux5-list-only"}" aria-label="${escAttr(realm)} skill tree">
+      <div class="s1-graph ux5-radial">
+      <svg class="s1-edges" viewBox="0 0 ${canvasWidth} ${canvasHeight}" preserveAspectRatio="none" aria-hidden="true">${rings}${edges}</svg>
+      <div class="s1-root" style="${style("$root")}"><span>${meta.icon}</span><strong>${esc(realm)}</strong></div>
+      ${[0,1,2,"synergy"].map(path=>`<div class="ux5-list-group">${esc(path==="synergy"?"Synergies":PATHS[realm][path][0])}</div>${nodes.filter(n=>n.path===path).map(nodeMarkup).join("")}`).join("")}</div></div>`;
   }
 
   function renderRealm(realm,pointMap) {
@@ -1033,27 +1055,24 @@
     }
     const nodes=graphNodes(realm,points,pointMap);
     const focus=pathFocus.get(realm)||"all";
-    const selected=nodes.find(node=>node.id===selectedNodes.get(realm))||nodes.find(node=>node.id==="mastery");
-    const scroll=section.querySelector(".s1-scroll");
-    const oldScroll=scroll?[scroll.scrollLeft,scroll.scrollTop]:null;
+    const selected=nodes.find(node=>node.id===selectedNodes.get(realm));
     const focused=document.activeElement?.dataset?.s1Select;
     const focusedPath=document.activeElement?.dataset?.s2Path;
     const refund=v2.getBuildRefund(realm);
     const after=Math.max(0,points.earned-points.spent+refund);
     section.innerHTML=`
-      <div class="talent-v3-head"><div><h2>${meta.icon} ${esc(realm)}</h2><p>${esc(meta.subtitle)}</p></div>
+      <div class="talent-v3-head"><div><h2>${meta.icon} ${esc(realm)} · ${nodes.length} talents</h2></div>
         <div class="talent-v3-bank"><small>AVAILABLE POINTS</small><strong>${points.available}</strong><span>${points.spent} spent · ${points.earned} earned</span></div></div>
       <nav class="s2-paths" aria-label="Specialization paths">
         ${[["all","All paths"],...PATHS[realm].map((p,i)=>[String(i),p[0]]),["synergy","Synergies"]].map(([key,title])=>`<button type="button" data-s2-path="${escAttr(realm)}|${key}" data-s2-color="${key}" aria-pressed="${focus===key}">${esc(title)}</button>`).join("")}
       </nav>
       ${focus==="all"?"":`<p class="s2-path-description">${focus==="synergy"?"Unlock permanent cross-Realm synergies using the required points in each Realm.":esc(PATHS[realm][Number(focus)][1])}</p>`}
-      <div class="s1-legend"><span>✓ Owned</span><span>✦ Ready</span><span>Need points</span><span>🔒 Path locked</span><span>Later</span></div>
-      <div class="s1-layout">${renderGraph(realm,nodes,selected.id,focus)}
-      <div class="s1-detail" data-s1-detail aria-label="Selected talent details"><p class="s1-requirements">${esc(pathName(realm,selected))} · ${esc(selected.stage)}<br>Path: ${esc(selected.requirements)}</p>${selected.detail().replace(/<article(?=[ >])/g,"<section").replace(/<\/article>/g,"</section>").replace(/ id="talent-v3-content-[^"]+"/g,"")}</div></div>
+      <div class="s1-layout">${renderGraph(realm,nodes,selected?.id,focus)}
+      ${selected?`<div class="s1-detail ux5-detail" data-s1-detail role="region" aria-label="Selected talent details"><button type="button" class="ux5-detail-close" data-ux5-close="${escAttr(realm)}" aria-label="Close talent details">×</button><p class="s1-requirements">${esc(pathName(realm,selected))} · ${esc(selected.stage)}<br>Path: ${esc(selected.requirements)}</p>${selected.detail().replace(/<article(?=[ >])/g,"<section").replace(/<\/article>/g,"</section>").replace(/ id="talent-v3-content-[^"]+"/g,"")}</div>`:""}</div>
+      <div class="s1-legend"><span>✓ Owned</span><span>◎ Ready</span><span>◇ Need points</span><span>L Locked</span><span>· Later</span><span>– – Synergy</span><span>···· Realm membership, not prerequisite</span></div>
+      <p class="ux5-realm-subtitle">${esc(meta.subtitle)}</p>
       <details class="talent-v3-active s1-effects"><summary>Active effects &amp; permanent unlocks (${effects.length})</summary><div class="talent-v3-effect-list">${effects.length?effects.map(effect=>`<span>${esc(effect)}</span>`).join(""):"<span>No purchased effects yet.</span>"}</div></details>
       <footer class="talent-v3-footer"><span>Keep your current build, or voluntarily release ${refund} passive points (available: ${points.available} → ${after}). Fortune and Ascension are refundable. Claimed rewards, permanent content, Dream Threads, Mastery, global talents, synergies and exchanges stay unchanged.</span><button class="text-button" type="button" data-talent-v3-reset="${escAttr(realm)}" ${refund?"":"disabled"}>Reset passive build</button></footer>`;
-    const nextScroll=section.querySelector(".s1-scroll");
-    if(oldScroll){nextScroll.scrollLeft=oldScroll[0];nextScroll.scrollTop=oldScroll[1];}
     if(focused)Array.from(section.querySelectorAll("[data-s1-select]")).find(el=>el.dataset.s1Select===focused)?.focus({preventScroll:true});
     if(focusedPath)Array.from(section.querySelectorAll("[data-s2-path]")).find(el=>el.dataset.s2Path===focusedPath)?.focus({preventScroll:true});
   }
@@ -1220,8 +1239,30 @@
     return `talentV2${realm.replace(/[^a-z0-9]/gi, "")}Tree`;
   }
 
+  function closeDetails(realm){
+    const id=selectedNodes.get(realm);selectedNodes.delete(realm);renderRealm(realm);
+    document.getElementById(`talent-v3-content-${realm}-${id}`)?.querySelector("button")?.focus({preventScroll:true});
+  }
   function bind() {
+    document.addEventListener("keydown",event=>{
+      if(event.key!=="Escape")return;
+      const panel=document.querySelector('[data-skill-tree-realm]:not(.hidden) [data-ux5-close]');
+      if(panel){event.preventDefault();closeDetails(panel.dataset.ux5Close);}
+    });
+    function highlight(event){
+      const button=event.target.closest?.("[data-s1-select]");
+      if(!button)return;
+      const [realm,id]=button.dataset.s1Select.split("|");
+      const graph=button.closest(".s1-graph");
+      const leaving=event.type==="focusout"||event.type==="pointerout";
+      if(leaving&&button.contains(event.relatedTarget))return;
+      const current=leaving?selectedNodes.get(realm):id;
+      graph?.querySelectorAll(".s1-edges path").forEach(edge=>edge.classList.toggle("ux5-highlight",edge.dataset.from===current||edge.dataset.to===current));
+    }
+    for(const name of ["focusin","focusout","pointerover","pointerout"])document.addEventListener(name,highlight);
     document.addEventListener("click", event => {
+      const close=event.target.closest?.("[data-ux5-close]");
+      if(close){closeDetails(close.dataset.ux5Close);return;}
       const path=event.target.closest?.("[data-s2-path]");
       if(path){
         const [realm,key]=path.dataset.s2Path.split("|");
@@ -1231,12 +1272,6 @@
         const first=nodes.find(node=>String(node.path)===key&&!node.planned)||nodes.find(node=>String(node.path)===key);
         if(first)selectedNodes.set(realm,first.id);
         renderRealm(realm);
-        if(first){
-          const section=document.getElementById(treeId(realm));
-          const target=document.getElementById(`talent-v3-content-${realm}-${first.id}`);
-          const scroll=section?.querySelector(".s1-scroll");
-          if(scroll&&target){scroll.scrollLeft=Math.max(0,target.offsetLeft-16);scroll.scrollTop=Math.max(0,target.offsetTop-16);}
-        }
         return;
       }
       const selected=event.target.closest?.("[data-s1-select]");
@@ -1247,7 +1282,7 @@
         const focus=pathFocus.get(realm);
         if(focus&&focus!=="all"&&String(node?.path)!==focus)pathFocus.set(realm,"all");
         renderRealm(realm);
-        if(event.detail>0&&window.matchMedia?.("(max-width: 760px)").matches)document.getElementById(treeId(realm))?.querySelector("[data-s1-detail]")?.scrollIntoView?.({block:"nearest",behavior:"smooth"});
+
         return;
       }
       const rewardSkill=event.target.closest?.("[data-s3-rank]");
@@ -1315,7 +1350,7 @@
     skills.selectTalentRealm?.(realm);
     scheduleRender(20);
     window.setTimeout(() => {
-      document.getElementById(treeId(realm))?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+      document.getElementById("skillsTalentHub")?.scrollIntoView?.({ behavior: "smooth", block: "start" });
     }, 120);
   }
 

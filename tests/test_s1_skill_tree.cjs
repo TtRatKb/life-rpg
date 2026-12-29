@@ -18,13 +18,17 @@ const json=x=>JSON.stringify(x);
 for(const realm of v2.realms){
  const nodes=g.graphNodes(realm),ids=new Set(nodes.map(n=>n.id));
  assert.equal(ids.size,nodes.length);
- const {positions,width,height}=g.graphLayout(nodes);
+ const {positions,canvasWidth,canvasHeight,complete}=g.graphLayout(nodes,realm);
+ assert(complete,realm+" must fit");assert.equal(positions.size,nodes.length+1);
  for(const n of nodes){
   assert(positions.has(n.id));
-  for(const p of n.parents){assert(ids.has(p));assert(positions.get(p).x<positions.get(n.id).x);}
+  const pos=positions.get(n.id);assert(pos.x>=26&&pos.x<=canvasWidth-26&&pos.y>=23&&pos.y<=canvasHeight-23);
+  for(const p of n.parents)assert(ids.has(p));
  }
- const pos=[...positions.values()];
- for(let i=0;i<pos.length;i++)for(let j=i+1;j<pos.length;j++)assert(Math.abs(pos[i].x-pos[j].x)>=width||Math.abs(pos[i].y-pos[j].y)>=height,"nodes overlap");
+ const pos=[...positions.entries()].filter(([id])=>id!=="$root").map(([,p])=>p);
+ for(let i=0;i<pos.length;i++)for(let j=i+1;j<pos.length;j++)assert(Math.hypot(pos[i].x-pos[j].x,pos[i].y-pos[j].y)>=42-1e-8,realm+" nodes overlap");
+ assert.deepEqual([...g.graphLayout(nodes,realm).positions],[...positions],"layout deterministic");
+ assert.equal(canvasWidth,1080);assert.equal(canvasHeight,480);
 }
 assert.equal(g.graphNodes("Work").find(n=>n.id==="momentum").status,"locked");
 assert(!v2.purchase("Work","momentum"));
