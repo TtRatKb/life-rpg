@@ -10,6 +10,7 @@ load("skills.js");
 load("talent-v2.js","  window.migrateCore=ensureState;");
 win.migrateCore();
 load("journal-cosmetics.js");
+load("world-outings.js");
 load("talent-tree-v2-graph.js","  window.migrateContent=ensureState;");
 win.migrateContent();
 const v2=win.LifeRPGTalentV2,g=win.LifeRPGTalentTreeGraph,points=r=>win.LifeRPGSkills.getRealmPoints(r);
@@ -156,3 +157,58 @@ for(const p of catalog.packs){
 }
 assert.equal(json({coins:root.coins,xp:root.characterXP,story:root.story,ledger:root.rewardLedger,journal:root.journal}),history);
 console.log("S4a: six real content nodes, 54 independent decorations, preview, locks, 2-SP atomic unlock, replay/cloud protection, permanent respec retention, unchanged ledger and journal.");
+
+// S4b: the visit itself is the reward, never a canonical activity or story grant.
+const outings=win.LifeRPGWorldOutings;
+assert.equal(outings.outings.length,3);
+root.locations={park:false,cafe:false};root.flags={DYNARIOT_MOVE_IN_COMPLETE:false};
+root.livingWorldV3={completed:{old:true},pending:{id:"old"}};
+root.relationshipMemoryV1={keep:"old"};
+const protectedOutingData=()=>json({coins:root.coins,xp:root.characterXP,energy:root.storyEnergy,story:root.story,flags:root.flags,locations:root.locations,journal:root.journal,ledger:root.rewardLedger,world:root.livingWorldV3,memory:root.relationshipMemoryV1,cosmetics:root.talentTreeExpansion.unlocks.Health});
+const beforeOutings=protectedOutingData();
+for(const item of outings.outings){
+ assert.equal(item.cost,3);assert.equal(item.routes.length,2);
+ const initial=points(item.realm).available, before=json(root);
+ const n=g.graphNodes(item.realm).find(n=>n.id===item.id);
+ assert.equal(n.cost,3);assert.equal(n.stage,"Milestone");assert(n.path>=0);
+ assert(!outings.owned(item.key));assert(!outings.open(item.key));
+ assert(!outings.select(item.key,item.routes[0].key,0,0));assert.equal(json(root),before);
+ fail=true;assert(!g.purchaseContent(item.realm,item.id));fail=false;assert.equal(json(root),before);
+ pending=true;assert(!g.purchaseContent(item.realm,item.id));pending=false;
+ assert(g.purchaseContent(item.realm,item.id));assert(!g.purchaseContent(item.realm,item.id));
+ assert.equal(points(item.realm).available,initial-3);
+ for(const route of item.routes){
+  assert.equal(route.stops.length,3);assert(route.stops.every(s=>s.choices.length===2));
+  assert.equal(outings.record(item.key,route.key).last,null);
+  assert(!outings.select(item.key,route.key,1,0));
+  const snapshot=json(root);
+  fail=true;assert(!outings.select(item.key,route.key,0,0));fail=false;assert.equal(json(root),snapshot);
+  pending=true;assert(!outings.select(item.key,route.key,0,0));pending=false;
+  assert(outings.select(item.key,route.key,0,0));assert(!outings.select(item.key,route.key,0,1));
+  assert(outings.back(item.key,route.key,1));assert(!outings.back(item.key,route.key,1));
+  assert(outings.select(item.key,route.key,0,1));
+  assert(outings.select(item.key,route.key,1,0));
+  assert(outings.select(item.key,route.key,2,1));
+  assert.deepEqual(Array.from(outings.record(item.key,route.key).last),[1,0,1]);
+  assert(!outings.select(item.key,route.key,2,1));
+  assert(outings.select(item.key,route.key,0,0));assert(outings.select(item.key,route.key,1,1));
+  assert.deepEqual(Array.from(outings.record(item.key,route.key).last),[1,0,1]);
+  assert(outings.select(item.key,route.key,2,0));
+  assert.deepEqual(Array.from(outings.record(item.key,route.key).last),[0,1,0]);
+  assert.deepEqual(Array.from(outings.record(item.key,route.key).tickets),["101","010"]);
+  for(const [step,index] of [0,1,0].entries())assert(outings.select(item.key,route.key,step,index));
+  assert.deepEqual(Array.from(outings.record(item.key,route.key).tickets),["101","010"]);
+ }
+ assert.equal(points(item.realm).available,initial-3);
+ const refund=v2.getBuildRefund(item.realm),spent=points(item.realm).spent;
+ if(refund)assert(v2.resetBuild(item.realm));
+ assert.equal(points(item.realm).spent,spent-refund);
+ assert(outings.owned(item.key));assert(outings.status(item.key).routes.every(r=>r.last));
+}
+assert.equal(protectedOutingData(),beforeOutings);
+const serialized=json(root.talentTreeExpansion.worldOutingsV1);
+root.talentTreeExpansion.worldOutingsV1=JSON.parse(serialized);
+assert(outings.outings.every(item=>outings.status(item.key).routes.every(r=>r.last)));
+const html=read("index.html"),sw=read("service-worker.js");
+for(const asset of ["world-outings.js?v=1","world-outings.css?v=1"]){assert(html.includes(asset));assert(sw.includes(asset));}
+console.log("S4b: 3 permanent 3-SP unlocks, six routes with choice-dependent responses and tickets, locked access, rollback, stale choice rejection, undo/replay, save roundtrip and unchanged story/locations/rewards/cosmetics.");
