@@ -3,7 +3,7 @@ import test_series_library as base
 
 class MasteryBrowser(base.SeriesLibraryTests):
     def load_mastery(self):
-        for file in ("economy.js","talent-v2.js","talent-tree-v2-graph.js","skillpoint-exchange.js"):
+        for file in ("economy.js","talent-v2.js","journal-cosmetics.js","talent-tree-v2-graph.js","skillpoint-exchange.js"):
             self.page.add_script_tag(url="/"+file)
         self.page.wait_for_function("window.LifeRPGTalentTreeGraph && window.LifeRPGPointExchange")
 
@@ -160,3 +160,53 @@ class MasteryBrowser(base.SeriesLibraryTests):
         self.assertEqual(p.evaluate("LifeRPGEconomy.localRank(LifeRPGApp.getState(),'Work','fortune')"),1)
         self.assertEqual(p.evaluate("LifeRPGEconomy.wishRate(LifeRPGApp.getState())"),5)
         self.assertGreaterEqual(p.evaluate("LifeRPGSkills.getRealmPoints('Work').available"),expected)
+
+    def test_s4a_cosmetics_purchase_mix_and_reload(self):
+        p=self.page
+        def load_journal():
+            for file in ("journal.js","journal-page-design.js","bullet-journal-book.js","bullet-journal-atelier.js"):
+                p.add_script_tag(url="/"+file)
+            for file in ("journal-page-design.css","bullet-journal-book.css","bullet-journal-atelier.css"):
+                p.add_style_tag(url="/"+file)
+        p.evaluate("Object.assign(LifeRPGApp.getState().skills.realmBonusPoints,{Health:10,Japanese:10,Knowledge:10})")
+        self.load_mastery()
+        load_journal()
+        p.add_style_tag(url="/talent-tree-v2-graph.css")
+        p.evaluate("LifeRPGTalentTreeGraph.focusRealm('Health')")
+        tree=p.locator("#talentV2HealthTree")
+        tree.locator('[data-s1-select="Health|journal-cosmetics-coquette"]').click()
+        self.assertEqual(tree.locator(".s4-pack-art img").count(),9)
+        p.wait_for_function("Array.from(document.querySelectorAll('.s4-pack-art img')).every(img=>img.complete && img.naturalWidth>0)")
+        before=p.evaluate("LifeRPGSkills.getRealmPoints('Health').available")
+        tree.locator('[data-talent-v3-content="Health|journal-cosmetics-coquette"]').click()
+        p.wait_for_function("LifeRPGJournalCosmetics.owns('coquette')")
+        self.assertEqual(p.evaluate("LifeRPGSkills.getRealmPoints('Health').available"),before-2)
+        self.assertTrue(p.evaluate("LifeRPGTalentTreeGraph.purchaseContent('Japanese','journal-cosmetics-sakura')"))
+        self.assertTrue(p.evaluate("LifeRPGTalentTreeGraph.purchaseContent('Knowledge','journal-cosmetics-cozy-reading')"))
+        self.assertTrue(p.evaluate("LifeRPGJournalDesign.openCollection('coquette')"))
+        p.locator('[data-j1="collection-theme"][data-preset="coquette"]').click()
+        p.locator('[data-j1="collection-background"]').select_option("sakura")
+        p.locator('[data-j1="collection-layout"]').select_option("cozy-reading")
+        spread=p.locator("#bjBookDailySpread")
+        self.assertEqual(spread.get_attribute("data-bj-j1"),"s4-coquette")
+        self.assertEqual(spread.get_attribute("data-s4-background"),"true")
+        p.locator('[data-j1="decorate"]').click()
+        self.assertEqual(p.locator('[data-bj-atelier-asset^="s4-coquette-"]').count(),9)
+        self.assertEqual(p.locator('[data-bj-atelier-asset^="s4-botanical-"]').count(),0)
+        p.locator('[data-bj-atelier-asset="s4-sakura-sticker-1"]').click()
+        p.locator('[data-bj-atelier-asset="s4-cozy-reading-banner-1"]').click()
+        self.assertEqual(p.locator('#bjAtelierStageLeft .bj-atelier-item').count(),2)
+        p.wait_for_function("Array.from(document.querySelectorAll('#bjAtelierStageLeft .bj-atelier-sticker img')).every(img=>img.complete && img.naturalWidth>0)")
+        self.assertFalse(p.evaluate("LifeRPGJournalAtelier.isPreview()"))
+        date=p.evaluate("LifeRPGBulletJournalBook.getDate()")
+        p.evaluate("LifeRPGApp.saveState({suppressCloud:true})")
+        p.reload(wait_until="domcontentloaded")
+        p.wait_for_function("window.LifeRPGSkills && window.saveSafetyTest")
+        self.load_mastery()
+        load_journal()
+        self.assertTrue(p.evaluate("LifeRPGBulletJournalBook.open()"))
+        self.assertEqual(p.evaluate("(date)=>LifeRPGJournalDesign.get(date).theme.preset",date),"s4-coquette")
+        self.assertEqual(p.evaluate("(date)=>LifeRPGJournalDesign.get(date).theme.background",date),"sakura")
+        self.assertEqual(p.evaluate("(date)=>LifeRPGJournalDesign.get(date).layout.left[0].id",date),"book")
+        self.assertEqual(p.evaluate("LifeRPGJournalAtelier.getPlacements().map(p=>p.assetKey)"),["s4-sakura-sticker-1","s4-cozy-reading-banner-1"])
+        self.assertEqual(p.evaluate("LifeRPGSkills.getRealmPoints('Health').available"),before-2)

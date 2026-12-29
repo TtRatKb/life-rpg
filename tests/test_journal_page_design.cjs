@@ -37,6 +37,41 @@ assert.equal(style["--bj-ink"],"#ffffff");
 assert(d.update(a,{theme:{paper:"url(bad)",accent:"#fff"}}));
 assert.equal(d.get(a).theme.paper,"#f8f4fc");
 const index=fs.readFileSync("index.html","utf8"),sw=fs.readFileSync("service-worker.js","utf8");
-for(const asset of ["journal-page-design.js?v=1","journal-page-design.css?v=1","bullet-journal-atelier.js?v=0.31.4-j1","bullet-journal-book.js?v=0.31.4-j5"]){assert(index.includes(asset));assert(sw.includes(asset));}
+for(const asset of ["journal-page-design.js?v=0.31.4-s4a","journal-page-design.css?v=0.31.4-s4a","bullet-journal-atelier.js?v=0.31.4-s4a","bullet-journal-book.js?v=0.31.4-j5"]){assert(index.includes(asset));assert(sw.includes(asset));}
 for(const asset of ["heart","washi","divider","frame"]){assert(sw.includes("assets/journal/j1-"+asset+".svg"));assert(fs.existsSync("assets/journal/j1-"+asset+".svg"));}
 console.log("J1: no-write defaults; independent days, ordered/hidden blocks, saved themes/layouts, reload, contrast, save rollback, original data and PWA assets.");
+
+// S4a mixes three different collection components without modifying writing.
+const owned=new Set(["journal-cosmetics-coquette","journal-cosmetics-sakura","journal-cosmetics-cozy-reading"]);
+window.LifeRPGTalentTreeGraph={isContentUnlocked:(realm,id)=>owned.has(id)};
+vm.runInNewContext(fs.readFileSync("journal-cosmetics.js","utf8"),{window});
+const cosmetics=window.LifeRPGJournalCosmetics,design=window.LifeRPGJournalDesign;
+const beforeS4=JSON.stringify(root);
+assert(!design.applyCollection(a,"botanical","theme"));assert(!design.applyCollection(a,"botanical","background"));assert(!design.applyCollection(a,"botanical","layout"));
+assert.equal(JSON.stringify(root),beforeS4);
+assert(!design.update(a,{theme:{preset:"s4-botanical"}}));
+assert(design.update(b,{theme:{preset:"botanical",paper:"#f7f8ee"}})); // free existing Botanical stays free
+assert.equal(design.get(b).theme.preset,"botanical");
+assert(design.applyCollection(a,"coquette","theme"));
+assert(design.applyCollection(a,"sakura","background"));
+assert(design.applyCollection(a,"cozy-reading","layout"));
+assert.equal(design.get(a).theme.preset,"s4-coquette");
+assert.equal(design.get(a).theme.background,"sakura");
+assert.equal(design.get(a).layout.left[0].id,"book");
+assert.equal(design.get(a).layout.left[0].size,"roomy");
+assert.equal(design.visible(a,"left","checkin"),false);
+assert.equal(design.get(b).theme.preset,"botanical");
+assert.equal(design.get(b).theme.background,undefined);
+assert(cosmetics.owns("sakura")&&cosmetics.asset("s4-sakura-sticker-1"));
+const styleS4={};const spread={dataset:{},style:{setProperty:(k,v)=>styleS4[k]=v},querySelector:()=>null};
+design.apply(a,spread);
+assert.equal(spread.dataset.s4Theme,"true");assert.equal(spread.dataset.s4Background,"true");
+assert(styleS4["--s4-pattern"].includes("data:image/svg+xml"));
+const mixed=JSON.stringify(root);fail=true;assert(!design.applyCollection(a,"cozy-reading","theme"));fail=false;assert.equal(JSON.stringify(root),mixed);
+vm.runInNewContext(fs.readFileSync("journal-page-design.js","utf8"),{window});
+assert.equal(window.LifeRPGJournalDesign.get(a).theme.background,"sakura");
+assert.equal(window.LifeRPGJournalDesign.get(a).theme.preset,"s4-coquette");
+assert.equal(root.journal.entries[a].bookNote,"**Keep this note**");
+assert.equal(JSON.stringify(root.rewardLedger),JSON.stringify(originalState.rewardLedger));
+assert(index.includes("journal-cosmetics.js?v=1")&&sw.includes("journal-cosmetics.js?v=1"));
+console.log("S4a: free legacy themes, lock enforcement, independent paid theme/background/layout, old visibility and writing, page-specific save/reload and rollback.");

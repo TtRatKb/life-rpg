@@ -9,6 +9,7 @@ const load=(file,replacement="")=>vm.runInContext(read(file).replace("  init();"
 load("skills.js");
 load("talent-v2.js","  window.migrateCore=ensureState;");
 win.migrateCore();
+load("journal-cosmetics.js");
 load("talent-tree-v2-graph.js","  window.migrateContent=ensureState;");
 win.migrateContent();
 const v2=win.LifeRPGTalentV2,g=win.LifeRPGTalentTreeGraph,points=r=>win.LifeRPGSkills.getRealmPoints(r);
@@ -124,3 +125,34 @@ assert.equal(win.LifeRPGEconomy.localRank(root,"Work","fortune"),0);
 assert(g.synergyStatus("a-life-well-lived").owned);
 assert.equal(win.LifeRPGEconomy.globalRank(root,"serendipity"),1);
 console.log("S3: atomic multi-Realm purchases, global payer ledger, stale click rejection, passive reset and saved permanent rewards.");
+
+// S4a: cosmetic purchases use the same permanent content wallet, never reward money or XP.
+const catalog=win.LifeRPGJournalCosmetics;
+assert.equal(catalog.packs.length,6);
+assert.equal(new Set(catalog.packs.flatMap(p=>p.assets.map(a=>a.key))).size,54);
+const history=json({coins:root.coins,xp:root.characterXP,story:root.story,ledger:root.rewardLedger,journal:root.journal});
+for(const p of catalog.packs){
+ assert.equal(p.assets.length,9);
+ assert(p.assets.every(a=>a.src.startsWith("data:image/svg+xml,")));
+ assert.equal(catalog.owns(p.key),false);
+ assert.equal(catalog.asset(p.assets[0].key),null);
+ assert(catalog.preview(p.key).includes("6 stickers"));
+ const initial=points(p.realm).available, before=json(root);
+ const n=g.graphNodes(p.realm).find(n=>n.id===p.id);
+ assert.equal(n.cost,2);
+ assert(n.path>=0);
+ fail=true;assert(!g.purchaseContent(p.realm,p.id));fail=false;
+ assert.equal(json(root),before);
+ pending=true;assert(!g.purchaseContent(p.realm,p.id));pending=false;
+ assert(g.purchaseContent(p.realm,p.id));
+ assert(!g.purchaseContent(p.realm,p.id));
+ assert.equal(points(p.realm).available,initial-2);
+ assert.equal(catalog.owns(p.key),true);
+ assert.equal(catalog.asset(p.assets[0].key).key,p.assets[0].key);
+ const spent=points(p.realm).spent,refund=v2.getBuildRefund(p.realm);
+ if(refund)assert(v2.resetBuild(p.realm));
+ assert.equal(points(p.realm).spent,spent-refund);
+ assert(catalog.owns(p.key));
+}
+assert.equal(json({coins:root.coins,xp:root.characterXP,story:root.story,ledger:root.rewardLedger,journal:root.journal}),history);
+console.log("S4a: six real content nodes, 54 independent decorations, preview, locks, 2-SP atomic unlock, replay/cloud protection, permanent respec retention, unchanged ledger and journal.");
