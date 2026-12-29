@@ -469,6 +469,7 @@ class BookJournalBrowserTests(unittest.TestCase):
         self.assertIn("existing value kept",p.locator("[data-bj-import-results]").inner_text())
         p.locator("[data-bj-addition=rereadPerspective]").uncheck()
         self.assertLess(p.locator("[data-bj-addition=rereadPerspective]").bounding_box()["width"],30)
+        self.assertEqual("row",p.locator("[data-bj-addition=rereadPerspective]").evaluate("e=>getComputedStyle(e.parentElement).flexDirection"))
         if qa:
             p.locator("[data-bj-import-results]").scroll_into_view_if_needed()
             p.screenshot(path=str(pathlib.Path(qa)/"ux3-preview.png"))

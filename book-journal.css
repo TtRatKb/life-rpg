@@ -603,7 +603,9 @@
 .bj-detail-reader .bj-inline-editor textarea{font-weight:400}
 
 /* UX3: compact, directly associated selection controls in the import editor. */
-.book-journal-dialog .bj-thoughts .bj-interview-check{display:flex;align-items:flex-start;gap:.55rem;font-weight:500;line-height:1.35;margin:.45rem 0}
+.book-journal-dialog .bj-thoughts .bj-interview-check{display:flex;flex-direction:row;align-items:flex-start;gap:.55rem;font-weight:500;line-height:1.35;margin:.45rem 0}
 .book-journal-dialog .bj-thoughts .bj-interview-check input[type=checkbox]{appearance:auto;width:1em;min-width:1em;height:1em;margin:.2em 0 0;flex:0 0 auto;padding:0}
 .book-journal-dialog .bj-interview-additions{min-width:0;margin:.8rem 0;padding:.6rem .8rem;border:1px solid #d6c3bd;border-radius:6px}
 .book-journal-dialog [data-bj-copy-source],.book-journal-dialog [data-bj-import-text]{font-weight:400}
+
+.book-journal-dialog [data-bj-interview-mode],.book-journal-dialog [data-bj-interview-run]{font-weight:500;font-size:.95em}
