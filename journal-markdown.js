@@ -16,23 +16,29 @@
     if(at<value.length)out.push({chars:Array.from(value.slice(at)),tags});
     return out;
   }
-  function blocks(source) {
-    const result=[];let plain="";
+  function blocks(source, separateParagraphs=false) {
+    const result=[];let plain="", offset=0, plainStart=0;
     const add=(kind,text,extra={})=>{
       const segments=runs(text), chars=segments.flatMap(r=>r.chars);
       result.push({kind,segments,chars,...extra});
     };
-    const flush=()=>{if(plain){add("p",plain);plain="";}};
+    const flush=()=>{if(plain){add("p",plain,{sourceStart:plainStart,sourceEnd:plainStart+plain.length});plain="";}};
     for(const line of String(source??"").split(/(?<=\n)/u)){
       const raw=line.replace(/\r?\n$/,""), nl=line.slice(raw.length);
+      const range={sourceStart:offset,sourceEnd:offset+line.length};
       let m;
-      if((m=raw.match(/^ {0,3}(#{1,3})[ \t]+(.+)$/))){flush();add("h"+m[1].length,m[2]+nl);}
-      else if(/^ {0,3}(?:-{3,}|\*{3,}|_{3,})\s*$/.test(raw)){flush();add("hr","");}
-      else if((m=raw.match(/^ {0,3}>[ \t]?(.*)$/))){flush();add("blockquote",m[1]+nl);}
+      if((m=raw.match(/^ {0,3}(#{1,6})[ \t]+(.+)$/))){flush();add("h"+m[1].length,m[2]+nl,range);}
+      else if(/^ {0,3}(?:-{3,}|\*{3,}|_{3,})\s*$/.test(raw)){flush();add("hr","",range);}
+      else if((m=raw.match(/^ {0,3}>[ \t]?(.*)$/))){flush();add("blockquote",m[1]+nl,range);}
       else if((m=raw.match(/^ {0,3}([-+*]|\d+\.)[ \t]+(.*)$/))){
         flush();const task=m[2].match(/^\[([ xX])\][ \t]+(.*)$/);
-        add(task?"task":/\d/.test(m[1])?"ol":"ul",(task?task[2]:m[2])+nl,{start:parseInt(m[1],10)||1,checked:task?.[1].toLowerCase()==="x"});
-      }else plain+=line;
+        add(task?"task":/\d/.test(m[1])?"ol":"ul",(task?task[2]:m[2])+nl,{...range,start:parseInt(m[1],10)||1,checked:task?.[1].toLowerCase()==="x"});
+      }else {
+        if(!plain)plainStart=offset;
+        plain+=line;
+        if(separateParagraphs&&!raw.trim()&&plain.trim())flush();
+      }
+      offset+=line.length;
     }
     flush();return result;
   }

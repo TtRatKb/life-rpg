@@ -3,6 +3,9 @@ on:
   pull_request:
     paths:
       - "index.html"
+      - "book-journal.*"
+      - "journal-markdown.js"
+      - "tests/test_book_journal*"
       - "ui-chrome.*"
       - "visual-performance.js"
       - "games.js"
@@ -93,3 +96,14 @@ jobs:
         run: PYTHONPATH=tests python -m unittest test_journal_book_browser.JournalBookBrowserTests.test_j4_recap_modules_historical_corrections_and_reflections test_journal_book_browser.JournalBookBrowserTests.test_period_recaps_reflections_archive_and_legacy_review
       - name: Test J5 custom Bingo, collections, decoration and reload
         run: PYTHONPATH=tests python -m unittest test_journal_book_browser.JournalBookBrowserTests.test_j5_custom_collections_bingo_and_decorations_reload
+      - name: UX1 and UX2 reading journal regression and screenshots
+        env:
+          UX_QA_DIR: ux-qa
+        run: PYTHONPATH=tests python -m unittest test_book_journal_browser.BookJournalBrowserTests.test_long_reading_pages_keep_all_text_and_character_notes test_book_journal_browser.BookJournalBrowserTests.test_reader_section_order_and_optional_pages test_book_journal_browser.BookJournalBrowserTests.test_finished_reread_context_structured_import_and_inline_edit test_book_journal_browser.BookJournalBrowserTests.test_ux12_measured_reader_local_edit_and_portraits
+      - name: Preserve UX1 and UX2 browser screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reading-journal-ux12-qa
+          path: ux-qa/
+          if-no-files-found: warn
