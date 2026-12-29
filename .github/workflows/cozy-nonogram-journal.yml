@@ -27,6 +27,7 @@ on:
       - "tests/test_journal_recaps_j4.cjs"
       - "journal-paper-notebook.css"
       - "habits.js"
+      - "daily-life-v314cv.css"
       - "bullet-journal-habit-tracker.*"
       - "bullet-journal-monthly.*"
       - "bullet-journal-daily-tracker.js"
@@ -104,6 +105,10 @@ jobs:
         env:
           UX_QA_DIR: ux-qa
         run: PYTHONPATH=tests python -m unittest test_book_journal_browser.BookJournalBrowserTests.test_ux3_complete_interview_selected_round
+      - name: UX4 native Home and Habits matrix browser regression
+        env:
+          UX_QA_DIR: ux-qa
+        run: PYTHONPATH=tests python -m unittest test_journal_book_browser.JournalBookBrowserTests.test_ux4_native_home_and_habit_matrix
       - name: Preserve reading journal browser screenshots
         if: always()
         uses: actions/upload-artifact@v4

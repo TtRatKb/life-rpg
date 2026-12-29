@@ -29,6 +29,8 @@
   let showArchived = false;
   let habitViewOffset = 0; // shortcuts remain relative to today
   let selectedHistoryDate = null;
+  let dashboardOffset = 0;
+  let matrixMode = "week", matrixDate = null, matrixBrush = "toggle";
   let initialized = false;
   let pendingQuestId = null; // Only tiny link metadata is stored, no copied quest/history payload.
 
@@ -37,6 +39,7 @@
     addSecondary: byId("addHabitButtonSecondary"),
     emptyCreate: byId("habitEmptyCreate"),
     board: byId("habitBoard"),
+    matrix: byId("habitHistoryMatrix"),
     empty: byId("habitEmpty"),
     dashboard: byId("dashboardHabits"),
     dashboardTitle: byId("dashboardHabitsTitle"),
@@ -164,14 +167,17 @@
     els.dateToggle?.addEventListener("click", () => {
       habitViewOffset = habitViewDateKey() === todayKey() ? -1 : 0;
       selectedHistoryDate = null;
+      matrixDate = null;
       render();
     });
 
     els.logDate?.addEventListener("change", () => {
-      if (validLogDate(els.logDate.value)) selectedHistoryDate = els.logDate.value;
+      if (validLogDate(els.logDate.value)) {selectedHistoryDate = els.logDate.value;matrixDate=selectedHistoryDate;}
       render();
     });
     document.addEventListener("change", event => {
+      const matrixInput=event.target.closest?.("[data-habit-matrix-date]");
+      if(matrixInput){if(validLogDate(matrixInput.value))matrixDate=matrixInput.value;renderMatrix();return;}
       const field=event.target.closest?.("[data-habit-day-status]");
       if(!field)return;
       setDayStatus(field.dataset.habitDayStatus,field.dataset.habitDate,field.value);
@@ -180,9 +186,37 @@
     document.addEventListener("click", event => {
       const dateMode = event.target.closest?.("[data-habit-date-mode]");
       if (dateMode) {
-        habitViewOffset = dateMode.dataset.habitDateMode === "yesterday" ? -1 : 0;
-        selectedHistoryDate = null;
-        render();
+        const offset = dateMode.dataset.habitDateMode === "yesterday" ? -1 : 0;
+        if(dateMode===els.dashboardToday||dateMode===els.dashboardYesterday){dashboardOffset=offset;render();}
+        else {habitViewOffset=offset;selectedHistoryDate=null;matrixDate=null;render();}
+      }
+
+      const matrixControl=event.target.closest?.("[data-habit-matrix-mode],[data-habit-matrix-nav],[data-habit-matrix-brush]");
+      if(matrixControl){
+        const d=matrixControl.dataset;
+        if(d.habitMatrixMode){matrixMode=d.habitMatrixMode;matrixDate ||= habitViewDateKey();}
+        if(d.habitMatrixBrush)matrixBrush=d.habitMatrixBrush;
+        if(d.habitMatrixNav){
+          const date=parseDateKey(matrixDate||habitViewDateKey());
+          if(d.habitMatrixNav==="today")matrixDate=todayKey();
+          else if(matrixMode==="month")matrixDate=formatDateKey(new Date(date.getFullYear(),date.getMonth()+Number(d.habitMatrixNav),1,12));
+          else matrixDate=formatDateKey(addDays(date,Number(d.habitMatrixNav)*7));
+          if(matrixDate>todayKey())matrixDate=todayKey();
+        }
+        renderMatrix();return;
+      }
+      const matrixCell=event.target.closest?.("[data-habit-matrix-cell]");
+      if(matrixCell){
+        const {habitMatrixCell:id,habitDate:date}=matrixCell.dataset;
+        const ok=matrixBrush==="toggle"?toggleDayStatus(id,date):setDayStatus(id,date,matrixBrush);
+        if(!ok){app.showToast?.("Could not save this habit check-in.");renderMatrix();}
+        return;
+      }
+      const toggle=event.target.closest?.("[data-habit-toggle]");
+      if(toggle){
+        const {habitToggle:id,habitDate:date}=toggle.dataset;
+        if(!toggleDayStatus(id,date)){app.showToast?.("Could not save this habit check-in.");render();}
+        return;
       }
 
       const promote = event.target.closest?.("[data-habit-promote-quest]");
@@ -220,6 +254,11 @@
       }
     });
 
+    window.addEventListener("life-rpg:view-changed", event=>{
+      if(!initialized)return;
+      if(event.detail?.view==="basecamp"){dashboardOffset=0;render();}
+      if(event.detail?.view==="habits")renderMatrix();
+    });
     window.addEventListener("life-rpg:time-change", () => { if (initialized) render(); });
     window.addEventListener("life-rpg:render", () => {
       if (!initialized) return;
@@ -374,9 +413,8 @@
     const viewDate = habitViewDateKey();
 
     const todaySnapshots = active.map(habit => snapshotForHabit(habit, today));
-    const boardSnapshots = active
-      .filter(habit => isTrackableOnDate(habit, viewDate))
-      .map(habit => snapshotForHabit(habit, viewDate));
+    const snapshotsAt=date=>date===today?todaySnapshots.filter(s=>s.trackable):active.filter(h=>isTrackableOnDate(h,date)).map(h=>snapshotForHabit(h,date));
+    const boardSnapshots = snapshotsAt(viewDate);
 
     if (els.activeSummary) els.activeSummary.textContent = String(active.length);
     if (els.dueSummary) els.dueSummary.textContent = String(boardSnapshots.filter(s => s.canComplete && !s.periodComplete).length);
@@ -393,7 +431,9 @@
 
     renderDateControls(viewDate);
     renderBoard(boardSnapshots, archived, viewDate, active.length);
-    renderDashboard(boardSnapshots, viewDate);
+    const dashboardDate=dateKeyWithOffset(dashboardOffset);
+    renderDashboard(dashboardDate===viewDate?boardSnapshots:snapshotsAt(dashboardDate),dashboardDate);
+    if(els.matrix?.closest(".view")?.classList.contains("active"))renderMatrix();
   }
 
   function renderDateControls(dateKey) {
@@ -458,6 +498,41 @@
     els.board.innerHTML = groups + archivedHtml;
   }
 
+  // These are view controls only; every cell reads the same trackerDays data as
+  // the Journal. Correction preserves the receipt and uses dayStatusV1.
+  function repaintKeepingFocus(host,html,selector){
+    const active=document.activeElement;
+    const keys=["habitToggle","habitMatrixCell","habitMatrixMode","habitMatrixNav","habitMatrixBrush","habitMatrixDate"];
+    const identity=active&&host.contains(active)&&active.matches(selector)?{key:keys.find(k=>active.dataset[k]!==undefined),date:active.dataset.habitDate}:null;
+    if(identity?.key)identity.value=active.dataset[identity.key];
+    const scroller=host.querySelector(".habit-matrix-scroll-ux4,.dashboard-habit-compact-grid-v314au");
+    const scroll=scroller?{left:scroller.scrollLeft,top:scroller.scrollTop}:null;
+    host.innerHTML=html;
+    const updated=host.querySelector(".habit-matrix-scroll-ux4,.dashboard-habit-compact-grid-v314au");
+    if(scroll&&updated){updated.scrollLeft=scroll.left;updated.scrollTop=scroll.top;}
+    if(identity?.key){
+      const control=[...host.querySelectorAll(selector)].find(b=>b.dataset[identity.key]===identity.value&&b.dataset.habitDate===identity.date);
+      control?.focus({preventScroll:true});
+    }
+  }
+  function renderMatrix(){
+    if(!els.matrix)return;
+    const date=matrixDate||habitViewDateKey();
+    const data=matrixMode==="month"?getJournalTrackerMonth(date):getJournalTrackerWeek(date);
+    const labels={done:"Done",open:"No entry",incomplete:"Not done",future:"Future date",before:"Before tracking",off:"Not scheduled"};
+    const glyph={done:"✓",open:"○",incomplete:"×",future:"·",before:"—",off:"—"};
+    const dateLabel=matrixMode==="month"?parseDateKey(date).toLocaleDateString(undefined,{month:"long",year:"numeric"}):friendlyDateLabel(data.start)+" – "+friendlyDateLabel(data.end);
+    const today=todayKey();
+    const canNext=data.end<today;
+    const html=`<header class="habit-matrix-heading-ux4"><div><h2>Habit tracker</h2><p>Check in directly, or click a completed day to undo its entry. Earned rewards stay yours.</p></div>
+      <div class="habit-matrix-modes-ux4" role="group" aria-label="Tracker period">${["week","month"].map(mode=>`<button type="button" class="secondary-button" data-habit-matrix-mode="${mode}" aria-pressed="${mode===matrixMode}">${mode==="week"?"Week":"Month"}</button>`).join("")}</div></header>
+      <div class="habit-matrix-toolbar-ux4"><div class="habit-matrix-nav-ux4"><button type="button" class="secondary-button" data-habit-matrix-nav="-1" aria-label="Previous ${matrixMode}">‹</button><strong>${escapeHtml(dateLabel)}</strong><button type="button" class="secondary-button" data-habit-matrix-nav="1" aria-label="Next ${matrixMode}" ${canNext?"":"disabled"}>›</button><button type="button" class="text-button" data-habit-matrix-nav="today">Today</button><label class="habit-matrix-jump-ux4">Jump to date <input type="date" data-habit-matrix-date value="${escapeHtml(date)}" max="${today}" aria-label="Jump to tracker date"></label></div>
+      <div class="habit-matrix-modes-ux4" role="group" aria-label="Check-in action">${[["toggle","Toggle"],["incomplete","Not done"],["missing","No entry"]].map(([key,label])=>`<button type="button" class="secondary-button" data-habit-matrix-brush="${key}" aria-pressed="${matrixBrush===key}">${label}</button>`).join("")}</div></div>
+      ${data.habits.length?`<div class="habit-matrix-scroll-ux4" tabindex="0" role="region" aria-label="Habit check-in grid"><table class="habit-matrix-table-ux4"><thead><tr><th scope="col">Habit</th>${data.days.map(key=>`<th scope="col" ${key===today?'class="is-today"':""}><span>${parseDateKey(key).toLocaleDateString(undefined,{weekday:"short"})}</span><b>${parseDateKey(key).getDate()}</b></th>`).join("")}</tr></thead><tbody>${data.habits.map(row=>`<tr><th scope="row"><strong>${escapeHtml(row.name)}</strong><small>${escapeHtml(row.schedule)} · ${row.checkIns} check-ins${row.linked?" · Quest linked":""}</small></th>${data.days.map((key,i)=>{const status=row.cells[i],editable=row.editable[i];return `<td ${key===today?'class="is-today"':""}><button class="habit-matrix-cell-ux4 state-${status}" type="button" data-habit-matrix-cell="${escapeHtml(row.id)}" data-habit-date="${escapeHtml(key)}" data-habit-status="${status}" aria-label="${escapeHtml(row.name+" · "+friendlyDateLabel(key)+": "+labels[status]+(row.linked?" · Quest linked":""))}" title="${escapeHtml(labels[status]+(row.linked?" · Quest linked":""))}" ${editable?"":"disabled"}>${glyph[status]}</button></td>`;}).join("")}</tr>`).join("")}</tbody></table></div>`:"<p>No habits tracked in this period.</p>"}
+      <p class="habit-matrix-legend-ux4"><span>✓ Done</span><span>○ No entry</span><span>× Not done</span><span>— Not available</span><span>Quest-linked entries follow their source.</span></p>`;
+    repaintKeepingFocus(els.matrix,html,"[data-habit-matrix-cell],[data-habit-matrix-mode],[data-habit-matrix-nav],[data-habit-matrix-brush],[data-habit-matrix-date]");
+  }
+
   function reminderKey(id, date = todayKey()) { return `${date}|${id}`; }
 
   function refreshDueReminders() {
@@ -474,7 +549,8 @@
       persist("habits-reminder-due", { render: false });
       app.showToast?.(`❀ Reminder: ${due.name} is still open.`);
     }
-    renderDashboard(habitState().items.filter(h=>h.active!==false && isTrackableOnDate(h,key)).map(h=>snapshotForHabit(h,key)),key);
+    const date=dateKeyWithOffset(dashboardOffset);
+    renderDashboard(habitState().items.filter(h=>h.active!==false && isTrackableOnDate(h,date)).map(h=>snapshotForHabit(h,date)),date);
   }
 
   function openHabitReminder(id) {
@@ -518,14 +594,13 @@
       els.dashboard.innerHTML = `<div class="dashboard-habit-empty-v1 dashboard-habit-empty-v314au"><span>🌱</span><div><strong>${historical?"Nothing to backfill on this date.":"Nothing to remember today."}</strong><small>Your existing habits appear here on their scheduled days.</small></div></div>`;
       return;
     }
-    const reminders = habitState().reminders || {};
-    const sorted = [...activeSnapshots].sort((a,b) => Number(b.canComplete)-Number(a.canComplete) ||
-      Number(Boolean(reminders[reminderKey(a.habit.id,dateKey)]?.until))-Number(Boolean(reminders[reminderKey(b.habit.id,dateKey)]?.until)) || compareHabitSnapshots(a,b));
+    // Stable order keeps the check-in and its undo in the same row. Reminders remain highlighted.
+    const sorted = [...activeSnapshots].sort((a,b)=>DAYPARTS[normalizedDaypart(a.habit)].order-DAYPARTS[normalizedDaypart(b.habit)].order||a.habit.name.localeCompare(b.habit.name)||String(a.habit.id).localeCompare(String(b.habit.id)));
     const readyCount = sorted.filter(s=>s.canComplete && !s.periodComplete).length;
     const doneCount = sorted.filter(s=>s.completedOnDate || s.periodComplete).length;
-    els.dashboard.innerHTML = `
+    repaintKeepingFocus(els.dashboard,`
       <div class="dashboard-habit-summary-v314au"><strong>${readyCount ? `${readyCount} open · ${historical?friendlyDateLabel(dateKey):"keep in sight"}` : "All clear for this date ♡"}</strong><span>${doneCount}/${sorted.length} complete</span></div>
-      <div class="dashboard-habit-compact-grid-v314au">${sorted.map(snapshot=>renderDashboardHabit(snapshot,dateKey)).join("")}</div>`;
+      <div class="dashboard-habit-compact-grid-v314au">${sorted.map(snapshot=>renderDashboardHabit(snapshot,dateKey)).join("")}</div>`,"[data-habit-toggle]");
   }
 
   function renderDashboardHabit(snapshot, dateKey = todayKey()) {
@@ -538,13 +613,18 @@
     const snoozed = Number(reminder?.until || 0) > Date.now();
     const due = Number(reminder?.until || 0) > 0 && !snoozed;
     const scheduledTime = reminder?.until ? new Date(reminder.until).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit",hour12:false}) : "";
+    const editable=canEditDay(habit,dateKey),mark=dayOverride(habitState(),habit.id,dateKey);
+    const status=completedOnDate?"Done · click to undo":mark==="incomplete"?"Not done":"No entry";
+    const rewardLabel=habit.linkedQuestId?"↔ Quest":snapshot.restoring?"Restore · no new reward":`🔥 ${formatEnergy(reward)}`;
+    const detail=[daypart.icon+" "+timingText,normalizeSchedule(habit.schedule).type!=="daily"?snapshot.progressText:"",snoozed?"Reminder "+scheduledTime:due?"Reminder is due":"",editable?status:""].filter(Boolean).join(" · ");
     return `<article class="dashboard-habit-compact-row-v314au essentials-row-v314cv ${canComplete?"ready":""} ${done?"done":""} ${due?"reminder-due-v314cv":""} ${snoozed?"reminder-later-v314cv":""}">
       <span class="habit-realm-dot-v1 realm-${cssToken(habit.realm)}"></span>
       <div class="dashboard-habit-compact-copy-v314au"><strong>${escapeHtml(habit.name)}</strong>
-        <small>${daypart.icon} ${escapeHtml(timingText)}${snoozed?` · Reminder ${escapeHtml(scheduledTime)}`:due?" · Reminder is due": ""}</small></div>
-      <span class="dashboard-habit-reward-v314au">${habit.linkedQuestId ? "↔ Quest" : `🔥 ${formatEnergy(reward)}`}</span>
-      ${canComplete ? `<div class="essentials-actions-v314cv"><button class="habit-quick-complete-v1" type="button" ${habit.linkedQuestId ? `data-habit-run-quest="${escapeHtml(habit.id)}"` : `data-habit-complete="${escapeHtml(habit.id)}" data-habit-date="${escapeHtml(dateKey)}"`}>${habit.linkedQuestId ? (isMinuteQuest(app.getQuestById?.(habit.linkedQuestId)) ? "Timer" : "Quest") : historical ? "Log" : "Done"}</button>${historical?"":`<button class="essentials-later-v314cv" type="button" data-habit-remind="${escapeHtml(habit.id)}">${snoozed?"Change time":"Later…"}</button>`}</div>`
-       : `<span class="dashboard-habit-state-v1">${done?"✓":"—"}</span>`}</article>`;
+        <small>${escapeHtml(detail)}</small>${canComplete||habit.linkedQuestId?`<small class="dashboard-habit-reward-v314au">${escapeHtml(rewardLabel)}</small>`:""}</div>
+      <div class="essentials-actions-v314cv">
+        ${editable?`<button class="habit-quick-complete-v1 habit-dashboard-toggle-ux4 ${completedOnDate?"is-checked":""}" type="button" data-habit-toggle="${escapeHtml(habit.id)}" ${!completedOnDate?'data-habit-complete="'+escapeHtml(habit.id)+'"':""} data-habit-date="${escapeHtml(dateKey)}" aria-pressed="${completedOnDate}" aria-label="${escapeHtml((completedOnDate?"Undo check-in for ":"Check in ")+habit.name+" · "+friendlyDateLabel(dateKey))}" title="${completedOnDate?"Undo check-in (keep earned rewards)":"Check in"}">${completedOnDate?"✓ Done":"○ Check in"}</button>`:canComplete&&habit.linkedQuestId?`<button class="habit-quick-complete-v1" type="button" data-habit-run-quest="${escapeHtml(habit.id)}">${isMinuteQuest(app.getQuestById?.(habit.linkedQuestId))?"Timer":"Quest"}</button>`:`<span class="dashboard-habit-state-v1" title="${escapeHtml(timingText)}">${done?"✓":"—"}</span>`}
+        ${!historical&&canComplete?`<button class="essentials-later-v314cv" type="button" data-habit-remind="${escapeHtml(habit.id)}">${snoozed?"Change time":"Later…"}</button>`:""}
+      </div></article>`;
   }
 
   function compareHabitSnapshots(a, b) {
@@ -611,6 +691,11 @@
     const next=status==="missing"&&!raw?null:status;
     if(next===mark)return true;
     return saveDayOverride(store,id,date,next);
+  }
+  function toggleDayStatus(id,date){
+    const store=habitState(),habit=store.items.find(h=>h.id===id);
+    if(!canEditDay(habit,date,store))return false;
+    return setDayStatus(id,date,completionsForHabit(habit).some(c=>c.date===date)?"missing":"done");
   }
   function historicalLog(habit,dateKey) {
     return habitState().completions.find(c => c.habitId === habit.id && c.date === dateKey);
@@ -1734,6 +1819,7 @@
     const habit = habitState().items.find(item => item.id === habitId);
     if (!habit || !validLogDate(dateKey)) return false;
     selectedHistoryDate = dateKey;
+    matrixDate = dateKey;
     app.showView?.("habits");
     render();
     window.requestAnimationFrame?.(() => {
@@ -1763,7 +1849,7 @@
     completeFromJournal,
     getHabits: () => habitState().items.map(item => ({ ...item })),
     getCompletions: () => habitState().completions.map(item => ({ ...item })),
-    getJournalTrackerWeek,getJournalTrackerMonth,setDayStatus,
+    getJournalTrackerWeek,getJournalTrackerMonth,setDayStatus,toggleDayStatus,
     isCompletionCorrected:(id,date)=>Boolean(dayOverride(habitState(),id,date)),
     // Read-only companion candidates reuse the exact Habit schedule/period checks.
     getDueForCompanion: (dateKey = todayKey()) => habitState().items
