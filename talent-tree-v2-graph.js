@@ -12,7 +12,7 @@
     return;
   }
 
-  const VERSION = "0.31.4-s3";
+  const VERSION = "0.31.4-s4a";
   const SCHEMA = 7;
   const REALMS = ["Work", "Knowledge", "Japanese", "Health", "Recovery", "Home", "Hobbies"];
 
@@ -302,6 +302,13 @@
       ]
     }
   };
+
+  const cosmetics=window.LifeRPGJournalCosmetics;
+  for(const pack of cosmetics?.packs||[]){
+    META[pack.realm].content.push({...linkedContent(pack.id,pack.icon,pack.name+" · Journal Collection",pack.cost,
+      "A permanent mix-and-match paper theme, six stickers, a frame, two banners, patterned background and one layout. No extra rewards or daily requirements.",
+      {},"Open Journal designs",()=>window.LifeRPGJournalDesign?.openCollection?.(pack.key)),cosmetic:pack.key});
+  }
 
   let renderTimer = null;
   let masteryBuying = false;
@@ -650,6 +657,22 @@
     }
 
     const nextRank = currentRank + 1;
+    if(item.cosmetic){
+      if(masterySaveBlocked())return false;
+      const unlocks=state().unlocks[realm],previous=unlocks[item.id];
+      masteryBuying=true;
+      try{
+        unlocks[item.id]=Date.now();
+        if(app.saveState({source:"s4-cosmetic-"+item.cosmetic,suppressUiRefresh:true,recoverOnFailure:false})===false)throw Error("save failed");
+      }catch{
+        if(previous===undefined)delete unlocks[item.id];else unlocks[item.id]=previous;
+        return false;
+      }finally{masteryBuying=false;}
+      emitChange(realm,item.id);
+      app.showToast?.("✦ "+item.title+" unlocked permanently.");
+      scheduleRender(20);
+      return true;
+    }
     state().unlocks[realm][item.id] = item.rankable ? nextRank : Date.now();
     app.saveState({ source: `talent-content-unlock-${realm.toLowerCase()}`, suppressUiRefresh: true });
     emitChange(realm, item.id);
@@ -741,6 +764,7 @@
     ]
   };
   const pathIndex = (realm,id) => {
+    if(id.startsWith("journal-cosmetics-"))return {Knowledge:2,Japanese:2,Health:2,Recovery:0,Home:0,Hobbies:2}[realm]??0;
     if(realm==="Hobbies"&&id.startsWith("color-card-"))return 2;
     if(["fortune","wishkeeper","serendipity"].includes(id))return PATHS[realm].findIndex(p=>p[2].includes("reward-cache"));
     if(id==="ascension")return PATHS[realm].findIndex(p=>p[2].includes(META[realm].special.id));
@@ -1120,7 +1144,7 @@
     const prereq = prereqStatus(realm, item);
     const points = skills.getRealmPoints(realm);
     const cost = Number(item.cost || 1);
-    const canBuy = !complete && prereq.ok && Number(points.available || 0) >= cost;
+    const canBuy = !complete && prereq.ok && Number(points.available || 0) >= cost && (!item.cosmetic||!masterySaveBlocked());
     const stateClass = complete ? "is-owned" : !prereq.ok ? "is-locked" : canBuy ? "is-ready" : "is-poor";
 
     const openButton = owned ? `<button class="secondary-button" type="button" data-talent-v3-open="${escAttr(realm)}|${escAttr(item.id)}">${esc(item.openLabel || "Open")}</button>` : "";
@@ -1130,7 +1154,7 @@
     const previewButton = journalPreview && !owned
       ? `<button class="secondary-button" type="button" data-talent-v3-preview="${escAttr(realm)}|${escAttr(item.id)}">Preview layout ↗</button>`
       : "";
-    const buyButton = complete ? "" : `<button class="${canBuy ? "primary-button" : "secondary-button"}" type="button" data-talent-v3-content="${escAttr(realm)}|${escAttr(item.id)}" ${!prereq.ok ? "disabled" : ""}>${!prereq.ok ? `Requires ${esc(prereq.label)}` : item.rankable ? `Unlock Rank ${roman(rank + 1)} · ${cost} point` : `Unlock for ${cost} point${cost === 1 ? "" : "s"}`}</button>`;
+    const buyButton = complete ? "" : `<button class="${canBuy ? "primary-button" : "secondary-button"}" type="button" data-talent-v3-content="${escAttr(realm)}|${escAttr(item.id)}" ${!prereq.ok || (item.cosmetic&&!canBuy) ? "disabled" : ""}>${!prereq.ok ? `Requires ${esc(prereq.label)}` : item.rankable ? `Unlock Rank ${roman(rank + 1)} · ${cost} point` : `Unlock for ${cost} point${cost === 1 ? "" : "s"}`}</button>`;
     const action = complete ? openButton : `<span class="talent-v3-content-actions">${openButton}${previewButton}${buyButton}</span>`;
 
     const cardArt = realm === "Hobbies" && item.id.startsWith("color-card-") ?
@@ -1146,6 +1170,7 @@
         </div>
         ${item.rankable ? `<div class="talent-v3-ranks" aria-label="${rank} of ${maxRank} ranks">${Array.from({ length: maxRank }, (_, i) => `<i class="${i < rank ? "filled" : ""}"></i>`).join("")}</div>` : ""}
         ${art}
+        ${item.cosmetic?cosmetics.preview(item.cosmetic):""}
         <p>${esc(item.copy)}</p>
         ${previewNote}
         <div class="talent-v3-node-foot"><em>${owned ? item.rankable ? `Rank ${roman(rank)}/${roman(maxRank)} unlocked` : "Permanently unlocked" : `Path: ${esc(requirementLabel(realm, item))}`}</em>${action}</div>

@@ -7,7 +7,7 @@
   "use strict";
   const app=window.LifeRPGApp,book=window.LifeRPGBulletJournalBook;
   if(!app?.getState||!app?.saveState||!book?.getDate||window.LifeRPGJournalAtelier)return;
-  const VERSION="0.31.4-atelier-direct-handles1",LIMIT=12;
+  const VERSION="0.31.4-s4a",LIMIT=12;
   // Sakura anime v2: five *independent* assets, not a cropped collage.
   // Existing asset keys stay stable; the rejected letter-tag is not offered.
   // Entire Sakura collection remains preview-only until explicit in-app signoff.
@@ -24,7 +24,7 @@
     {key:"sakura-memo",group:"pilot",label:"Sakura memo card",src:"assets/journal/sakura-anime-memo.svg",width:88}
   ];
   const byKey=new Map(assets.map(a=>[a.key,a]));
-  function assetFor(key){const built=byKey.get(key);if(built)return built;const a=window.LifeRPGCreativeAssets?.get(key);return a?{key:a.id,label:a.name,group:"shared",src:window.LifeRPGCreativeAssets.src(key),width:85}:null;}
+  function assetFor(key){const built=byKey.get(key);if(built)return built;const paid=window.LifeRPGJournalCosmetics?.asset(key);if(paid)return paid;const a=window.LifeRPGCreativeAssets?.get(key);return a?{key:a.id,label:a.name,group:"shared",src:window.LifeRPGCreativeAssets.src(key),width:85}:null;}
   const safe=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;", "'":"&#39;"}[c]));
   const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
   const host=()=>document.getElementById("bjAtelierMount");
@@ -134,8 +134,8 @@
       'data-bj-deco-stretch="'+safe(item.id)+'" aria-label="Drag to change Washi tape length" '+
       'title="Drag ↔ to stretch Washi tape">↔</button>':"")+'</div>';
   }
-  function picker(group){
-    return assets.filter(asset=>asset.group===group).map(a=>
+  function picker(group,choices=assets.filter(asset=>asset.group===group)){
+    return choices.map(a=>
       '<button type="button" class="bj-atelier-pick" data-bj-atelier-asset="'+safe(a.key)+'" '+
       'aria-label="Add '+safe(a.label)+(a.group==="pilot"?" to temporary preview":"")+'">'+
       '<img src="'+a.src+'" alt="" loading="lazy"><span>'+safe(a.label)+'</span></button>'
@@ -172,6 +172,7 @@
           '<button type="button" data-bj-atelier-side="left" aria-pressed="'+(addSide==="left")+'">✎ Left page</button>'+
           '<button type="button" data-bj-atelier-side="right" aria-pressed="'+(addSide==="right")+'">✦ Right page</button></div>'+
         '<div class="bj-atelier-shelf"><button type="button" data-bj-atelier-shared>Creative Assets</button><strong>Free starter</strong><div class="bj-atelier-assets">'+picker("free")+'</div></div>'+
+        (window.LifeRPGJournalCosmetics?.owned()||[]).map(p=>'<div class="bj-atelier-shelf"><strong>'+safe(p.name)+'</strong><div class="bj-atelier-assets">'+picker("s4",p.assets)+'</div></div>').join("")+
         '<div class="bj-atelier-shelf is-pilot"><strong>Sakura v2 · anime style · live preview (not for sale)</strong>'+
           '<div class="bj-atelier-assets">'+picker("pilot")+'</div></div>'+
         (current?'<div class="bj-atelier-transform"><span>Selected: '+safe(assetFor(current.assetKey)?.label||"Decoration")+'</span>'+
@@ -189,6 +190,7 @@
   function add(assetKey){
     const asset=assetFor(assetKey);
     if(!asset)return;
+    if(asset.group==="s4"&&preview){app.showToast?.("Discard the temporary preview before placing collection decorations.");return;}
     if(asset.group==="pilot")previewStart();
     if(working.length>=LIMIT){app.showToast?.("Your margin has room for up to 12 decorations.");return;}
     idCounter++;

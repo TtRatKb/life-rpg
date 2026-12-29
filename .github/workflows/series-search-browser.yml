@@ -8,6 +8,9 @@ on:
       - 'tests/test_refocus_mastery_browser.py'
       - 'talent-v2.js'
       - 'talent-tree-v2-graph.*'
+      - 'journal-cosmetics.js'
+      - 'journal-page-design.*'
+      - 'bullet-journal-atelier.js'
       - 'series-library.js'
       - 'daily.js'
       - 'skills.js'
@@ -25,6 +28,9 @@ on:
       - 'tests/test_refocus_mastery_browser.py'
       - 'talent-v2.js'
       - 'talent-tree-v2-graph.*'
+      - 'journal-cosmetics.js'
+      - 'journal-page-design.*'
+      - 'bullet-journal-atelier.js'
       - 'series-library.js'
       - 'daily.js'
       - 'skills.js'
@@ -70,6 +76,7 @@ jobs:
           python -m unittest discover -s tests -p 'test_refocus_mastery_browser.py' -k test_s1_connected_nodes_and_detail -v
           python -m unittest discover -s tests -p 'test_refocus_mastery_browser.py' -k test_s2_path_focus_and_synergy_preview -v
           python -m unittest discover -s tests -p 'test_refocus_mastery_browser.py' -k test_s3_rank_purchase_and_reload -v
+          python -m unittest discover -s tests -p 'test_refocus_mastery_browser.py' -k test_s4a_cosmetics_purchase_mix_and_reload -v
           node tests/test_reading_library.cjs
           node tests/test_book_journal.cjs
           python -m unittest discover -s tests -p 'test_reading_library_browser.py' -k test_bookshelf_theme_and_arrangement_roundtrip -v
