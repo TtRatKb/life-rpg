@@ -12,7 +12,7 @@
     return;
   }
 
-  const VERSION = "0.31.4-s4a";
+  const VERSION = "0.31.4-s4b";
   const SCHEMA = 7;
   const REALMS = ["Work", "Knowledge", "Japanese", "Health", "Recovery", "Home", "Hobbies"];
 
@@ -308,6 +308,13 @@
     META[pack.realm].content.push({...linkedContent(pack.id,pack.icon,pack.name+" · Journal Collection",pack.cost,
       "A permanent mix-and-match paper theme, six stickers, a frame, two banners, patterned background and one layout. No extra rewards or daily requirements.",
       {},"Open Journal designs",()=>window.LifeRPGJournalDesign?.openCollection?.(pack.key)),cosmetic:pack.key});
+  }
+
+  const outings=window.LifeRPGWorldOutings;
+  for(const item of outings?.outings||[]){
+    META[item.realm].content.push({...linkedContent(item.id,item.icon,item.name,item.cost,
+      "A permanent optional outing with two interactive routes. Resume, revisit and keep your visitor tickets. No currency, affinity or Main Story reward.",
+      {},"Explore outing",()=>outings.open(item.key)),outing:item.key});
   }
 
   let renderTimer = null;
@@ -657,13 +664,13 @@
     }
 
     const nextRank = currentRank + 1;
-    if(item.cosmetic){
+    if(item.cosmetic||item.outing){
       if(masterySaveBlocked())return false;
       const unlocks=state().unlocks[realm],previous=unlocks[item.id];
       masteryBuying=true;
       try{
         unlocks[item.id]=Date.now();
-        if(app.saveState({source:"s4-cosmetic-"+item.cosmetic,suppressUiRefresh:true,recoverOnFailure:false})===false)throw Error("save failed");
+        if(app.saveState({source:item.cosmetic?"s4-cosmetic-"+item.cosmetic:"s4-outing-"+item.outing,suppressUiRefresh:true,recoverOnFailure:false})===false)throw Error("save failed");
       }catch{
         if(previous===undefined)delete unlocks[item.id];else unlocks[item.id]=previous;
         return false;
@@ -764,6 +771,7 @@
     ]
   };
   const pathIndex = (realm,id) => {
+    if(id.startsWith("world-outing-"))return {Knowledge:1,Japanese:2,Hobbies:1}[realm]??0;
     if(id.startsWith("journal-cosmetics-"))return {Knowledge:2,Japanese:2,Health:2,Recovery:0,Home:0,Hobbies:2}[realm]??0;
     if(realm==="Hobbies"&&id.startsWith("color-card-"))return 2;
     if(["fortune","wishkeeper","serendipity"].includes(id))return PATHS[realm].findIndex(p=>p[2].includes("reward-cache"));
@@ -882,7 +890,7 @@
 
   const pathFocus = new Map();
   function stageFor(node) {
-    if(node.synergy||node.id.startsWith("dream-")||node.id.endsWith("-moments"))return "Milestone";
+    if(node.synergy||node.id.startsWith("world-outing-")||node.id.startsWith("dream-")||node.id.endsWith("-moments"))return "Milestone";
     if(node.id==="mastery"||node.id.endsWith("-mastery"))return "Mastery";
     return node.parents.length?"Specialization":"Foundation";
   }
@@ -1144,7 +1152,7 @@
     const prereq = prereqStatus(realm, item);
     const points = skills.getRealmPoints(realm);
     const cost = Number(item.cost || 1);
-    const canBuy = !complete && prereq.ok && Number(points.available || 0) >= cost && (!item.cosmetic||!masterySaveBlocked());
+    const canBuy = !complete && prereq.ok && Number(points.available || 0) >= cost && (!(item.cosmetic||item.outing)||!masterySaveBlocked());
     const stateClass = complete ? "is-owned" : !prereq.ok ? "is-locked" : canBuy ? "is-ready" : "is-poor";
 
     const openButton = owned ? `<button class="secondary-button" type="button" data-talent-v3-open="${escAttr(realm)}|${escAttr(item.id)}">${esc(item.openLabel || "Open")}</button>` : "";
@@ -1154,7 +1162,7 @@
     const previewButton = journalPreview && !owned
       ? `<button class="secondary-button" type="button" data-talent-v3-preview="${escAttr(realm)}|${escAttr(item.id)}">Preview layout ↗</button>`
       : "";
-    const buyButton = complete ? "" : `<button class="${canBuy ? "primary-button" : "secondary-button"}" type="button" data-talent-v3-content="${escAttr(realm)}|${escAttr(item.id)}" ${!prereq.ok || (item.cosmetic&&!canBuy) ? "disabled" : ""}>${!prereq.ok ? `Requires ${esc(prereq.label)}` : item.rankable ? `Unlock Rank ${roman(rank + 1)} · ${cost} point` : `Unlock for ${cost} point${cost === 1 ? "" : "s"}`}</button>`;
+    const buyButton = complete ? "" : `<button class="${canBuy ? "primary-button" : "secondary-button"}" type="button" data-talent-v3-content="${escAttr(realm)}|${escAttr(item.id)}" ${!prereq.ok || ((item.cosmetic||item.outing)&&!canBuy) ? "disabled" : ""}>${!prereq.ok ? `Requires ${esc(prereq.label)}` : item.rankable ? `Unlock Rank ${roman(rank + 1)} · ${cost} point` : `Unlock for ${cost} point${cost === 1 ? "" : "s"}`}</button>`;
     const action = complete ? openButton : `<span class="talent-v3-content-actions">${openButton}${previewButton}${buyButton}</span>`;
 
     const cardArt = realm === "Hobbies" && item.id.startsWith("color-card-") ?
@@ -1171,6 +1179,7 @@
         ${item.rankable ? `<div class="talent-v3-ranks" aria-label="${rank} of ${maxRank} ranks">${Array.from({ length: maxRank }, (_, i) => `<i class="${i < rank ? "filled" : ""}"></i>`).join("")}</div>` : ""}
         ${art}
         ${item.cosmetic?cosmetics.preview(item.cosmetic):""}
+        ${item.outing?outings.preview(item.outing):""}
         <p>${esc(item.copy)}</p>
         ${previewNote}
         <div class="talent-v3-node-foot"><em>${owned ? item.rankable ? `Rank ${roman(rank)}/${roman(maxRank)} unlocked` : "Permanently unlocked" : `Path: ${esc(requirementLabel(realm, item))}`}</em>${action}</div>

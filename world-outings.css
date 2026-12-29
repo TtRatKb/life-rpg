@@ -1,0 +1,34 @@
+/* S4b · special outings: calm ticket-like cards, no map or story mutations. */
+#worldOutingsV1{margin:18px 0;padding:16px;border:1px solid #dcd2c7;border-radius:16px;background:#fcf8f2;color:#443831}
+#worldOutingsV1 header h2{margin:0 0 4px;font-family:"DM Serif Display",Georgia,serif;font-weight:400}
+#worldOutingsV1 header p{margin:0 0 12px;color:#6b5b54}
+.s4b-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+[data-tone="reading"]{--out-paper:#fbf2e6;--out-accent:#a67f60;--out-ink:#5c4130}
+[data-tone="festival"]{--out-paper:#fff1f4;--out-accent:#b97087;--out-ink:#663e4e}
+[data-tone="gaming"]{--out-paper:#f0ebfb;--out-accent:#9280b3;--out-ink:#504267}
+.s4b-card,.s4b-preview,.s4b-ticket{background:var(--out-paper);color:var(--out-ink);border:1px solid var(--out-accent);border-radius:12px;padding:14px;min-width:0}
+.s4b-card{display:flex;flex-direction:column;gap:8px}
+.s4b-card h3,.s4b-card p,.s4b-preview p{margin:0}
+.s4b-card p{flex:1;font-size:.88rem;line-height:1.55}
+.s4b-icon{font-size:1.9rem;line-height:1.2}
+.s4b-card-foot{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.s4b-card-foot small,.s4b-preview small{font-size:.76rem}
+.s4b-card button,.s4b-routes button,.s4b-choices button{white-space:normal;min-height:44px}
+.s4b-preview{margin:9px 0}.s4b-preview ul{margin:7px 0;padding-left:22px}
+.s4b-dialog{box-sizing:border-box;width:min(640px,calc(100% - 24px));max-width:100%;max-height:calc(100dvh - 28px);overflow:auto;padding:16px;border:1px solid #d9c9b9;border-radius:18px;background:#fffaf4;color:#443831;box-shadow:0 16px 70px #31241d50}
+.s4b-dialog::backdrop{background:#211b23a8}
+.s4b-close{position:sticky;top:0;margin-left:auto;display:block;width:40px;height:40px;border:1px solid #e6d5ca;background:#fff9f3;color:#4b3b33;border-radius:50%;font-size:1.6rem;z-index:2;cursor:pointer}
+.s4b-hero{position:relative;overflow:hidden;padding:18px;margin:0 0 14px;border:1px solid var(--out-accent);border-radius:13px;background:var(--out-paper);color:var(--out-ink)}
+.s4b-hero img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.14;pointer-events:none}
+.s4b-hero span,.s4b-hero h2{position:relative}.s4b-hero span{display:block;font-size:2rem}.s4b-hero h2{font:400 1.65rem "DM Serif Display",Georgia,serif;margin:5px 0 0}
+#worldOutingsBody{line-height:1.65;font-family:Quicksand,system-ui,sans-serif}
+#worldOutingsBody p{margin:8px 0 12px}#worldOutingsBody h3{margin:10px 0 5px}
+.s4b-routes{display:grid;gap:10px}.s4b-routes article{padding:13px;border:1px solid #e3d5ca;border-radius:12px;background:#fdf7ee}
+.s4b-choices{display:grid;gap:8px;margin:14px 0}.s4b-choices button{text-align:left;padding:12px 14px}
+.s4b-route-label{font-size:.85rem;color:#75665d}.s4b-progress{display:flex;gap:6px;margin:5px 0 12px}.s4b-progress span{flex:1;height:4px;background:#e8ddd3;border-radius:4px}.s4b-progress .filled{background:#b07985}
+.s4b-scene{border-left:3px solid #b07985;padding:8px 12px;background:#f9f1eb;border-radius:0 9px 9px 0}
+.s4b-ticket{margin:12px 0;border-style:dashed}.s4b-ticket span{font-size:.82rem}.s4b-ticket ul{padding-left:22px;margin:6px 0}
+.s4b-status{font-size:.83rem;color:#845565;min-height:1em}
+@media(max-width:850px){.s4b-grid{grid-template-columns:1fr}.s4b-dialog{padding:12px}}
+.s4b-past{margin:0 0 14px;padding:8px 10px;border:1px solid #e3d5ca;border-radius:9px}
+.s4b-past summary{cursor:pointer}.s4b-past ul{padding:9px 22px;margin:6px 0;background:#f9f1eb;border-radius:7px}

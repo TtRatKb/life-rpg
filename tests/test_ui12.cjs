@@ -32,6 +32,6 @@ const request=(url,destination)=>new Promise(resolve=>workerListeners.fetch({req
  for(const f of ['ui-chrome.css','ui-chrome.js','visual-performance.js','nonogram.js','games.js']){
    assert(index.includes(f+'?v=0.31.4-ui12'));assert(worker.includes(f+'?v=0.31.4-ui12'));
  }
- assert(index.includes('pwa.js?v=0.31.4-s4a'));assert(worker.includes('pwa.js?v=0.31.4-s4a'));
+ assert(index.includes('pwa.js?v=0.31.4-s4b'));assert(worker.includes('pwa.js?v=0.31.4-s4b'));
  console.log('U2: portrait fallback, bounded game CDN fallback, precached asset reuse (zero duplicate network calls), revision and navigation cache policy.');
 })().catch(err=>{console.error(err);process.exitCode=1;});
