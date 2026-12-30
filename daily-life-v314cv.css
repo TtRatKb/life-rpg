@@ -88,3 +88,27 @@
 .habit-matrix-jump-ux4{display:flex;align-items:center;gap:.35rem;font-size:.73rem;color:#71596a}.habit-matrix-jump-ux4 input{font:inherit;width:auto;min-width:0;max-width:100%;padding:.4rem;border:1px solid #d6bdca;border-radius:8px;background:#fffdfa;color:#583950}
 
 @media (max-width:680px){#view-basecamp .daily-life-priority-v314cv .dashboard-habit-compact-grid-v314au{max-height:min(580px,70dvh)}.habit-matrix-table-ux4[data-period=week]{table-layout:fixed;min-width:0;width:100%}.habit-matrix-table-ux4[data-period=week] th:first-child{width:102px;min-width:0;max-width:none}.habit-matrix-table-ux4[data-period=week] th:not(:first-child),.habit-matrix-table-ux4[data-period=week] td{padding:.18rem .12rem}.habit-matrix-table-ux4[data-period=week] .habit-matrix-cell-ux4{width:100%;max-width:34px;height:36px}}
+
+/* Today: full-width bullet-journal grid; never crop or vertically scroll habit rows. */
+#view-basecamp .daily-life-priority-v314cv{grid-template-columns:minmax(0,1fr)}
+#view-basecamp .today-habit-tracker{min-width:0;width:100%;margin:0}
+.today-habit-tracker .habit-matrix-scroll-ux4{max-height:none;overflow-x:auto;overflow-y:visible}
+.today-habit-tracker .habit-matrix-table-ux4{min-width:0;table-layout:fixed;width:100%}
+.today-habit-tracker .habit-matrix-table-ux4 th:first-child{width:clamp(115px,20%,240px);min-width:0;max-width:none}
+.today-habit-tracker .habit-matrix-table-ux4 td,.today-habit-tracker .habit-matrix-table-ux4 th:not(:first-child){padding:3px 2px}
+.today-habit-tracker .habit-matrix-cell-ux4{width:100%;max-width:42px;height:34px;border-radius:6px;min-width:0;padding:0}
+.today-habit-tracker .habit-matrix-table-ux4[data-period=month]{min-width:960px}
+.today-habit-tracker .habit-matrix-table-ux4[data-period=month] th:first-child{width:155px}
+.today-habit-tracker .habit-matrix-table-ux4[data-period=month] .habit-matrix-cell-ux4{height:28px}
+.today-habit-tracker .habit-matrix-cell-ux4.state-done{background:#d8e6d5;border-color:#a1bb9c}
+.today-habit-tracker .habit-matrix-cell-ux4.state-open{background:#fffafc}
+.today-habit-tracker .habit-matrix-cell-ux4:focus-visible{outline:2px solid #8c5876;outline-offset:1px}
+.today-habit-tracker .today-habit-year{min-width:440px;max-width:700px}
+.today-habit-tracker .today-habit-year th:first-child{width:42px}
+.today-habit-tracker .today-habit-year .habit-matrix-cell-ux4{height:22px;border-radius:3px;max-width:100%;font-size:.75rem}
+.today-habit-tracker .today-habit-invalid{background:#f2eaee}
+.today-habit-select{display:flex;align-items:center;gap:.5rem;margin:.5rem 0;font-size:.85rem}
+.today-habit-select select{max-width:100%;border:1px solid #d6bdca;border-radius:8px;padding:.35rem;background:#fffdfa;color:#583950}
+.today-habit-reminder{border:0;background:transparent;color:#805e73;cursor:pointer;padding:0 .2rem}
+@media(max-width:680px){.today-habit-tracker .habit-matrix-table-ux4[data-period=week] th:first-child{width:100px}.today-habit-tracker .habit-matrix-cell-ux4{height:36px}.today-habit-tracker .habit-matrix-table-ux4[data-period=week] th:not(:first-child){font-size:.63rem}}
+.today-habit-reminder.is-due{background:#f4dbe5;border-radius:4px;color:#963c65}
