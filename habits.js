@@ -616,7 +616,7 @@
       const status=row.cells[i], habit=items.get(row.id);
       const linked=key===today && row.linked && status==="open" && habit?.active!==false && snapshotForHabit(habit,today).canComplete;
       const label=escapeHtml(row.name+" · "+friendlyDateLabel(key)+": "+labels[status]+(linked?" · Start linked quest":""));
-      return `<td class="${key===today?"is-today":""}"><button type="button" class="habit-matrix-cell-ux4 state-${status}" ${linked?'data-habit-run-quest="'+escapeHtml(row.id)+'"':'data-dashboard-cell="'+escapeHtml(row.id)+'"'} data-habit-date="${key}" aria-label="${label}" title="${label}" ${row.editable[i]||linked?"":"disabled"}>${linked?"↗":glyph[status]}</button></td>`;
+      return `<td class="${key===today?"is-today":""}"><button type="button" class="habit-matrix-cell-ux4 state-${status}" ${linked?'data-habit-run-quest="'+escapeHtml(row.id)+'"':'data-dashboard-cell="'+escapeHtml(row.id)+'"'} data-habit-date="${key}" data-habit-status="${status}" aria-pressed="${status==="done"}" aria-label="${label}" title="${label}" ${row.editable[i]||linked?"":"disabled"}>${linked?"↗":glyph[status]}</button></td>`;
     };
     const rowName=row=>{
       const habit=items.get(row.id), snapshot=habit?.active!==false?snapshotForHabit(habit,today):null;
