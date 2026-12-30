@@ -60,6 +60,10 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install playwright
           python -m playwright install --with-deps chromium
+      - name: Today Habit Tracker regressions
+        run: |
+          node tests/test_journal_habit_j2.cjs
+          python -m unittest discover -s tests -p 'test_today_habit_grid.py' -v
       - name: UX5 actual radial tree browser QA
         env:
           UX5_QA_DIR: ux5-qa
