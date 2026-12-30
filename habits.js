@@ -29,7 +29,7 @@
   let showArchived = false;
   let habitViewOffset = 0; // shortcuts remain relative to today
   let selectedHistoryDate = null;
-  let dashboardOffset = 0;
+  let dashboardMode = "week", dashboardDate = null, dashboardBrush = "toggle", dashboardYearHabit = null;
   let matrixMode = "week", matrixDate = null, matrixBrush = "toggle";
   let initialized = false;
   let pendingQuestId = null; // Only tiny link metadata is stored, no copied quest/history payload.
@@ -42,9 +42,6 @@
     matrix: byId("habitHistoryMatrix"),
     empty: byId("habitEmpty"),
     dashboard: byId("dashboardHabits"),
-    dashboardTitle: byId("dashboardHabitsTitle"),
-    dashboardToday: byId("dashboardHabitToday"),
-    dashboardYesterday: byId("dashboardHabitYesterday"),
     reminderDialog: byId("habitReminderDialog"), reminderForm: byId("habitReminderForm"),
     reminderTitle: byId("habitReminderTitle"), reminderTime: byId("habitReminderTime"),
     reminderId: byId("habitReminderId"), reminderCancel: byId("habitReminderCancel"),
@@ -176,6 +173,12 @@
       render();
     });
     document.addEventListener("change", event => {
+      const dashInput=event.target.closest?.("[data-dashboard-date],[data-dashboard-year-habit]");
+      if(dashInput){
+        if(dashInput.matches("[data-dashboard-year-habit]"))dashboardYearHabit=dashInput.value;
+        else if(validLogDate(dashInput.value))dashboardDate=dashInput.value;
+        renderDashboard();return;
+      }
       const matrixInput=event.target.closest?.("[data-habit-matrix-date]");
       if(matrixInput){if(validLogDate(matrixInput.value))matrixDate=matrixInput.value;renderMatrix();return;}
       const field=event.target.closest?.("[data-habit-day-status]");
@@ -187,10 +190,28 @@
       const dateMode = event.target.closest?.("[data-habit-date-mode]");
       if (dateMode) {
         const offset = dateMode.dataset.habitDateMode === "yesterday" ? -1 : 0;
-        if(dateMode===els.dashboardToday||dateMode===els.dashboardYesterday){dashboardOffset=offset;render();}
-        else {habitViewOffset=offset;selectedHistoryDate=null;matrixDate=null;render();}
+        habitViewOffset=offset;selectedHistoryDate=null;matrixDate=null;render();
       }
 
+      const dashControl=event.target.closest?.("[data-dashboard-mode],[data-dashboard-nav],[data-dashboard-brush]");
+      if(dashControl){
+        const d=dashControl.dataset;
+        if(d.dashboardMode)dashboardMode=d.dashboardMode;
+        if(d.dashboardBrush)dashboardBrush=d.dashboardBrush;
+        if(d.dashboardNav){
+          const date=parseDateKey(dashboardDate||todayKey()), n=Number(d.dashboardNav);
+          dashboardDate=d.dashboardNav==="today"?todayKey():dashboardMode==="year"?formatDateKey(new Date(date.getFullYear()+n,0,1,12)):dashboardMode==="month"?formatDateKey(new Date(date.getFullYear(),date.getMonth()+n,1,12)):formatDateKey(addDays(date,n*7));
+          if(dashboardDate>todayKey())dashboardDate=todayKey();
+        }
+        renderDashboard();return;
+      }
+      const dashCell=event.target.closest?.("[data-dashboard-cell]");
+      if(dashCell){
+        const {dashboardCell:id,habitDate:date}=dashCell.dataset;
+        const ok=dashboardBrush==="toggle"?toggleDayStatus(id,date):setDayStatus(id,date,dashboardBrush);
+        if(!ok){app.showToast?.("Could not save this habit check-in.");renderDashboard();}
+        return;
+      }
       const matrixControl=event.target.closest?.("[data-habit-matrix-mode],[data-habit-matrix-nav],[data-habit-matrix-brush]");
       if(matrixControl){
         const d=matrixControl.dataset;
@@ -256,7 +277,7 @@
 
     window.addEventListener("life-rpg:view-changed", event=>{
       if(!initialized)return;
-      if(event.detail?.view==="basecamp"){dashboardOffset=0;render();}
+      if(event.detail?.view==="basecamp"){render();}
       if(event.detail?.view==="habits")renderMatrix();
     });
     window.addEventListener("life-rpg:time-change", () => { if (initialized) render(); });
@@ -431,8 +452,7 @@
 
     renderDateControls(viewDate);
     renderBoard(boardSnapshots, archived, viewDate, active.length);
-    const dashboardDate=dateKeyWithOffset(dashboardOffset);
-    renderDashboard(dashboardDate===viewDate?boardSnapshots:snapshotsAt(dashboardDate),dashboardDate);
+    renderDashboard();
     if(els.matrix?.closest(".view")?.classList.contains("active"))renderMatrix();
   }
 
@@ -502,7 +522,7 @@
   // the Journal. Correction preserves the receipt and uses dayStatusV1.
   function repaintKeepingFocus(host,html,selector){
     const active=document.activeElement;
-    const keys=["habitToggle","habitMatrixCell","habitMatrixMode","habitMatrixNav","habitMatrixBrush","habitMatrixDate"];
+    const keys=["dashboardCell","dashboardMode","dashboardNav","dashboardBrush","dashboardDate","dashboardYearHabit","habitRunQuest","habitRemind","habitToggle","habitMatrixCell","habitMatrixMode","habitMatrixNav","habitMatrixBrush","habitMatrixDate"];
     const identity=active&&host.contains(active)&&active.matches(selector)?{key:keys.find(k=>active.dataset[k]!==undefined),date:active.dataset.habitDate}:null;
     if(identity?.key)identity.value=active.dataset[identity.key];
     const scroller=host.querySelector(".habit-matrix-scroll-ux4,.dashboard-habit-compact-grid-v314au");
@@ -549,8 +569,7 @@
       persist("habits-reminder-due", { render: false });
       app.showToast?.(`❀ Reminder: ${due.name} is still open.`);
     }
-    const date=dateKeyWithOffset(dashboardOffset);
-    renderDashboard(habitState().items.filter(h=>h.active!==false && isTrackableOnDate(h,date)).map(h=>snapshotForHabit(h,date)),date);
+    renderDashboard();
   }
 
   function openHabitReminder(id) {
@@ -582,49 +601,44 @@
     app.showToast?.(`❀ Reminder set for ${els.reminderTime.value} while the app is open.`);
   }
 
-  function renderDashboard(activeSnapshots, dateKey = todayKey()) {
+  // Today is a full dated tracker, not a second completion store.
+  function renderDashboard() {
     if (!els.dashboard) return;
-    const historical = dateKey !== todayKey();
-    if (els.dashboardTitle) els.dashboardTitle.textContent = historical ? `Habits · ${friendlyDateLabel(dateKey)}` : "Today's Essentials";
-    els.dashboardToday?.classList.toggle("active", !historical);
-    els.dashboardYesterday?.classList.toggle("active", dateKey === dateKeyWithOffset(-1));
-    els.dashboardToday?.setAttribute("aria-pressed", String(!historical));
-    els.dashboardYesterday?.setAttribute("aria-pressed", String(dateKey === dateKeyWithOffset(-1)));
-    if (!activeSnapshots.length) {
-      els.dashboard.innerHTML = `<div class="dashboard-habit-empty-v1 dashboard-habit-empty-v314au"><span>🌱</span><div><strong>${historical?"Nothing to backfill on this date.":"Nothing to remember today."}</strong><small>Your existing habits appear here on their scheduled days.</small></div></div>`;
-      return;
+    const date=dashboardDate||todayKey(), today=todayKey(), mode=dashboardMode;
+    const year=parseDateKey(date).getFullYear();
+    const data=mode==="year"?trackerDays(Array.from({length:Math.round((Date.UTC(year+1,0,1)-Date.UTC(year,0,1))/86400000)},(_,i)=>formatDateKey(new Date(year,0,i+1,12)))):mode==="month"?getJournalTrackerMonth(date):getJournalTrackerWeek(date);
+    const labels={done:"Done",open:"No entry",incomplete:"Not done",future:"Future date",before:"Before tracking",off:"Not scheduled"};
+    const glyph={done:"✓",open:"",incomplete:"×",future:"",before:"—",off:"—"};
+    const title=mode==="year"?String(year):mode==="month"?parseDateKey(date).toLocaleDateString(undefined,{month:"long",year:"numeric"}):friendlyDateLabel(data.start)+" – "+friendlyDateLabel(data.end);
+    const rows=data.habits;
+    const items=new Map(habitState().items.map(h=>[h.id,h]));
+    const cell=(row,key,i)=>{
+      const status=row.cells[i], habit=items.get(row.id);
+      const linked=key===today && row.linked && status==="open" && habit?.active!==false && snapshotForHabit(habit,today).canComplete;
+      const label=escapeHtml(row.name+" · "+friendlyDateLabel(key)+": "+labels[status]+(linked?" · Start linked quest":""));
+      return `<td class="${key===today?"is-today":""}"><button type="button" class="habit-matrix-cell-ux4 state-${status}" ${linked?'data-habit-run-quest="'+escapeHtml(row.id)+'"':'data-dashboard-cell="'+escapeHtml(row.id)+'"'} data-habit-date="${key}" aria-label="${label}" title="${label}" ${row.editable[i]||linked?"":"disabled"}>${linked?"↗":glyph[status]}</button></td>`;
+    };
+    const rowName=row=>{
+      const habit=items.get(row.id), snapshot=habit?.active!==false?snapshotForHabit(habit,today):null;
+      const reminder=habitState().reminders?.[reminderKey(row.id,today)];
+      const later=snapshot?.canComplete&&data.start<=today&&data.end>=today? `<button type="button" class="today-habit-reminder ${reminder?.until&&reminder.until<=Date.now()?"is-due":""}" data-habit-remind="${escapeHtml(row.id)}" aria-label="Reminder for ${escapeHtml(row.name)}" title="${reminder?.until?"Change reminder":"Remind me later"}">${reminder?.until?"◷":"⏱"}</button>`:"";
+      return `<strong>${escapeHtml(row.name)}</strong><small>${escapeHtml(row.schedule)} · ${row.checkIns} check-ins ${later}</small>`;
+    };
+    let grid="";
+    if(rows.length && mode==="year"){
+      if(!rows.some(r=>r.id===dashboardYearHabit))dashboardYearHabit=rows[0].id;
+      const row=rows.find(r=>r.id===dashboardYearHabit), indices=new Map(data.days.map((key,i)=>[key,i]));
+      grid=`<label class="today-habit-select">Habit <select data-dashboard-year-habit>${rows.map(r=>`<option value="${escapeHtml(r.id)}" ${r.id===row.id?"selected":""}>${escapeHtml(r.name)}</option>`).join("")}</select></label>
+        <div class="habit-matrix-scroll-ux4"><table class="habit-matrix-table-ux4 today-habit-year" data-period="year"><thead><tr><th scope="col">Day</th>${Array.from({length:12},(_,m)=>`<th scope="col">${new Date(year,m,1).toLocaleDateString(undefined,{month:"short"})}</th>`).join("")}</tr></thead><tbody>${Array.from({length:31},(_,d)=>`<tr><th scope="row">${d+1}</th>${Array.from({length:12},(_,m)=>{const v=new Date(year,m,d+1,12);if(v.getMonth()!==m)return '<td class="today-habit-invalid"></td>';const key=formatDateKey(v);return cell(row,key,indices.get(key));}).join("")}</tr>`).join("")}</tbody></table></div>`;
+    }else if(rows.length){
+      grid=`<div class="habit-matrix-scroll-ux4" tabindex="0" role="region" aria-label="Habit check-in grid"><table class="habit-matrix-table-ux4" data-period="${mode}"><thead><tr><th scope="col">Habit</th>${data.days.map(key=>`<th scope="col" class="${key===today?"is-today":""}">${mode==="week"?`<span>${parseDateKey(key).toLocaleDateString(undefined,{weekday:"short"})}</span>`:""}<b>${parseDateKey(key).getDate()}</b></th>`).join("")}</tr></thead><tbody>${rows.map(row=>`<tr><th scope="row">${rowName(row)}</th>${data.days.map((key,i)=>cell(row,key,i)).join("")}</tr>`).join("")}</tbody></table></div>`;
     }
-    // Stable order keeps the check-in and its undo in the same row. Reminders remain highlighted.
-    const sorted = [...activeSnapshots].sort((a,b)=>DAYPARTS[normalizedDaypart(a.habit)].order-DAYPARTS[normalizedDaypart(b.habit)].order||a.habit.name.localeCompare(b.habit.name)||String(a.habit.id).localeCompare(String(b.habit.id)));
-    const readyCount = sorted.filter(s=>s.canComplete && !s.periodComplete).length;
-    const doneCount = sorted.filter(s=>s.completedOnDate || s.periodComplete).length;
-    repaintKeepingFocus(els.dashboard,`
-      <div class="dashboard-habit-summary-v314au"><strong>${readyCount ? `${readyCount} open · ${historical?friendlyDateLabel(dateKey):"keep in sight"}` : "All clear for this date ♡"}</strong><span>${doneCount}/${sorted.length} complete</span></div>
-      <div class="dashboard-habit-compact-grid-v314au">${sorted.map(snapshot=>renderDashboardHabit(snapshot,dateKey)).join("")}</div>`,"[data-habit-toggle]");
-  }
-
-  function renderDashboardHabit(snapshot, dateKey = todayKey()) {
-    const { habit, reward, timingText, completedOnDate, periodComplete } = snapshot;
-    const canComplete = snapshot.canComplete && !(habit.linkedQuestId && dateKey !== todayKey());
-    const historical = dateKey !== todayKey();
-    const daypart = DAYPARTS[normalizedDaypart(habit)];
-    const done = completedOnDate || (periodComplete && !canComplete);
-    const reminder = !historical && canComplete ? habitState().reminders?.[reminderKey(habit.id,dateKey)] : null;
-    const snoozed = Number(reminder?.until || 0) > Date.now();
-    const due = Number(reminder?.until || 0) > 0 && !snoozed;
-    const scheduledTime = reminder?.until ? new Date(reminder.until).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit",hour12:false}) : "";
-    const editable=canEditDay(habit,dateKey),mark=dayOverride(habitState(),habit.id,dateKey);
-    const status=completedOnDate?"Done · click to undo":mark==="incomplete"?"Not done":"No entry";
-    const rewardLabel=habit.linkedQuestId?"↔ Quest":snapshot.restoring?"Restore · no new reward":`🔥 ${formatEnergy(reward)}`;
-    const detail=[daypart.icon+" "+timingText,normalizeSchedule(habit.schedule).type!=="daily"?snapshot.progressText:"",snoozed?"Reminder "+scheduledTime:due?"Reminder is due":"",editable?status:""].filter(Boolean).join(" · ");
-    return `<article class="dashboard-habit-compact-row-v314au essentials-row-v314cv ${canComplete?"ready":""} ${done?"done":""} ${due?"reminder-due-v314cv":""} ${snoozed?"reminder-later-v314cv":""}">
-      <span class="habit-realm-dot-v1 realm-${cssToken(habit.realm)}"></span>
-      <div class="dashboard-habit-compact-copy-v314au"><strong>${escapeHtml(habit.name)}</strong>
-        <small>${escapeHtml(detail)}</small>${canComplete||habit.linkedQuestId?`<small class="dashboard-habit-reward-v314au">${escapeHtml(rewardLabel)}</small>`:""}</div>
-      <div class="essentials-actions-v314cv">
-        ${editable?`<button class="habit-quick-complete-v1 habit-dashboard-toggle-ux4 ${completedOnDate?"is-checked":""}" type="button" data-habit-toggle="${escapeHtml(habit.id)}" ${!completedOnDate?'data-habit-complete="'+escapeHtml(habit.id)+'"':""} data-habit-date="${escapeHtml(dateKey)}" aria-pressed="${completedOnDate}" aria-label="${escapeHtml((completedOnDate?"Undo check-in for ":"Check in ")+habit.name+" · "+friendlyDateLabel(dateKey))}" title="${completedOnDate?"Undo check-in (keep earned rewards)":"Check in"}">${completedOnDate?"✓ Done":"○ Check in"}</button>`:canComplete&&habit.linkedQuestId?`<button class="habit-quick-complete-v1" type="button" data-habit-run-quest="${escapeHtml(habit.id)}">${isMinuteQuest(app.getQuestById?.(habit.linkedQuestId))?"Timer":"Quest"}</button>`:`<span class="dashboard-habit-state-v1" title="${escapeHtml(timingText)}">${done?"✓":"—"}</span>`}
-        ${!historical&&canComplete?`<button class="essentials-later-v314cv" type="button" data-habit-remind="${escapeHtml(habit.id)}">${snoozed?"Change time":"Later…"}</button>`:""}
-      </div></article>`;
+    const html=`<div class="habit-matrix-toolbar-ux4"><div class="habit-matrix-modes-ux4" role="group" aria-label="Tracker view">${[["week","Weekly Check-in"],["month","Monthly Grid"],["year","Year in Pixels"]].map(([key,label])=>`<button type="button" class="secondary-button" data-dashboard-mode="${key}" aria-pressed="${mode===key}">${label}</button>`).join("")}</div></div>
+      <div class="habit-matrix-toolbar-ux4"><div class="habit-matrix-nav-ux4"><button type="button" class="secondary-button" data-dashboard-nav="-1" aria-label="Previous ${mode}">‹</button><strong>${escapeHtml(title)}</strong><button type="button" class="secondary-button" data-dashboard-nav="1" aria-label="Next ${mode}" ${data.end>=today?"disabled":""}>›</button><button type="button" class="text-button" data-dashboard-nav="today">Today</button><label class="habit-matrix-jump-ux4">Jump <input type="date" data-dashboard-date value="${date}" max="${today}" aria-label="Jump to tracker date"></label></div>
+      <div class="habit-matrix-modes-ux4" role="group" aria-label="Check-in action">${[["toggle","Toggle"],["incomplete","Not done"],["missing","No entry"]].map(([key,label])=>`<button type="button" class="secondary-button" data-dashboard-brush="${key}" aria-pressed="${dashboardBrush===key}">${label}</button>`).join("")}</div></div>
+      ${grid||"<p>No habits tracked in this period.</p>"}
+      <p class="habit-matrix-legend-ux4"><span>✓ Done</span><span>□ No entry</span><span>× Not done</span><span>— Not available</span><span>↗ Start linked quest / timer</span></p>`;
+    repaintKeepingFocus(els.dashboard,html,"[data-dashboard-cell],[data-dashboard-mode],[data-dashboard-nav],[data-dashboard-brush],[data-dashboard-date],[data-dashboard-year-habit],[data-habit-run-quest],[data-habit-remind]");
   }
 
   function compareHabitSnapshots(a, b) {
