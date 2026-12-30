@@ -706,11 +706,11 @@ class JournalBookBrowserTests(unittest.TestCase):
           s.completionLog.push({questId:q.id,at:new Date().toISOString(),units:Number(q.units)/2});
           LifeRPGApp.saveState();LifeRPGApp.showView('basecamp');LifeRPGApp.renderAll();}""")
         home=p.locator("#view-basecamp #dashboardHabits")
-        toggle=home.locator("[data-habit-toggle=uxdaily]")
+        toggle=home.locator(f'[data-dashboard-cell="uxdaily"][data-habit-date="{self.day}"]')
         self.assertTrue(home.is_visible())
         self.assertEqual(toggle.get_attribute("aria-pressed"),"false")
         self.assertEqual(toggle.get_attribute("data-habit-date"),self.day)
-        self.assertEqual(home.locator("[data-habit-toggle=uxlinked]").count(),0)
+        self.assertEqual(home.locator(f'[data-dashboard-cell="uxlinked"][data-habit-date="{self.day}"]').count(),0)
         self.assertTrue(home.locator("[data-habit-run-quest=uxlinked]").is_visible())
         self.assertTrue(p.locator("#dailyRewardsPanel").is_visible())
         toggle.click()
