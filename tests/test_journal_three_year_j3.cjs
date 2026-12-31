@@ -51,5 +51,5 @@ root=JSON.parse(JSON.stringify(root));w=boot();j=w.LifeRPGThreeYearJournal;asser
 assert.equal(j.promptForDate("2020-04-17"),originalPrompt);
 assert(j.applyQuestions([{day:"04-17",question:null}]));assert.equal(j.defaultQuestion("04-17"),originalPrompt);assert.equal(j.promptForDate("2021-04-17"),"Original alternative?");
 const index=fs.readFileSync("index.html","utf8"),sw=fs.readFileSync("service-worker.js","utf8");
-for(const asset of ["journal-three-year.js?v=1","journal-three-year.css?v=1","journal.js?v=0.31.4-j3","journal-personal-writing.js?v=0.31.4-ny4b","bullet-journal-book.js?v=0.31.4-ny4c"]){assert(index.includes(asset));assert(sw.includes(asset));}
+for(const asset of ["journal-three-year.js?v=1","journal-three-year.css?v=1","journal.js?v=0.31.4-j3","journal-personal-writing.js?v=0.31.4-ny4b","bullet-journal-book.js?v=0.31.4-ny4d"]){assert(index.includes(asset));assert(sw.includes(asset));}
 console.log("J3: same calendar-date questions, leap-day isolation, original answers/IDs/rewards, exact import, conflict and rollback, reload and cache wiring.");

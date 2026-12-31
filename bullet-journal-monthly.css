@@ -112,3 +112,28 @@
 #view-bullet-journal .bj-ny4c-colors input[type=color]{width:28px;height:26px;padding:2px;border:1px solid #d6bdc2;border-radius:5px}
 #view-bullet-journal .bj-ny4c-trend-link{font:500 .65rem Quicksand,system-ui,sans-serif;color:#6d516f;padding:2px 5px!important;min-height:0!important;background:transparent!important;border:1px solid #c8b7cc!important;box-shadow:none!important}
 @media(max-width:420px){#view-bullet-journal .bj-ny4c-trend-grid{grid-template-columns:minmax(0,1fr)}}
+
+/* NY4d · quiet intentions on the existing weekly/monthly paper. */
+#view-bullet-journal .bj-ny4d-goals{border:1px solid #e1d0c9;border-radius:10px;padding:12px;background:#faf4ed;margin:12px 0;color:#68535a}
+#view-bullet-journal .bj-ny4d-goals>summary{cursor:pointer;font:500 1.18rem "DM Serif Display",Georgia,serif;color:#694e58}
+#view-bullet-journal .bj-ny4d-intentions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:10px 0}
+#view-bullet-journal .bj-ny4d-intention{display:grid;grid-template-columns:minmax(0,1fr) auto;align-content:start;align-items:start;gap:6px;padding:9px;background:#f1e7e5;border:1px solid #e2d0cb;border-radius:8px;min-width:0}
+#view-bullet-journal .bj-ny4d-intention:nth-child(2n){background:#edf0e7;border-color:#d6dfd0}
+#view-bullet-journal .bj-ny4d-intention>div{display:grid;gap:4px;min-width:0}
+#view-bullet-journal .bj-ny4d-intention strong{font:600 .85rem Quicksand,system-ui,sans-serif;overflow-wrap:anywhere}
+#view-bullet-journal .bj-ny4d-intention small{font:500 .68rem/1.35 Quicksand,system-ui,sans-serif;color:#79646c}
+#view-bullet-journal .bj-ny4d-intention .bj-ny4d-count{text-align:right}
+#view-bullet-journal .bj-ny4d-count strong{font:400 1.55rem/1 "DM Serif Display",Georgia,serif;color:#775d79}
+#view-bullet-journal .bj-ny4d-intention>button{grid-column:1/-1;justify-self:start;padding:4px 7px!important;font:500 .66rem Quicksand,system-ui,sans-serif}
+#view-bullet-journal .bj-ny4d-actions,.bj-ny4d-editor .bj-ny4d-actions{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:8px 0}
+#view-bullet-journal .bj-ny4d-actions button{font:500 .76rem Quicksand,system-ui,sans-serif}
+#view-bullet-journal .bj-ny4d-soft{font:500 .8rem/1.5 Quicksand,system-ui,sans-serif;padding:7px 9px;border-radius:6px;background:#ebece4;color:#5a6458}
+#view-bullet-journal .bj-ny4d-baseline{margin-top:8px;border-top:1px dashed #dccac2;padding-top:8px;font:500 .78rem Quicksand,system-ui,sans-serif}
+#view-bullet-journal .bj-ny4d-baseline>summary{cursor:pointer;color:#765c68}
+#view-bullet-journal .bj-ny4d-baseline-grid{display:grid;gap:5px;margin:7px 0}
+#view-bullet-journal .bj-ny4d-baseline-grid>div{display:grid;gap:3px;padding:6px 8px;border-radius:6px;background:#f4ede7}
+#view-bullet-journal .bj-ny4d-baseline-grid span{font-size:.72rem;color:#6b5962}
+.bj-ny4d-editor{max-width:510px}
+.bj-ny4d-editor .bj-ny4d-check{display:flex;align-items:flex-start;gap:9px;line-height:1.45}
+.bj-ny4d-editor .bj-ny4d-check input{flex:0 0 auto;margin-top:3px;accent-color:#927b9b}
+@media(max-width:420px){#view-bullet-journal .bj-ny4d-intentions{grid-template-columns:minmax(0,1fr)}}

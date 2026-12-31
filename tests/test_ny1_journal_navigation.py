@@ -2,6 +2,7 @@
 Synthetic local state only; no Firebase, no production account.
 """
 import functools
+from datetime import datetime, timezone
 import http.server
 import os
 from pathlib import Path
@@ -233,6 +234,59 @@ class NY1(unittest.TestCase):
             page.locator("#bjBookWeekTrends > details > summary").click()
             self.assertIn("1 recorded",page.locator("#bjBookWeekTrends [data-ny4-metric=mood]").inner_text())
             if capture:page.locator("#bjBookWeekTrends").screenshot(path=str(out/"ny4c-week-trends.png"),animations="disabled")
+            # NY4d: prepare January in December; no implicit plan, writes or rewards.
+            page.set_viewport_size({"width":1440,"height":900})
+            page.clock.set_fixed_time(datetime(2026,12,31,12,tzinfo=timezone.utc))
+            page.evaluate("LifeRPGBulletJournalBook.openMonth('2026-12-01')")
+            month_goals=page.locator("#bjBookMonthGoals")
+            self.assertIn("2027",month_goals.inner_text())
+            self.assertIsNone(page.evaluate("LifeRPGApp.getState().journal.personalGoalsV1||null"))
+            month_goals.locator("summary").first.click()
+            month_goals.locator("[data-bj-ny4d-edit]").click()
+            editor=page.locator("#bjGoalEditor")
+            self.assertEqual(editor.locator('[name=evening]').input_value(),"0")
+            self.assertEqual(editor.locator('[name=life]').input_value(),"0")
+            editor.locator("[data-bj-ny4d-suggest]").click()
+            self.assertIsNone(page.evaluate("LifeRPGApp.getState().journal.personalGoalsV1||null"))
+            editor.locator("[data-bj-ny4d-save]").click()
+            self.assertIn("will start in January",month_goals.inner_text())
+            if capture:month_goals.screenshot(path=str(out/"ny4d-december-plan.png"),animations="disabled")
+            page.clock.set_fixed_time(datetime(2027,1,6,12,tzinfo=timezone.utc))
+            page.evaluate("""() => {
+                const state=LifeRPGApp.getState();
+                state.journal.entries['2027-01-04']={personalJournalV1:{evening:{mood:3,stress:4,physicalTension:3,switchingOff:2},sections:{lifeBeyondWork:['A walk.']}}};
+                state.journal.entries['2027-01-05']={personalJournalV1:{sections:{selfCare:['Read a chapter.']}}};
+                state.journal.entries['2027-01-06']={mood:'good'};
+                state.journal.entries['2027-01-07']={personalJournalV1:{evening:{joy:5}}};
+                state.journal.periodReflectionsV1 ||= {};
+                state.journal.periodReflectionsV1.weekly ||= {};
+                state.journal.periodReflectionsV1.weekly['2027-01-04']={text:'I can leave this until tomorrow.'};
+                state.bookLibrary.logs.push({id:'goal-read',bookId:'ny1',date:'2027-01-04',pages:1},{id:'goal-read2',bookId:'ny1',date:'2027-01-04',pages:2});
+                LifeRPGBulletJournalBook.openWeekly('2027-01-04');
+            }""")
+            week_goals=page.locator("#bjBookWeekGoals")
+            self.assertEqual(week_goals.locator("[data-bj-ny4d-goal=evening] .bj-ny4d-count strong").inner_text(),"2")
+            self.assertEqual(week_goals.locator("[data-bj-ny4d-goal=life] .bj-ny4d-count strong").inner_text(),"1")
+            self.assertEqual(week_goals.locator("[data-bj-ny4d-goal=reading] .bj-ny4d-count strong").inner_text(),"1")
+            self.assertEqual(week_goals.locator("[data-bj-ny4d-goal=weekly] .bj-ny4d-count strong").inner_text(),"1")
+            if capture:week_goals.screenshot(path=str(out/"ny4d-weekly-goals.png"),animations="disabled")
+            data_before=page.evaluate("JSON.stringify([LifeRPGApp.getState().journal.entries,LifeRPGApp.getState().journal.periodReflectionsV1,LifeRPGApp.getState().bookLibrary.logs,LifeRPGApp.getState().rewardLedger.events])")
+            week_goals.locator("[data-bj-ny4d-pause]").click()
+            self.assertIn("Taking a break",week_goals.inner_text())
+            self.assertNotIn("5 days/week",week_goals.inner_text())
+            self.assertEqual(week_goals.locator("[data-bj-ny4d-goal=evening] .bj-ny4d-count strong").inner_text(),"2")
+            week_goals.locator("[data-bj-ny4d-pause]").click()
+            self.assertIn("5 days/week",week_goals.inner_text())
+            page.evaluate("LifeRPGBulletJournalBook.openMonth('2027-01-01')")
+            month_goals.locator(".bj-ny4d-baseline summary").click()
+            self.assertIn("Jan · 4.0 / 5 · 1 recorded",month_goals.inner_text())
+            if capture:month_goals.screenshot(path=str(out/"ny4d-january-baseline.png"),animations="disabled")
+            month_goals.locator("[data-bj-ny4d-pause]").click()
+            self.assertIn("Taking a break",month_goals.inner_text())
+            self.assertEqual(data_before,page.evaluate("JSON.stringify([LifeRPGApp.getState().journal.entries,LifeRPGApp.getState().journal.periodReflectionsV1,LifeRPGApp.getState().bookLibrary.logs,LifeRPGApp.getState().rewardLedger.events])"))
+            page.set_viewport_size({"width":390,"height":844})
+            self.assertTrue(page.evaluate("document.documentElement.scrollWidth<=innerWidth+2"))
+            if capture:month_goals.screenshot(path=str(out/"ny4d-mobile-pause.png"),animations="disabled")
             self.assertEqual(errors, [])
             browser.close()
 

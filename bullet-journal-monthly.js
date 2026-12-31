@@ -264,6 +264,149 @@
       '<p class="bj-j2-note">Uses your existing Habit data. No points are spent.</p>';
     return true;
   }
+  // NY4d: voluntary intentions, projected from existing entries only.
+  // No completion ledger, streak, reward, wellness score or inferred happiness.
+  const goalDefaults={evening:0,life:0,weekly:false,reading:true,pausedWeeks:[],pausedMonths:[]};
+  const goalStore=root=>root.journal?.personalGoalsV1||{};
+  const dateValid=d=>typeof d==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&key(new Date(d+"T12:00:00"))===d;
+  const mondayKey=d=>{const x=new Date(d+"T12:00:00");x.setDate(x.getDate()-(x.getDay()+6)%7);return key(x);};
+  const monthKey=d=>d.slice(0,7)+"-01";
+  const nonblank=v=>typeof v==="string"&&v.trim().length>0;
+  const sectionHas=(entry,id)=>Array.isArray(entry?.personalJournalV1?.sections?.[id])&&entry.personalJournalV1.sections[id].some(nonblank);
+  const eveningFields=["gratitude","glimmers","smallWin","hardThing","selfCare","selfCompassion","moodReflection","energySources","energyDrains","lifeBeyondWork","protectingMyPeace","lettingGo","lookingForward","onMyMind"];
+  function hasEvening(entry){
+    const value=entry?.personalJournalV1;if(!value||typeof value!=="object")return false;
+    return Object.keys(metrics).some(id=>validScore(value.evening?.[id])!==null)||
+      eveningFields.some(id=>sectionHas(entry,id))||
+      [entry.gratitude,entry.smallWin,entry.hardThing,entry.dailySpreadV1?.happyMomentsText].some(nonblank);
+  }
+  function cleanGoalPlan(raw={}){
+    const count=x=>Number.isInteger(x)&&x>=0&&x<=7?x:0;
+    const validKeys=(v,test)=>Array.isArray(v)?[...new Set(v.filter(d=>dateValid(d)&&test(d)))]:[];
+    return {evening:count(raw.evening),life:count(raw.life),weekly:raw.weekly===true,reading:raw.reading===true,
+      pausedWeeks:validKeys(raw.pausedWeeks,d=>mondayKey(d)===d),
+      pausedMonths:validKeys(raw.pausedMonths,d=>monthKey(d)===d)};
+  }
+  function goalPeriod(kind,start){
+    if(!dateValid(start)||!["weekly","monthly"].includes(kind))return null;
+    const first=kind==="weekly"?mondayKey(start):monthKey(start),year=Number(first.slice(0,4)),month=Number(first.slice(5,7));
+    const dates=kind==="weekly"?datesForWeek(first):monthDates(year,month);
+    return {first,dates,year:kind==="weekly"?Number(dates.at(-1).slice(0,4)):year};
+  }
+  function goalProjection(root,kind,start,year,now=today()){
+    const period=goalPeriod(kind,start);if(!period||!Number.isInteger(year))return null;
+    const raw=goalStore(root)[year],plan=raw?cleanGoalPlan(raw):null;
+    const dates=period.dates.filter(d=>d.startsWith(year+"-")&&d<=now);
+    const entries=root.journal?.entries||{},activity=plan?.reading?window.LifeRPGBookJournal?.readingActivity?.(root,year):null;
+    const evidence={evening:dates.filter(d=>hasEvening(entries[d])),life:dates.filter(d=>sectionHas(entries[d],"lifeBeyondWork")),
+      reading:dates.filter(d=>(activity?.get(d)?.pages||0)>=1),weekly:[]};
+    // Count each weekly reflection in the month in which its week ends. A
+    // current week can already have a saved reflection; never infer its topic.
+    const weeks=kind==="weekly"?[period.first]:period.dates.filter(d=>new Date(d+"T12:00:00").getDay()===0).map(mondayKey);
+    for(const week of weeks){
+      const end=datesForWeek(week).at(-1);
+      const note=root.journal?.periodReflectionsV1?.weekly?.[week]?.text;
+      if(end.startsWith(year+"-")&&week<=now&&nonblank(note))evidence.weekly.push(week);
+    }
+    const paused=d=>Boolean(plan&&(plan.pausedWeeks.includes(mondayKey(d))||plan.pausedMonths.includes(monthKey(d))));
+    const eligible=period.dates.filter(d=>d.startsWith(year+"-"));
+    const pauseDays=eligible.filter(paused).length;
+    return {plan,evidence,dates,period,paused:eligible.length>0&&pauseDays===eligible.length,partialPause:pauseDays>0&&pauseDays<eligible.length,
+      anyInPeriod:eligible.length>0,readingReady:!!activity};
+  }
+  function saveGoalPlan(root,year,expected,next){
+    const app=window.LifeRPGApp;if(app?.getState?.()!==root||!root.journal||!Number.isInteger(year)||year<1900||year>9999)return false;
+    const old=root.journal.personalGoalsV1;
+    if(JSON.stringify(old?.[year]??null)!==expected)return false;
+    root.journal.personalGoalsV1={...old,[year]:cleanGoalPlan(next)};
+    try{if(app.saveState({source:"journal-personal-intentions",recoverOnFailure:false,suppressUiRefresh:true})===false)throw Error("save failed");return true;}
+    catch{if(old===undefined)delete root.journal.personalGoalsV1;else root.journal.personalGoalsV1=old;return false;}
+  }
+  function baselineHTML(root,year,month){
+    if(month!==1&&month!==3)return "";
+    const metricsForReview=["stress","physicalTension","switchingOff"];
+    const january=trendData(root,monthDates(year,1)).filter(r=>metricsForReview.includes(r.id));
+    const march=month===3?trendData(root,monthDates(year,3)).filter(r=>metricsForReview.includes(r.id)):null;
+    const format=row=>row?.value===null||!row?"No entries":row.value.toFixed(1)+" / 5 · "+row.count+" recorded";
+    return '<details class="bj-ny4d-baseline"><summary>'+(march?"Optional March reflection":"January · a gentle starting point")+'</summary>'+
+      '<p class="bj-j2-note">Notice what feels different, if anything. These are averages of recorded evening values, not targets or a diagnosis.</p>'+
+      '<div class="bj-ny4d-baseline-grid">'+january.map((row,i)=>'<div><strong>'+esc(row.label)+'</strong><span>Jan · '+format(row)+'</span>'+(march?'<span>Mar · '+format(march[i])+'</span>':"")+'</div>').join("")+'</div>'+
+      (march?'<button type="button" data-bj-action="month-reflection">Reflect on what helped ↗</button>':"")+'</details>';
+  }
+  const goalCache=new WeakMap();
+  function renderGoals(kind,start){
+    const period=goalPeriod(kind,start),mount=document.getElementById(kind==="weekly"?"bjBookWeekGoals":"bjBookMonthGoals");
+    if(!period||!mount)return;
+    const root=state(),now=today();
+    // In December, offer the next year's plan before January arrives. No
+    // December entries count toward it. Historical plans remain accessible.
+    const upcoming=kind==="monthly"&&period.first===monthKey(now)&&period.first.slice(5,7)==="12"&&!goalStore(root)[period.year];
+    const year=upcoming?period.year+1:period.year,projection=goalProjection(root,kind,start,year,now),plan=projection.plan;
+    const month=Number(period.first.slice(5,7));
+    const label=year+" · Personal intentions";
+    const baseline=kind==="monthly"&&projection.anyInPeriod?baselineHTML(root,year,month):"";
+    const action='<button type="button" data-bj-ny4d-edit="'+year+'">'+(plan?"Edit intentions":"Choose intentions")+'</button>';
+    let body;
+    if(!plan){
+      body='<p class="bj-j2-note">Make space for your life beyond work. Choose only the intentions that feel helpful.</p>'+action;
+    }else{
+      const periodPaused=projection.paused||projection.partialPause,disabledTargets=periodPaused||!projection.anyInPeriod;
+      const readingSource='<button type="button" data-bj-ny4d-reading>Reading Tracker ↗</button>';
+      const labelCount=(id,desc,unit,target,link="")=>{
+        const count=projection.evidence[id].length;
+        return '<article class="bj-ny4d-intention" data-bj-ny4d-goal="'+id+'"><div><strong>'+esc(desc)+'</strong><small>'+esc(disabledTargets?"":target)+'</small></div><div class="bj-ny4d-count"><strong>'+count+'</strong><small>'+esc(unit)+'</small></div>'+link+'</article>';
+      };
+      const rows=[];
+      if(plan.evening)rows.push(labelCount("evening","Evening reflections","days recorded",plan.evening+" days/week · intention"));
+      if(plan.life)rows.push(labelCount("life","Life beyond work","days noted",plan.life+" days/week · intention"));
+      if(plan.weekly)rows.push(labelCount("weekly","Weekly reflections",kind==="weekly"?"saved":"weeks noted","Optional · boundaries & letting go",kind==="weekly"?'<button type="button" data-bj-action="week-reflection">Open reflection ↗</button>':""));
+      if(plan.reading)rows.push(projection.readingReady?labelCount("reading","One page of reading","days logged","Existing one-page goal",readingSource):'<p class="bj-j2-note">Reading data is not available yet.</p>');
+      const pauseId=kind==="weekly"?period.first:monthKey(period.first),pausedHere=(kind==="weekly"?plan.pausedWeeks:plan.pausedMonths).includes(pauseId);
+      const pauseLabel=pausedHere?"Resume "+(kind==="weekly"?"week":"month"):"Pause "+(kind==="weekly"?"week":"month");
+      body=(projection.anyInPeriod?(projection.paused?'<p class="bj-ny4d-soft">Taking a break · existing entries still belong here.</p>':projection.partialPause?'<p class="bj-ny4d-soft">Some days are on pause. No target comparison for this period.</p>':""):'<p class="bj-ny4d-soft">Your intentions will start in January. Nothing is expected now.</p>')+
+        (projection.anyInPeriod?'<div class="bj-ny4d-intentions">'+(rows.join("")||'<p class="bj-j2-note">No intentions selected. You can leave this space empty.</p>')+'</div>':"")+
+        '<div class="bj-ny4d-actions">'+action+(projection.anyInPeriod?'<button type="button" data-bj-ny4d-pause="'+esc(kind)+'" data-bj-ny4d-year="'+year+'" data-bj-ny4d-period="'+pauseId+'">'+pauseLabel+'</button>':"")+'</div>'+
+        '<p class="bj-j2-note">Only saved entries count here; missing days are not failures. Life beyond work counts notes, not proof of joy. '+(kind==="monthly"?"Weekly reflections are counted in the month their week ends. ":"")+'No catch-up or rewards.</p>';
+    }
+    const html='<summary>'+label+'</summary>'+body+baseline;
+    const previous=goalCache.get(mount);if(previous?.html===html&&previous.start===start)return;
+    const open=previous?.start===start?(mount.querySelector("details.bj-ny4d-goals")?.open??Boolean(plan)):Boolean(plan);
+    mount.innerHTML='<details class="bj-ny4d-goals" '+(open?"open":"")+'>'+html+'</details>';
+    goalCache.set(mount,{html,start});
+  }
+  function refreshGoals(){
+    const chapter=book.getChapter?.();if(chapter==="weekly")renderGoals("weekly",book.getWeek());else if(chapter==="monthly")renderGoals("monthly",book.getMonth());
+  }
+  function openGoalEditor(year){
+    if(!Number.isInteger(year)||document.getElementById("bjGoalEditor"))return;
+    const root=state(),raw=goalStore(root)[year],expected=JSON.stringify(raw??null),plan=raw?cleanGoalPlan(raw):{...goalDefaults},uid=window.LifeRPGCloudStatus?.snapshot()?.uid||null;
+    const d=document.createElement("dialog");d.id="bjGoalEditor";d.className="bj-writing-dialog bj-ny4d-editor";d.setAttribute("aria-label",year+" personal intentions");
+    const picker=(id,label,suggestion)=>'<label class="bj-writing-field">'+label+'<select name="'+id+'">'+Array.from({length:8},(_,n)=>'<option value="'+n+'" '+(n===plan[id]?"selected":"")+'>'+(n===0?"Off":n+" day"+(n===1?"":"s")+"/week"+(n===suggestion?" · suggested":""))+'</option>').join("")+'</select></label>';
+    d.innerHTML='<div class="bj-writing-header"><h2>'+year+' · My intentions</h2></div><div class="bj-writing-body"><p>Choose what feels supportive. Suggestions are not commitments.</p>'+
+      picker("evening","Evening reflection",5)+picker("life","A note about life beyond work",4)+
+      '<label class="bj-ny4d-check"><input type="checkbox" name="weekly" '+(plan.weekly?"checked":"")+'> Optional weekly reflection about boundaries or switching off</label>'+
+      '<label class="bj-ny4d-check"><input type="checkbox" name="reading" '+(plan.reading?"checked":"")+'> Show my existing one-page reading goal</label>'+
+      '<p class="bj-j2-note">Numbers are flexible. You may pause any week or month. The journal counts existing entries, not new tasks.</p>'+
+      '<div class="bj-ny4d-actions"><button type="button" data-bj-ny4d-suggest>Use suggestions</button><button type="button" data-bj-ny4d-save>Save intentions</button><button type="button" data-bj-ny4d-cancel>Cancel</button></div><p role="status" class="bj-writing-status"></p></div>';
+    const get=name=>d.querySelector('[name="'+name+'"]');
+    d.querySelector("[data-bj-ny4d-suggest]").onclick=()=>{get("evening").value="5";get("life").value="4";get("weekly").checked=true;};
+    d.querySelector("[data-bj-ny4d-cancel]").onclick=()=>d.close();
+    d.querySelector("[data-bj-ny4d-save]").onclick=()=>{
+      const next={...plan,evening:Number(get("evening").value),life:Number(get("life").value),weekly:get("weekly").checked,reading:get("reading").checked};
+      if((window.LifeRPGCloudStatus?.snapshot()?.uid||null)!==uid||!saveGoalPlan(root,year,expected,next)){
+        d.querySelector("[role=status]").textContent="Could not save. Your choices are still here; reopen if the account or plan changed.";return;
+      }
+      d.close();refreshGoals();
+    };
+    d.addEventListener("close",()=>d.remove(),{once:true});document.body.append(d);d.showModal();
+  }
+  function togglePause(kind,year,period){
+    const root=state(),raw=goalStore(root)[year];if(!raw||!dateValid(period)||!["weekly","monthly"].includes(kind))return;
+    const plan=cleanGoalPlan(raw),field=kind==="weekly"?"pausedWeeks":"pausedMonths";
+    if(plan[field].includes(period))plan[field]=plan[field].filter(d=>d!==period);else plan[field].push(period);
+    if(saveGoalPlan(root,year,JSON.stringify(raw),plan))refreshGoals();
+    else window.LifeRPGApp?.showToast?.("Could not save pause. Previous intentions are unchanged.");
+  }
   function bind(){
     const view=document.getElementById("view-bullet-journal");
     if(!view)return;
@@ -277,6 +420,12 @@
       }
     });
     view.addEventListener("click",event=>{
+      const goalEdit=event.target.closest?.("[data-bj-ny4d-edit]");
+      if(goalEdit){openGoalEditor(Number(goalEdit.dataset.bjNy4dEdit));return;}
+      const pause=event.target.closest?.("[data-bj-ny4d-pause]");
+      if(pause){togglePause(pause.dataset.bjNy4dPause,Number(pause.dataset.bjNy4dYear),pause.dataset.bjNy4dPeriod);return;}
+      const goalReading=event.target.closest?.("[data-bj-ny4d-reading]");
+      if(goalReading){const date=book.getChapter?.()==="weekly"?book.getWeek():book.getMonth();window.LifeRPGBookJournal?.openTracker?.(date);return;}
       const month=event.target.closest?.("[data-bj-ny4-pixel-month]");
       if(month){pixelMonth=Number(month.dataset.bjNy4PixelMonth);render();return;}
       const trend=event.target.closest?.("[data-bj-ny4-trend-year]");
@@ -310,5 +459,5 @@
   }
   if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",bind,{once:true});
   else bind();
-  window.LifeRPGBulletJournalMonthly={version:"0.31.4-ny4c",render,monthData,moodYearData,trendData,pixelData,renderWeekTrends,openTrends:()=>{mode="trends";trendYear=false;render();}};
+  window.LifeRPGBulletJournalMonthly={version:"0.31.4-ny4d",render,monthData,moodYearData,trendData,pixelData,renderWeekTrends,renderGoals,goalProjection,saveGoalPlan,openTrends:()=>{mode="trends";trendYear=false;render();}};
 })();
