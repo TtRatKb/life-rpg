@@ -538,7 +538,7 @@
 .book-journal-dialog .bj-category-controls label{flex-direction:row}
 [data-bj-categories]{flex:none;background:#eee3e1;border-bottom:1px solid #cbb6b3}
 [data-bj-categories][hidden],.bj-footer button[hidden]{display:none}
-@media(max-width:700px){.bj-reading-shell:not(.bj-index-shell):not(.bj-editor-shell):not(.bj-track-shell):not(.bj-challenge-shell):not(.bj-fav-shell):not(.bj-detail-reader) .bj-reading-page{height:clamp(460px,70dvh,650px);min-height:0}.bj-reading-shell:not(.bj-index-shell):not(.bj-editor-shell):not(.bj-track-shell):not(.bj-challenge-shell):not(.bj-fav-shell) .bj-reading-paper-content{overflow:auto}}
+@media(max-width:700px){.bj-reading-shell:not(.bj-index-shell):not(.bj-editor-shell):not(.bj-track-shell):not(.bj-challenge-shell):not(.bj-fav-shell):not(.bj-ny2-shell):not(.bj-detail-reader) .bj-reading-page{height:clamp(460px,70dvh,650px);min-height:0}.bj-reading-shell:not(.bj-index-shell):not(.bj-editor-shell):not(.bj-track-shell):not(.bj-challenge-shell):not(.bj-fav-shell):not(.bj-ny2-shell) .bj-reading-paper-content{overflow:auto}}
 @media(max-width:700px){.bj-reading-mode .bj-footer{flex-wrap:wrap;padding:6px 12px;gap:6px}.bj-reading-mode .bj-footer>div{flex:1 0 100%}.bj-reading-mode .bj-footer button{font-size:12px;min-height:34px;padding:5px 8px}}
 /* R3: detail reader only; an unused facing page is decorative on desktop. */
 .bj-reading-mode .bj-reading-quick{display:flex;flex-wrap:wrap;column-gap:12px;row-gap:4px;align-items:center}
@@ -687,3 +687,12 @@
  .bj-reading-mode .bj-track-register button{writing-mode:horizontal-tb;border-radius:3px;width:100%;height:auto;min-height:30px;font-size:11px;padding:4px}
  .bj-track-shell .bj-reading-page{min-height:0}
 }
+
+/* Fit the annual legend and totals under the actual calendars; full-size monthly cells are unchanged. */
+@media(min-width:701px){
+ .bj-reading-mode [data-track-period=year] .bj-track-mini button.bj-track-day{aspect-ratio:1.75}
+ .bj-reading-mode [data-track-period=year] .bj-track-totals{padding:5px 0;margin-top:4px;gap:3px 6px}
+ .bj-reading-mode [data-track-period=year] .bj-track-legend{margin-top:5px;gap:4px 7px}
+}
+.bj-track-legend i{display:inline-block;flex:none}
+.bj-ny2-shell[data-ny2-chapter=series] .bj-reading-page:nth-child(2) .bj-shelf,.bj-ny2-shell[data-ny2-chapter=collection] .bj-reading-page:nth-child(2) .bj-quote-list,.bj-ny2-shell[data-ny2-chapter=characters] .bj-reading-page:nth-child(2) .bj-entry-list{padding-top:4px}

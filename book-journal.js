@@ -831,7 +831,7 @@
     chapterSpreadIndex=Math.max(0,Math.min(count-1,chapterSpreadIndex));
     const i=chapterSpreadIndex*size*2;
     const list=(items,first)=>`<div class="${cls}" ${first?attr:""}>${items.join("")|| (first&&!cards.length?`<p>${empty}</p>`:"")}</div>`;
-    return chapterSpread(`<h2>${title}</h2><div class="bj-ny2-search">${controls}<small>${cards.length} matching entries</small></div>${list(cards.slice(i,i+size),true)}`,`<h2>${title}</h2>${list(cards.slice(i+size,i+size*2),false)}`,{kind,index:chapterSpreadIndex,count});
+    return chapterSpread(`<h2>${title}</h2><div class="bj-ny2-search">${controls}<small>${cards.length} matching entries</small></div>${list(cards.slice(i,i+size),true)}`,` ${list(cards.slice(i+size,i+size*2),false)}`,{kind,index:chapterSpreadIndex,count});
   }
   function refreshChapterSearch(input){
     const key=[...input.attributes].find(a=>a.name.startsWith("data-bj-"))?.name, start=input.selectionStart,end=input.selectionEnd;
@@ -1623,7 +1623,7 @@
   const pageTone=n=>n<=0?0:n<=25?1:n<=50?2:n<=100?3:4;
   let trackerMonth=0,trackerDay="";
   function trackerDate(y,m,d){return [y,String(m).padStart(2,"0"),String(d).padStart(2,"0")].join("-");}
-  function trackerLegend(){return '<div class="bj-tracker-legend"><span>Pages logged:</span>'+["0","1–25","26–50","51–100","101+"].map((l,i)=>'<span><i data-page-tone="'+i+'"></i>'+l+'</span>').join("")+'<span>• Other reading</span><span>✦ Book activity</span></div>';}
+  function trackerLegend(){return '<div class="bj-track-legend"><span>Pages logged:</span>'+["0","1–25","26–50","51–100","101+"].map((l,i)=>'<span><i data-page-tone="'+i+'"></i>'+l+'</span>').join("")+'<span>• Other reading</span><span>✦ Book activity</span></div>';}
   function trackerCalendar(y,m,days,small=false){
     const max=new Date(y,m,0).getDate(),offset=(new Date(y,m-1,1).getDay()+6)%7;
     const cells=Array.from({length:offset},()=>'<span aria-hidden="true"></span>');
@@ -1663,7 +1663,7 @@
         <h3>Finished this month</h3><div class="bj-track-covers">${stats.finished.map(b=>`<button type="button" data-bj-open="${esc(b.id)}" aria-label="Read journal for ${esc(b.title)}">${cover(b)}<small>${esc(b.title)}</small></button>`).join("")||"<p>No dated finishes yet.</p>"}</div>`;
     }
     const nav=`<nav class="bj-reading-register bj-track-register" aria-label="Reading tracker registers">${Array.from({length:13},(_,m)=>`<button type="button" data-bj-track-month="${m}" aria-pressed="${trackerMonth===m}" aria-label="${m?monthName(m):"Full year"}">${m?monthName(m).slice(0,3):"Year"}</button>`).join("")}</nav>`;
-    return `<div class="bj-reading-shell bj-track-shell"><div class="bj-track-controls">${yearPicker(root)}<label>Month<select data-bj-track-period><option value="0">Full year</option>${Array.from({length:12},(_,i)=>`<option value="${i+1}" ${trackerMonth===i+1?"selected":""}>${monthName(i+1)}</option>`).join("")}</select></label><button type="button" data-bj-mode="wrapped">Reading statistics ↗</button></div><div class="bj-reading-book">${page(left,trackerMonth?trackerMonth*2+1:1)}${page(right,trackerMonth?trackerMonth*2+2:2)}${nav}</div><div class="bj-reading-turn"><button type="button" data-bj-track-step="-1">‹ ${trackerMonth?"Previous month":"Previous year"}</button><button type="button" data-bj-track-month="0">${trackerMonth?"Year overview":"Full year"}</button><button type="button" data-bj-track-step="1">${trackerMonth?"Next month":"Next year"} ›</button></div></div>`;
+    return `<div class="bj-reading-shell bj-track-shell" data-track-period="${trackerMonth?"month":"year"}"><div class="bj-track-controls">${yearPicker(root)}<label>Month<select data-bj-track-period><option value="0">Full year</option>${Array.from({length:12},(_,i)=>`<option value="${i+1}" ${trackerMonth===i+1?"selected":""}>${monthName(i+1)}</option>`).join("")}</select></label><button type="button" data-bj-mode="wrapped">Reading statistics ↗</button></div><div class="bj-reading-book">${page(left,trackerMonth?trackerMonth*2+1:1)}${page(right,trackerMonth?trackerMonth*2+2:2)}${nav}</div><div class="bj-reading-turn"><button type="button" data-bj-track-step="-1">‹ ${trackerMonth?"Previous month":"Previous year"}</button><button type="button" data-bj-track-month="0">${trackerMonth?"Year overview":"Full year"}</button><button type="button" data-bj-track-step="1">${trackerMonth?"Next month":"Next year"} ›</button></div></div>`;
   }
   function wrapped() {
     const root=app.getState(),w=readingStats(root,year,wrappedMonth),months=Array.from({length:12},(_,i)=>readingStats(root,year,i+1)),max=Math.max(1,...months.map(m=>m.completedReads));
@@ -1676,11 +1676,13 @@
     const memories=`<h2>Cover memories</h2><section class="bj-wrap-panel"><h3>Finished reads</h3><div class="bj-cover-wall">${w.finished.length?w.finished.map(book=>`<button type="button" data-bj-open="${esc(book.id)}">${cover(book)}<small>${esc(book.title)}</small></button>`).join(""):"<p>No finished reads in this period yet.</p>"}</div></section>
       ${wrappedMonth?awardCard(root,monthlyAward(wrappedMonth)):""}${awardStatus()}
       `;
-    const insights=`<h2>Reading insights</h2><div class="bj-wrap-grid"><section class="bj-wrap-panel"><h3>Rating distribution</h3>${rankBars(w.ratingBins)}</section><section class="bj-wrap-panel"><h3>Most-read authors</h3>${rankBars(w.authors)}</section><section class="bj-wrap-panel"><h3>Tags &amp; enjoyment</h3>${rankBars(w.tags,true)}<small>Ratings describe your tagged reads, not a causal relationship.</small></section><section class="bj-wrap-panel"><h3>Character types</h3>${rankBars(w.characters,true)}</section></div>
+    const insights=`<h2>Reading insights</h2><div class="bj-wrap-grid"><section class="bj-wrap-panel"><h3>Rating distribution</h3>${rankBars(w.ratingBins)}</section><section class="bj-wrap-panel"><h3>Most-read authors</h3>${rankBars(w.authors)}</section></div>`;
+    const tastes=`<h2>Reading tastes</h2><div class="bj-wrap-grid"><section class="bj-wrap-panel"><h3>Tags &amp; enjoyment</h3>${rankBars(w.tags,true)}<small>Ratings describe your tagged reads, not a causal relationship.</small></section><section class="bj-wrap-panel"><h3>Character types</h3>${rankBars(w.characters,true)}</section></div>
       `;
-    const ratings=`<h2>Highest rated finished reads</h2>${awardRetry?awardStatus():""}<div class="bj-shelf">${w.rated.slice(0,10).map(({book,score})=>`<button class="bj-shelf-card" data-bj-open="${esc(book.id)}">${cover(book)}<span><strong>${esc(book.title)}</strong><small>★ ${score} / 5</small></span></button>`).join("")||"<p>No rated finished reads yet.</p>"}</div><section class="bj-wrap-panel"><h3>Books set aside · all time</h3><p>${dnf.count} current DNF entries. Tags describe these books, not necessarily why you stopped reading.</p>${rankBars(dnf.tags)}</section><p>Based on retained Library logs, recorded completed rounds and current journal ratings. Cover and rating summaries count distinct titles. Deleted logs and rereads before this feature may not be represented. DNF dates are not recorded reliably, so no dated DNF claims are made.</p>`;
-    const index=Math.max(0,Math.min(1,chapterSpreadIndex));chapterSpreadIndex=index;
-    return chapterSpread(index?insights:overview,index?ratings:memories,{kind:"wrapped",index,count:2});
+    const ratings=`<h2>Highest rated finished reads</h2>${awardRetry?awardStatus():""}<div class="bj-shelf">${w.rated.slice(0,10).map(({book,score})=>`<button class="bj-shelf-card" data-bj-open="${esc(book.id)}">${cover(book)}<span><strong>${esc(book.title)}</strong><small>★ ${score} / 5</small></span></button>`).join("")||"<p>No rated finished reads yet.</p>"}</div>`;
+    const dnfPage=`<h2>Books set aside</h2><section class="bj-wrap-panel"><h3>All time</h3><p>${dnf.count} current DNF entries. Tags describe these books, not necessarily why you stopped reading.</p>${rankBars(dnf.tags)}</section><p>Based on retained Library logs, recorded completed rounds and current journal ratings. Cover and rating summaries count distinct titles. Deleted logs and rereads before this feature may not be represented. DNF dates are not recorded reliably, so no dated DNF claims are made.</p>`;
+    const index=Math.max(0,Math.min(2,chapterSpreadIndex));chapterSpreadIndex=index;
+    return chapterSpread([overview,insights,ratings][index],[memories,tastes,dnfPage][index],{kind:"wrapped",index,count:3});
   }
   const ADVENTURE_TASKS = [
     ["dragons","🐉","Through the Dragon's Gate","Read a book featuring dragons."],
