@@ -184,6 +184,7 @@ class BookJournalBrowserTests(unittest.TestCase):
         self.assertEqual("daily",picker.input_value())
         self.assertEqual("1",amount.input_value())
         self.assertIn("One page is enough",status.inner_text())
+        self.assertTrue(card.evaluate("""e=>{const f=e.querySelector('input').getBoundingClientRect(),b=e.querySelector('[type=submit]').getBoundingClientRect();return Math.abs(f.bottom-b.bottom)<2 && parseFloat(getComputedStyle(e.querySelector('h2')).fontSize)<22}"""))
         screenshot("ny3-today-before.png",True)
         before=p.evaluate("LifeRPGApp.getState().bookLibrary.logs.length")
         submit.click()
