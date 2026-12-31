@@ -352,3 +352,65 @@
 .bj-evening-notes .bj-evening-wide{grid-column:1/-1}
 .bj-evening-notes .bj-evening-wide textarea{min-height:105px}
 @media(max-width:540px){.bj-evening-grid,.bj-evening-notes{grid-template-columns:minmax(0,1fr);gap:8px}.bj-evening-scale p{min-height:0}.bj-writing-dialog{padding:13px}}
+
+/* NY4b · warm, measured reflection paper. No secondary state or tracker. */
+#bjPersonalReader .bj-ny4-note-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;align-items:stretch;margin-bottom:8px}
+#bjPersonalReader .bj-ny4-note,.bj-evening-paper .bj-writing-field{min-width:0;box-sizing:border-box;border:1px solid #e6d9d1;border-radius:9px;padding:8px 10px;background:#fffaf6;overflow-wrap:anywhere}
+#bjPersonalReader .bj-ny4-note{margin:0 0 8px}
+#bjPersonalReader .bj-ny4-note-pair .bj-ny4-note{margin:0}
+#bjPersonalReader .bj-tone-rose,.bj-evening-paper [data-evening-field=gratitude],.bj-evening-paper [data-evening-field=selfCompassion],.bj-evening-paper [data-evening-field=protectingMyPeace]{background:#f5e6e5;border-color:#e4cccc}
+#bjPersonalReader .bj-tone-sage,.bj-evening-paper [data-evening-field=selfCare],.bj-evening-paper [data-evening-field=smallWin],.bj-evening-paper [data-evening-field=energySources],.bj-evening-paper [data-evening-field=lifeBeyondWork]{background:#eaf0e7;border-color:#d4dfd1}
+#bjPersonalReader .bj-tone-cream,.bj-evening-paper [data-evening-field=glimmers],.bj-evening-paper [data-evening-field=energyDrains],.bj-evening-paper [data-evening-field=lookingForward]{background:#f4ecdf;border-color:#e5d7c1}
+#bjBookDailySpread #bjPersonalReader .bj-ny4-note h3{margin:0 0 5px;font:600 .85rem/1.3 Quicksand,system-ui,sans-serif;color:#77525b}
+#bjBookDailySpread #bjPersonalReader .bj-ny4-note :is(p,li){font:400 .9rem/1.5 Quicksand,system-ui,sans-serif;margin:0 0 4px;white-space:pre-wrap;overflow-wrap:anywhere}
+#bjPersonalReader .bj-ny4-note :is(ul,ol){padding-left:17px;margin:0}
+#bjPersonalReader .bj-ny4-note[data-reflection-field=glimmers] h3::before,#bjPersonalReader .bj-ny4-note[data-reflection-field=smallWin] h3::before{content:"✧ ";color:#a67b61}
+#bjPersonalReader .bj-ny4-note[data-reflection-field=gratitude] h3::before{content:"♡ ";color:#9e6d76}
+#bjPersonalReader .bj-ny4-rating-card{background:#eee9f0;border:1px solid #dbcedd;border-radius:10px;padding:9px 11px;margin:0 0 8px;color:#433739}
+#bjBookDailySpread #bjPersonalReader .bj-ny4-rating-card h3{font:600 .93rem Quicksand,system-ui,sans-serif;color:#65536a;margin:0 0 9px;display:flex;justify-content:space-between}
+#bjPersonalReader .bj-ny4-rating-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px 13px}
+#bjPersonalReader .bj-ny4-rating{min-width:0;font:500 .72rem/1.3 Quicksand,system-ui,sans-serif}
+#bjPersonalReader .bj-ny4-rating>div:first-child{display:flex;justify-content:space-between;align-items:baseline;gap:4px}
+#bjPersonalReader .bj-ny4-rating strong{font-weight:600;overflow-wrap:anywhere}
+#bjPersonalReader .bj-ny4-rating>div:first-child span{white-space:nowrap;color:#65536a}
+#bjPersonalReader .bj-ny4-scale{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px;margin-top:4px}
+#bjPersonalReader .bj-ny4-scale i{height:8px;border:1px solid #c8b7cc;background:#fffaf6;border-radius:2px}
+#bjPersonalReader .bj-ny4-scale i.filled{background:#997ca1;border-color:#997ca1}
+#bjPersonalReader .bj-ny4-empty{display:flex;flex-direction:column;align-items:center;margin:15px auto;color:#80646d;font:400 .87rem Quicksand,system-ui,sans-serif}
+#bjPersonalReader .bj-ny4-empty img{width:90px;max-width:35%;height:auto;object-fit:contain;opacity:.85}
+#view-bullet-journal .bj-ny1-shell .bj-book-week-days{grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+#view-bullet-journal .bj-ny1-shell .bj-book-week-day{padding:7px 2px;min-height:64px;text-align:center;justify-items:center;gap:3px;box-shadow:none}
+#view-bullet-journal .bj-ny1-shell .bj-book-week-day>span{font:500 .68rem Quicksand,system-ui,sans-serif;color:#725965}
+#view-bullet-journal .bj-ny1-shell .bj-book-week-day strong{font:400 1.15rem "DM Serif Display",Georgia,serif}
+#view-bullet-journal .bj-ny1-shell .bj-book-week-day small{font:500 .65rem Quicksand,system-ui,sans-serif;color:#886476}
+/* The editor is a two-leaf paper book, not a row of unrelated form boxes. */
+.bj-writing-dialog.bj-evening-book-dialog{width:min(1060px,96vw);max-height:94dvh;padding:14px;background:#e6d4d1;border-color:#cab0b5}
+.bj-evening-book-dialog .bj-writing-header{margin:0 0 10px;gap:8px}
+.bj-evening-book-dialog .bj-writing-header h2{font-size:1.45rem;color:#59414a}
+.bj-evening-book-dialog .bj-writing-body{gap:8px}
+.bj-evening-book{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px;border:1px solid #bea5a4;background:#bd9da1;border-radius:8px;padding:3px;box-shadow:0 5px 0 #c6aaa9}
+.bj-evening-book.bj-evening-single{grid-template-columns:minmax(0,1fr)}
+.bj-evening-paper{min-width:0;background:#fcf8f2;border-radius:4px;padding:clamp(12px,1.7vw,23px);box-shadow:inset -12px 0 15px -15px #47263190;overflow-wrap:anywhere}
+.bj-evening-paper:nth-child(even){box-shadow:inset 12px 0 15px -15px #47263190}
+.bj-evening-paper[hidden]{display:none!important}
+.bj-evening-paper-title{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px;min-height:44px}
+.bj-evening-paper-title h3{font:400 clamp(1.25rem,2vw,1.65rem)/1.1 "DM Serif Display",Georgia,serif;color:#694e58;margin:0}
+.bj-evening-paper-title img{width:50px;height:53px;object-fit:contain;flex:0 0 auto}
+.bj-evening-paper>small{display:block;color:#725e65;font-size:.78rem;margin-bottom:8px}
+.bj-evening-paper .bj-evening-grid,.bj-evening-paper .bj-evening-notes{gap:8px}
+.bj-evening-paper .bj-evening-scale{padding:8px}
+.bj-evening-paper .bj-evening-scale h3{font:600 .84rem/1.3 Quicksand,system-ui,sans-serif;margin:0;min-height:2em}
+.bj-evening-paper .bj-evening-choices{margin:4px 0 6px;gap:3px}
+.bj-evening-paper .bj-evening-choices button{padding:5px 0;min-height:32px}
+.bj-evening-paper .bj-evening-ends{font-size:.75rem}
+.bj-evening-paper .bj-writing-field{font:600 .84rem/1.3 Quicksand,system-ui,sans-serif;gap:5px;padding:8px}
+.bj-evening-book-dialog .bj-writing-field textarea{font:400 .9rem/1.5 Quicksand,system-ui,sans-serif;background:#fffdf9c0;border:0;border-bottom:1px solid #d5c1bb;border-radius:3px;padding:4px 6px;min-height:42px}
+.bj-evening-book-dialog .bj-evening-wide textarea{min-height:42px}
+.bj-evening-book-dialog [data-evening-field=onMyMind] textarea,.bj-evening-book-dialog [data-evening-field=protectingMyPeace] textarea{min-height:92px}
+.bj-evening-turn{position:sticky;bottom:0;display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:7px;padding:8px 0 2px;background:#e6d4d1;z-index:1}
+.bj-evening-turn span{color:#694e58;font-size:.78rem}
+.bj-evening-turn button:last-child{background:#77535c;color:white;border:1px solid #77535c;margin-left:auto}
+.bj-evening-book-dialog .bj-writing-status{margin:4px 0 0!important}
+@media(max-width:700px){.bj-writing-dialog.bj-evening-book-dialog{padding:9px}.bj-evening-paper{box-shadow:none!important;padding:12px}.bj-evening-paper .bj-evening-grid,.bj-evening-paper .bj-evening-notes{grid-template-columns:repeat(2,minmax(0,1fr))}.bj-evening-paper-title img{width:38px;height:42px}.bj-evening-turn button:last-child{margin-left:0}.bj-evening-turn button{padding:7px}.bj-evening-paper .bj-evening-scale h3{min-height:0}}
+@media(max-width:360px){.bj-evening-paper .bj-evening-grid{grid-template-columns:minmax(0,1fr)}}
+#bjBookDailySpread #bjPersonalReader .bj-ny4-note :is(p,li){color:#433739}
