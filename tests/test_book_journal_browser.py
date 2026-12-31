@@ -158,6 +158,9 @@ class BookJournalBrowserTests(unittest.TestCase):
           s.bookLibrary.logs[0].date="2025-01-01";LifeRPGApp.saveState();LifeRPGApp.showView("basecamp");LifeRPGApp.renderAll();
         }""")
         def mount():
+            # The isolated fixture intentionally loads no Firebase/auth scripts.
+            # Hide only the fixture’s unresolved sign-in overlay on mobile.
+            p.add_style_tag(content="#mobileCloudGate{display:none!important}")
             for css in ["dashboard-v2.css","daily-life-v314cv.css","refocus-navigation.css"]:
                 p.add_style_tag(path=str(ROOT/css))
             p.add_script_tag(path=str(ROOT/"refocus-navigation.js"))
