@@ -609,3 +609,11 @@
 .book-journal-dialog [data-bj-copy-source],.book-journal-dialog [data-bj-import-text]{font-weight:400}
 
 .book-journal-dialog [data-bj-interview-mode],.book-journal-dialog [data-bj-interview-run]{font-weight:500;font-size:.95em}
+
+/* NY1 · journal family navigation stays available inside the existing dialog. */
+.book-journal-dialog .bj-dialog-header{padding:7px 14px;gap:8px}
+.book-journal-dialog .bj-family-nav{display:flex;align-items:center;flex-wrap:wrap;gap:5px;min-width:0}
+.book-journal-dialog .bj-family-nav button,.book-journal-dialog .bj-family-nav strong{font:500 13px/1.3 Quicksand,system-ui,sans-serif;padding:7px 10px;min-height:32px;border:1px solid #cbb6b3;border-radius:7px;background:#fcf8f4;color:#684953;display:inline-flex;align-items:center}
+.book-journal-dialog .bj-family-nav strong{background:#956f75;color:#fff;border-color:#956f75}
+.book-journal-dialog .bj-dialog-header > [data-bj-close]{min-height:32px;min-width:32px;padding:5px 8px}
+@media(min-width:701px){.book-journal-dialog .bj-editor-shell .bj-reading-book{grid-template-columns:repeat(2,minmax(0,1fr))}}

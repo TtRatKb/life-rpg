@@ -6,7 +6,7 @@
   const groups = [
     ["today","⌂","Today",[["basecamp","Today"],["habits","Habits"],["dailies","Daily check-in"]]],
     ["story","♡","Story World",[["story","Story"],["people","People"],["phone","Phone"],["world","World"],["memories","Memories"]]],
-    ["journal","✿","Journal",[["journal","Journal"],["healthsync","Health Journal"]]],
+    ["journal","✿","Journal",[["journal","Journal"],["healthsync","Health Journal"],["book-journal","Book Journal"]]],
     ["library","▤","Library",[["library","Books"],["games","Games"],["series","Series & Anime"],["soundgarden","Sound Garden"]]],
     ["adventures","✧","Adventures",[["adventures","Adventures"],["quests","Quests"]]],
     ["week","▦","My Week",[["week","My Week"],["breaks","Life Chapters"]]],
@@ -36,6 +36,13 @@
     if (id === "dailies") {
       app.showView("basecamp");
       byId("heroDailyBriefingButton")?.click();
+    } else if (id === "book-journal") {
+      const journal = window.LifeRPGBulletJournalBook;
+      if (current() === "bullet-journal" && journal?.prepareLeave?.() === false) return;
+      if (groupOf(current())[0] !== "journal" && journal?.open?.() === false) return;
+      window.LifeRPGBookJournal?.open();
+    } else if (id === "healthsync" && current() === "bullet-journal" && window.LifeRPGBulletJournalBook?.prepareLeave?.() === false) {
+      return;
     } else if (id === "journal" && window.LifeRPGBulletJournalBook?.open) {
       window.LifeRPGBulletJournalBook.open();
     } else if (id === "skills" && window.LifeRPGSkills?.open) {
@@ -180,7 +187,7 @@
     const obs=new MutationObserver(()=>refresh());
     document.querySelectorAll(".view").forEach(view=>obs.observe(view,{attributes:true,attributeFilter:["class"]}));
     [byId("navStoryPulse"),byId("navPhoneUnread")].filter(Boolean).forEach(n=>obs.observe(n,{attributes:true,childList:true,subtree:true}));
-    window.LifeRPGRefocusNavigation={getFavorites:getPins};
+    window.LifeRPGRefocusNavigation={getFavorites:getPins,navigate:go};
   }
   if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",init,{once:true});else init();
 })();

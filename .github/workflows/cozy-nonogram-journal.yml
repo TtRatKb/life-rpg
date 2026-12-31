@@ -35,6 +35,7 @@ on:
       - "assets/journal/j1-*.svg"
       - "tests/test_journal_page_design.cjs"
       - "tests/test_journal_book_browser.py"
+      - "tests/test_ny1_journal_navigation.py"
       - "bullet-journal-book.css"
       - "journal-daily-spread-v1.css"
       - "journal-art-background-v2.css"
@@ -109,6 +110,10 @@ jobs:
         env:
           UX_QA_DIR: ux-qa
         run: PYTHONPATH=tests python -m unittest test_journal_book_browser.JournalBookBrowserTests.test_ux4_native_home_and_habit_matrix
+      - name: NY1 journal access, equal pages and compact registers
+        env:
+          UX_QA_DIR: ux-qa
+        run: python tests/test_ny1_journal_navigation.py
       - name: Preserve reading journal browser screenshots
         if: always()
         uses: actions/upload-artifact@v4
