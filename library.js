@@ -4672,6 +4672,43 @@
     logBook(book, type === "minutes" ? { minutes: amount, pages: 0, chapter: false, source: "quick" } : { pages: amount, minutes: 0, chapter: false, source: "quick" });
   }
 
+  // Today uses the same book IDs, progress units, log and reward transaction as the Library.
+  function quickReadingOptions() {
+    return model().items.filter(book => book.status === "reading").sort((a,b) =>
+      (Number(b.lastReadAt)||0)-(Number(a.lastReadAt)||0) || String(a.title||"").localeCompare(String(b.title||""))
+    ).map(book => {
+      const unit = isSerial(book) ? progressUnitFor(book) : book.source === "audio" ? "minutes" : "pages";
+      const field = {pages:"Page", chapters:"Chapter", volumes:"Volume"}[unit];
+      const total = field ? safePositive(book["total"+field+"s"]) : 0;
+      const current = field ? Math.max(0,Number(book["current"+field])||0) : 0;
+      return {id:book.id,title:book.title,unit,current,total,
+        max:total ? Math.max(0,Math.floor(total-current)) : isSerial(book) ? 1000 : null};
+    });
+  }
+
+  function todayReadingSummary() {
+    const day = dateKey(new Date()), summary = {pages:0,minutes:0,chapters:0,volumes:0,sessions:0};
+    for (const log of model().logs) {
+      const at = log.date || log.at;
+      if (!at) continue;
+      const d = typeof at==="string" && /^\d{4}-\d{2}-\d{2}$/.test(at) ? new Date(at+"T00:00:00") : new Date(at);
+      if (!Number.isFinite(d.getTime()) || dateKey(d)!==day || (typeof at==="string" && /^\d{4}-\d{2}-\d{2}$/.test(at) && at!==day)) continue;
+      summary.sessions++;
+      for (const unit of ["pages","minutes","chapters","volumes"]) {
+        const n = Number(log[unit]); if (Number.isFinite(n) && n>0) summary[unit]+=n;
+      }
+    }
+    return summary;
+  }
+
+  function logTodayReading(id, unit, amount) {
+    const option = quickReadingOptions().find(b=>b.id===id);
+    const book = option && findBook(id);
+    if (!book || option.unit!==unit || !Number.isSafeInteger(amount) || amount<1 ||
+        (option.max!==null && amount>option.max)) return {skipped:true};
+    return logBook(book,{[unit]:amount,source:"today-quick-log",date:dateKey(new Date())});
+  }
+
   function readingRewardSpec(book, { pages = 0, minutes = 0, chapter = false, chapters = 0, volumes = 0, at = Date.now() } = {}) {
     let storyEnergyBase = 0.2;
     if (pages > 0) storyEnergyBase = Math.min(3, Number(pages) * 0.04);
@@ -4797,7 +4834,7 @@
       rewardEventId: reward.eventId || null, deduped: Boolean(reward.deduped),
       ...(reward.skillXP != null ? {economySkillXP:reward.skillXP} : {})
     });
-    persist("book-library-log");
+    const saved = persist("book-library-log");
     app.renderAll?.();
     const detail = book.status === "finished"
       ? "Finished ✨"
@@ -4811,7 +4848,7 @@
       : ` · +${app.formatEnergy?.(reward.storyEnergy) ?? reward.storyEnergy} 🔥 · +${Number(reward.xp || 0)} XP · +${Number(reward.coins || 0)} 🪙`;
     const finishText = finishReward ? ` · finish bonus +${Number(finishReward.coins || 0)} 🪙` : "";
     showToast("Reading logged", `${book.title} · ${detail}${rewardText}${finishText}`);
-    return { book, reward, finishReward, actualPages, chapters, volumes, minutes: Number(minutes || 0), chapter: Boolean(chapter || chapters || volumes) };
+    return { book, reward, finishReward, saved, actualPages, chapters, volumes, minutes: Number(minutes || 0), chapter: Boolean(chapter || chapters || volumes) };
   }
 
   function bookProgress(book) {
@@ -4837,6 +4874,7 @@
   function exposeApi() {
     window.LifeRPGLibrary = {
       openLog: openLogDialog,
+      quickReadingOptions, todayReadingSummary, logTodayReading,
       openBook: openBookDialog,
       openDetail:id=>{const book=findBook(id);if(book){app.showView?.("library");openBookDetail(book.id);}},
       getItems: () => [...model().items],

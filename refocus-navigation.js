@@ -126,6 +126,69 @@
     if (mobile.matches && !pins.includes("story")) moreButton?.classList.toggle("has-updates",hasUpdates);
     else moreButton?.classList.remove("has-updates");
   }
+  function mountReadingQuickLog(card) {
+    const section=document.createElement("section");
+    section.className="p2a-reading-log";section.setAttribute("aria-labelledby","todayReadingTitle");
+    section.innerHTML='<div class="p2a-reading-heading"><div><h2 id="todayReadingTitle">Today’s reading</h2><p data-reading-summary aria-live="polite"></p></div><button type="button" data-reading-tracker>Reading Tracker ›</button></div><form class="p2a-reading-form"><label class="p2a-reading-book">Currently Reading<select aria-label="Currently Reading"></select></label><label class="p2a-reading-amount"><span>Pages read</span><input type="number" min="1" step="1" value="1" required></label><button class="p2a-reading-submit" type="submit">Log reading</button></form><div class="p2a-reading-empty" hidden><span>No books currently reading.</span><button type="button" data-reading-library>Open Library ›</button></div><p class="p2a-reading-feedback" role="status" hidden></p>';
+    const form=section.querySelector("form"), picker=form.querySelector("select"), amount=form.querySelector("input"), unitLabel=form.querySelector(".p2a-reading-amount span"), submit=form.querySelector("[type=submit]");
+    const summary=section.querySelector("[data-reading-summary]"), empty=section.querySelector(".p2a-reading-empty"), feedback=section.querySelector(".p2a-reading-feedback");
+    let options=[], selectedId="", selectedUnit="", signature="", busy=false;
+    const showFeedback=text=>{feedback.textContent=text;feedback.hidden=!text;};
+    function configure(reset=false){
+      const option=options.find(b=>b.id===picker.value);
+      if(!option)return;
+      if(reset||selectedId!==option.id||selectedUnit!==option.unit){amount.value="1";selectedId=option.id;selectedUnit=option.unit;}
+      unitLabel.textContent={pages:"Pages read",minutes:"Minutes listened",chapters:"Chapters read",volumes:"Volumes read"}[option.unit];
+      if(option.max!==null)amount.max=String(option.max);else amount.removeAttribute("max");
+      const unavailable=option.max===0;
+      amount.disabled=submit.disabled=unavailable||busy;
+      submit.textContent=unavailable?"Caught up":"Log reading";
+      submit.title=unavailable?"Update the book’s available progress in the Library.":"";
+    }
+    function refreshReading(){
+      const library=window.LifeRPGLibrary;
+      if(!library?.quickReadingOptions)return;
+      const stats=library.todayReadingSummary();
+      const parts=["pages","chapters","volumes","minutes"].filter(k=>stats[k]>0).map(k=>{
+        const labels={pages:["page","pages"],chapters:["chapter","chapters"],volumes:["volume","volumes"],minutes:["listening minute","listening minutes"]};
+        return stats[k].toLocaleString()+" "+labels[k][stats[k]===1?0:1];
+      });
+      const done=stats.pages>=1;
+      summary.textContent=done?"✓ "+parts.join(" · ")+" today · one-page goal reached":parts.length||stats.sessions?"✓ "+(parts.join(" · ")||"Reading logged")+" today · one-page goal optional":"One page is enough for today.";
+      section.classList.toggle("is-read",done);
+      options=library.quickReadingOptions();
+      const nextSignature=JSON.stringify(options.map(b=>[b.id,b.title]));
+      if(signature!==nextSignature){
+        signature=nextSignature;const previous=picker.value;
+        picker.replaceChildren(...options.map(b=>new Option(b.title,b.id)));
+        if(options.some(b=>b.id===previous))picker.value=previous;
+      }
+      form.hidden=!options.length;empty.hidden=!!options.length;
+      configure();
+    }
+    picker.addEventListener("change",()=>{showFeedback("");configure(true);});
+    form.addEventListener("submit",event=>{
+      event.preventDefault();
+      if(busy||!form.reportValidity())return;
+      const option=options.find(b=>b.id===picker.value), count=Number(amount.value);
+      if(!option)return;
+      busy=true;configure();
+      try{
+        const result=window.LifeRPGLibrary.logTodayReading(option.id,option.unit,count);
+        if(result?.skipped||!result){showFeedback("Nothing logged. Check the book and amount.");return;}
+        amount.value="1";
+        showFeedback(result.saved===false?"Reading recorded in this session. Saving needs attention.":result.book.status==="finished"?"Finished: "+option.title+"!":"Saved · "+option.title);
+      }finally{busy=false;refreshReading();}
+    });
+    section.querySelector("[data-reading-tracker]").addEventListener("click",()=>window.LifeRPGBookJournal?.openTracker?.());
+    section.querySelector("[data-reading-library]").addEventListener("click",()=>go("library"));
+    card.append(section);
+    if(!window.LifeRPGLibrary?.quickReadingOptions)section.hidden=true;
+    const update=()=>{if(window.LifeRPGLibrary?.quickReadingOptions){section.hidden=false;refreshReading();}};
+    ["life-rpg:render","life-rpg:state-saved","life-rpg:library-change","life-rpg:view-changed","focus"].forEach(name=>window.addEventListener(name,update));
+    document.addEventListener("visibilitychange",()=>{if(!document.hidden)update();});
+    update();
+  }
   function mountToday(base) {
     const card = document.createElement("div"); card.className="p2a-today";
     const hero=base.querySelector(".dashboard-hero-v3");
@@ -145,6 +208,7 @@
       const small=document.createElement("small");small.textContent=description;copy.append(strong,small);b.append(mark,copy);actions.append(b);
     }
     card.append(actions);
+    mountReadingQuickLog(card);
     const priority=base.querySelector(".daily-life-priority-v314cv");
     const habits=base.querySelector(".dashboard-habits-preview");
     const rewards=byId("dailyRewardsPanel");
