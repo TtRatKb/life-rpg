@@ -1,0 +1,120 @@
+"""NY1 visual/interaction regression, real app HTML/CSS and journal modules.
+Synthetic local state only; no Firebase, no production account.
+"""
+import functools
+import http.server
+import os
+from pathlib import Path
+import re
+import threading
+import unittest
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS = (
+    "data/quests.js", "pako.min.js", "app.js", "modal-manager.js", "library.js",
+    "journal-markdown.js", "book-journal.js", "habits.js",
+    "data/year-journal-questions.js", "journal-three-year.js", "journal.js",
+    "journal-personal-writing.js", "journal-page-design.js", "bullet-journal-book.js",
+    "journal-art-editable.js", "bullet-journal-habit-tracker.js",
+    "bullet-journal-monthly.js", "bullet-journal-collections.js",
+    "journal-custom-collections.js", "refocus-navigation.js",
+)
+HTML = re.sub(r"<script\b[^>]*>.*?</script>", "", (ROOT / "index.html").read_text(), flags=re.S)
+HTML = HTML.replace("</body>", '<style>#mobileCloudGate{display:none!important}.life-rpg-hydrating body{visibility:visible!important}</style>'
+                    + "".join(f'<script src="/{name}"></script>' for name in SCRIPTS) + "</body>")
+
+
+class Handler(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *_): pass
+
+
+class NY1(unittest.TestCase):
+    def test_journal_navigation_and_book_frame(self):
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Handler, directory=ROOT))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        origin = f"http://127.0.0.1:{server.server_port}/"
+        out = Path(os.environ.get("UX_QA_DIR", ""))
+        capture = bool(os.environ.get("UX_QA_DIR"))
+        if capture:
+            out.mkdir(parents=True, exist_ok=True)
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH"), args=["--no-sandbox"])
+            context = browser.new_context(viewport={"width": 1440, "height": 900}, service_workers="block")
+            page = context.new_page()
+            errors = []
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            def route(r):
+                if r.request.url == origin:
+                    r.fulfill(body=HTML, content_type="text/html")
+                elif r.request.url.startswith(origin):
+                    r.continue_()
+                else:
+                    r.abort()
+            context.route("**/*", route)
+            page.goto(origin)
+            page.wait_for_function("window.LifeRPGRefocusNavigation && window.LifeRPGBulletJournalBook && window.LifeRPGBookJournal")
+            page.evaluate("""() => {
+                document.documentElement.dataset.uiScale='120';
+                const root=LifeRPGApp.getState();
+                root.journal.entries['2020-04-17']={date:'2020-04-17',bookNote:'A quiet evening with a good book.',mood:'good',energy:'okay',stress:'light'};
+                root.bookLibrary={schemaVersion:4,items:[{id:'ny1',title:'Synthetic read',kind:'book',status:'reading',role:'fun'}],logs:[]};
+            }""")
+            before = page.evaluate("JSON.stringify(LifeRPGApp.getState().journal.entries['2020-04-17'])")
+            page.locator(".p2a-nav-button[data-group=journal]").click()
+            page.evaluate("LifeRPGBulletJournalBook.open('2020-04-17')")
+            page.wait_for_selector("#bjPersonalReader .bj-reading-page")
+            page.wait_for_function("document.querySelectorAll('#bjPersonalReader .bj-reading-page').length === 2")
+            def shot(name):
+                if capture:
+                    page.screenshot(path=str(out / f"ny1-{name}.png"))
+            def assert_frame(chapter):
+                spread = page.locator("#view-bullet-journal .bj-book-spread:not([hidden])")
+                self.assertEqual(spread.count(), 1)
+                register = spread.locator(".bj-edge-register")
+                self.assertEqual(register.count(), 1)
+                self.assertEqual(register.locator("[aria-current=page]").get_attribute("data-bj-chapter"), chapter)
+                self.assertEqual(register.evaluate("e=>getComputedStyle(e.querySelector('button')).writingMode"), "vertical-rl")
+                paper = spread.locator("#bjPersonalReader .bj-reading-page" if chapter == "daily" else ":scope > .bj-book-page")
+                self.assertEqual(paper.count(), 2)
+                left, right = [p.bounding_box() for p in paper.all()]
+                self.assertAlmostEqual(left["width"], right["width"], delta=2)
+                self.assertLessEqual(abs(left["x"]+left["width"]-right["x"]), 8)
+                self.assertLessEqual(register.bounding_box()["x"]+register.bounding_box()["width"], 1441)
+                self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth+2"))
+                shot(chapter)
+            self.assertFalse(page.locator("#bjBookDayTitle").is_visible())
+            assert_frame("daily")
+            self.assertLessEqual(page.locator("#bjPersonalReader .bj-reading-book").bounding_box()["y"]+page.locator("#bjPersonalReader .bj-reading-book").bounding_box()["height"], 901)
+            for chapter in ("weekly", "monthly", "collections", "three-year"):
+                page.locator(f'#view-bullet-journal .bj-book-spread:not([hidden]) [data-bj-chapter="{chapter}"]').click()
+                assert_frame(chapter)
+            page.locator(".p2a-sub-button[data-route=book-journal]").click()
+            page.wait_for_selector("#bookJournalDialog[open]")
+            shot("book-journal")
+            page.locator("[data-bj-journal-route=healthsync]").click()
+            page.wait_for_selector("#view-healthsync.active")
+            page.locator(".p2a-sub-button[data-route=book-journal]").click()
+            page.locator("[data-bj-journal-route=journal]").click()
+            page.wait_for_selector("#view-bullet-journal.active")
+            # Library opens the SAME dialog, not a second journal store.
+            page.locator(".p2a-nav-button[data-group=library]").click()
+            page.locator('#view-library [data-open-book-journal=""]:not([data-journal-mode])').click()
+            page.wait_for_selector("#bookJournalDialog[open]")
+            page.locator("[data-bj-close]").click()
+            self.assertTrue(page.locator("#view-library.active").is_visible())
+            self.assertEqual(before, page.evaluate("JSON.stringify(LifeRPGApp.getState().journal.entries['2020-04-17'])"))
+            page.locator(".p2a-nav-button[data-group=journal]").click()
+            page.set_viewport_size({"width":390,"height":844})
+            page.wait_for_function("document.querySelectorAll('#bjPersonalReader .bj-reading-page').length === 1")
+            self.assertTrue(page.evaluate("document.documentElement.scrollWidth<=innerWidth+2"))
+            self.assertTrue(page.locator('#bjBookDailySpread [data-bj-chapter=three-year]').is_visible())
+            shot("mobile")
+            self.assertEqual(errors, [])
+            browser.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

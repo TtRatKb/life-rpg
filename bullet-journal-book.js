@@ -534,6 +534,20 @@
     toolbar.addEventListener("change",e=>{const box=e.target.closest?.("[data-bj-overview-module]");if(!box)return;try{setModule(box.dataset.bjOverviewModule,box.checked);get("bjOverviewStatus").textContent="Saved";}catch(error){box.checked=moduleEnabled(box.dataset.bjOverviewModule);get("bjOverviewStatus").textContent=error.message;}});
     design()?.mount(toolbar);
     daily.prepend(toolbar);
+    // Keep chapter controls in their existing spread for all callers, but place
+    // them on its outer edge rather than repeating them inside the paper.
+    const labels={daily:"Daily",weekly:"Weekly",monthly:"Monthly",collections:"Collections","three-year":"3 Years"};
+    for(const spread of bookView.querySelectorAll(".bj-book-spread")){
+      const register=spread.querySelector(".bj-book-chapter-tabs");
+      if(!register)continue;
+      register.classList.add("bj-edge-register");
+      for(const button of register.querySelectorAll("[data-bj-chapter]"))button.textContent=labels[button.dataset.bjChapter];
+      spread.prepend(register);
+    }
+    // Classic and illustrated modes remain available without a second header.
+    toolbar.querySelector(".bj-personal-controls").append(bookView.querySelector(".bj-book-entry"));
+    bookView.querySelector(".bj-book-footer").remove();
+    bookView.querySelector(".bj-book-shell").classList.add("bj-ny1-shell");
     // Daily summary left, personal writing right in the original editor too.
     left.append(daily.querySelector(".bj-daily-topline"),daily.querySelector(".bj-book-recorded-details"),daily.querySelector("#bjBookDailyMini"));
     right.prepend(daily.querySelector(".bj-daily-note"));
@@ -830,6 +844,10 @@
     if(editing||chapter!=="daily"||!activeDay||!bookView?.classList.contains("active"))return;
     const reader=get("bjPersonalReader"),book=reader.querySelector(".bj-reading-book");
     reader.classList.toggle("bj-single-page",reader.clientWidth<720);
+    // Fit the real spread to the space left by navigation, not a fixed
+    // percentage of the viewport. Existing pagination measures this paper.
+    const top=reader.getBoundingClientRect().top+window.scrollY;
+    reader.style.setProperty("--bj-ny1-page-height",Math.max(350,Math.min(780,window.innerHeight-top-62))+"px");
     book.innerHTML=personalPage("",1)+(readStep()===2?personalPage("",2):"");
     const probe=book.querySelector(".bj-reading-paper-content");
     if(!probe.clientHeight)return;
@@ -911,7 +929,7 @@
     view.querySelector("#bjBookMoodText").textContent=mood ? "Today feels: "+mood+" ♡" : "However today feels, it belongs here. ♡";
     view.querySelector("#bjBookText").value=noteFor(activeDay);
     savedNote=noteFor(activeDay);dirty=false;
-    noteStatus(savedNote?"Saved":"Your words stay yours");
+    noteStatus(savedNote?"Saved":"");
     renderPrompts(activeDay);
     renderExtras(activeDay);
     if(illustrated)window.LifeRPGJournalArtSpread?.render?.(activeDay,view);
@@ -1073,5 +1091,5 @@
   window.addEventListener("beforeunload",e=>{if(dirty||pendingPrompts.size||pendingExtras.size){e.preventDefault();e.returnValue="";}});
   if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",initialize,{once:true});
   else initialize();
-  window.LifeRPGBulletJournalBook={version:VERSION,projectDay,projectPeriod,setPeriodModule,isoWeekKey,open,openReflection,openWeekly,openMonth,openCollections,openThreeYear:(date=today())=>{if(!open(date))return false;return showChapter("three-year");},close,save,changeDate,changeWeek,changeMonth,showChapter,getDate:()=>activeDay,getWeek:()=>activeWeek,getMonth:()=>activeMonth,getChapter:()=>chapter,refreshDesign:()=>{design()?.apply(activeDay,get("bjBookDailySpread"));updateOverview();},openAtelier:()=>{beginEdit();window.LifeRPGJournalAtelier?.openCurrent?.();}};
+  window.LifeRPGBulletJournalBook={version:VERSION,projectDay,projectPeriod,setPeriodModule,isoWeekKey,open,openReflection,openWeekly,openMonth,openCollections,prepareLeave:()=>{const wasEditing=editing;if(!leaveEdit())return false;if(wasEditing)finishEdit();return true;},openThreeYear:(date=today())=>{if(!open(date))return false;return showChapter("three-year");},close,save,changeDate,changeWeek,changeMonth,showChapter,getDate:()=>activeDay,getWeek:()=>activeWeek,getMonth:()=>activeMonth,getChapter:()=>chapter,refreshDesign:()=>{design()?.apply(activeDay,get("bjBookDailySpread"));updateOverview();},openAtelier:()=>{beginEdit();window.LifeRPGJournalAtelier?.openCurrent?.();}};
 })();

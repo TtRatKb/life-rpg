@@ -1925,7 +1925,7 @@
     seriesDirty=false;if(next==="series")seriesSelected="";if(next==="favorites"){favoriteTab="home";favoritePage=0;favoritePick=false;favoriteQuery="";}if(next==="adventure"){challengeTab="home";challengePage=0;challengePick=null;challengeQuery="";challengeAll=false;}
     mode=next;draft=null;reviewBrowse=false;dirty=false;retry=false;render();
   }
-  function close() {if(!canLeave())return;dialog.close();draft=null;dirty=false;retry=false;seriesDirty=false;}
+  function close() {if(!canLeave())return false;dialog.close();draft=null;dirty=false;retry=false;seriesDirty=false;return true;}
   function input(e) {
     const t=e.target,d=t.dataset;
     if(mode==="mood"&&d.bjMoodSearch!==undefined){moodQuery=t.value;dialog.querySelector("[data-bj-mood-candidates]").innerHTML=moodCandidates(app.getState());return;}
@@ -2028,6 +2028,14 @@
     }
     if(d.bjReflectionConfirm!==undefined){draft.reflectionContext={...reflectionContext(draft,currentBook())};importPreview=null;touch();render(false);return;}
     if(d.bjSpread!==undefined&&mode==="detail"&&tab==="memory"){readingSpread=Number(d.bjSpread);drawReadingSpread();return;}
+    if(d.bjJournalRoute!==undefined){
+      if(!close())return;
+      const route=d.bjJournalRoute;
+      if(window.LifeRPGRefocusNavigation?.navigate)window.LifeRPGRefocusNavigation.navigate(route);
+      else if(route==="journal")window.LifeRPGBulletJournalBook?.open();
+      else app.showView?.(route);
+      return;
+    }
     if(d.bjClose!==undefined)return close();
     if(d.bjOpen!==undefined)return open(d.bjOpen,"memory");
     if(d.bjOpenQuotes!==undefined){if(open(d.bjOpenQuotes)){tab="quotes";render();}return;}
@@ -2151,7 +2159,7 @@
   function mount() {
     if(dialog)return;
     dialog=document.createElement("dialog");dialog.className="book-journal-dialog";dialog.id="bookJournalDialog";dialog.setAttribute("aria-label","Book Journal");
-    dialog.innerHTML='<header class="bj-dialog-header"><div><span>✦</span> <strong>Book Journal</strong></div><button type="button" data-bj-close aria-label="Close book journal">✕</button></header><nav class="bj-nav" data-bj-nav aria-label="Journal navigation"></nav><div data-bj-categories hidden></div><main class="bj-content" data-bj-content></main><footer class="bj-footer" data-bj-footer hidden><div><span data-bj-effort></span><progress data-bj-meter value="0" max="12" aria-label="Earned optional journal milestones"></progress><small data-bj-status role="status"></small></div><button type="button" data-bj-cancel-edit>Cancel edits</button><button type="button" data-bj-save-read>Save &amp; read</button><button type="button" data-bj-save>Save journal</button></footer>';
+    dialog.innerHTML='<header class="bj-dialog-header"><nav class="bj-family-nav" aria-label="Journal navigation"><button type="button" data-bj-journal-route="journal">Journal</button><button type="button" data-bj-journal-route="healthsync">Health Journal</button><strong aria-current="page">Book Journal</strong></nav><button type="button" data-bj-close aria-label="Close book journal">✕</button></header><nav class="bj-nav" data-bj-nav aria-label="Journal navigation"></nav><div data-bj-categories hidden></div><main class="bj-content" data-bj-content></main><footer class="bj-footer" data-bj-footer hidden><div><span data-bj-effort></span><progress data-bj-meter value="0" max="12" aria-label="Earned optional journal milestones"></progress><small data-bj-status role="status"></small></div><button type="button" data-bj-cancel-edit>Cancel edits</button><button type="button" data-bj-save-read>Save &amp; read</button><button type="button" data-bj-save>Save journal</button></footer>';
     document.body.append(dialog);
     if(!document.getElementById("bj-reading-fonts")){const fonts=document.createElement("link");fonts.id="bj-reading-fonts";fonts.rel="stylesheet";fonts.href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Quicksand:wght@300;400;500;600;700&display=swap";document.head.append(fonts);}
     dialog.addEventListener("click",click);dialog.addEventListener("input",input);

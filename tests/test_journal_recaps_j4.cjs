@@ -55,5 +55,5 @@ const empty=book.projectPeriod("monthly","2019-12-01");assert.equal(empty.days.l
 assert.equal(book.projectPeriod("monthly","2021-02-01").timeline.length,28);
 const boundary=book.projectPeriod("weekly","2021-01-01");assert.equal(boundary.start,"2020-12-28");assert.equal(boundary.end,"2021-01-03");
 assert.equal(book.projectPeriod("weekly","invalid"),null);
-for(const file of ["index.html","service-worker.js"]){const s=fs.readFileSync(file,"utf8");assert(s.includes("bullet-journal-book.js?v=0.31.4-j5"));assert(s.includes("journal-paper-notebook.css?v=8"));}
+for(const file of ["index.html","service-worker.js"]){const s=fs.readFileSync(file,"utf8");assert(s.includes("bullet-journal-book.js?v=0.31.4-ny1"));assert(s.includes("journal-paper-notebook.css?v=0.31.4-ny1"));}
 console.log("J4: canonical recaps, local dates/leap and partial periods, independent and private modules, correction/reload and preserved data.");
