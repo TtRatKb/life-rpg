@@ -122,6 +122,10 @@ jobs:
         env:
           UX_QA_DIR: ux-qa
         run: PYTHONPATH=tests python -m unittest test_book_journal_browser.BookJournalBrowserTests.test_ny3_today_reading_quick_log
+      - name: NY4a evening journal, documented export, import safety and screenshots
+        env:
+          UX_QA_DIR: ux-qa
+        run: PYTHONPATH=tests python -m unittest test_journal_book_browser.JournalBookBrowserTests.test_ny4a_evening_document_contract_file_merge_and_reload test_journal_book_browser.JournalBookBrowserTests.test_personal_import_preview_cancel_merge_reload_and_custom_prompts test_journal_book_browser.JournalBookBrowserTests.test_personal_import_wrong_day_replace_and_failed_save
       - name: Preserve reading journal browser screenshots
         if: always()
         uses: actions/upload-artifact@v4
