@@ -118,6 +118,10 @@ jobs:
         env:
           UX_QA_DIR: ux-qa
         run: PYTHONPATH=tests python -m unittest test_book_journal_browser.BookJournalBrowserTests.test_ny2_chapters_and_twelve_months
+      - name: NY3 Today reading check-in, canonical rewards and tracker sync
+        env:
+          UX_QA_DIR: ux-qa
+        run: PYTHONPATH=tests python -m unittest test_book_journal_browser.BookJournalBrowserTests.test_ny3_today_reading_quick_log
       - name: Preserve reading journal browser screenshots
         if: always()
         uses: actions/upload-artifact@v4

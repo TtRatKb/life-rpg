@@ -145,6 +145,110 @@ class BookJournalBrowserTests(unittest.TestCase):
         self.assertEqual("true",p.locator('[data-library-view="shelf"]').get_attribute("aria-pressed"))
         self.assertEqual(0,self.count())
 
+    def test_ny3_today_reading_quick_log(self):
+        p=self.page
+        p.locator("#bookJournalDialog").evaluate("el=>el.close()")
+        p.evaluate("""() => {
+          const s=LifeRPGApp.getState(), now=Date.now();
+          s.bookLibrary.items.push(
+            {id:"daily",title:"A rather long fantasy novel for a cozy evening",kind:"book",source:"physical",role:"fun",status:"reading",currentPage:5,totalPages:20,lastReadAt:now,notes:"Keep notes"},
+            {id:"listen",title:"Evening audiobook",kind:"book",source:"audio",role:"fun",status:"reading"},
+            {id:"last",title:"Almost finished",kind:"book",source:"digital",role:"fun",status:"reading",currentPage:9,totalPages:10},
+            {id:"want",title:"Not started",status:"want",kind:"book",role:"fun"});
+          s.bookLibrary.logs[0].date="2025-01-01";LifeRPGApp.saveState();LifeRPGApp.showView("basecamp");LifeRPGApp.renderAll();
+        }""")
+        def mount():
+            # The isolated fixture intentionally loads no Firebase/auth scripts.
+            # Hide only the fixture’s unresolved sign-in overlay on mobile.
+            p.add_style_tag(content="#mobileCloudGate{display:none!important}")
+            for css in ["dashboard-v2.css","daily-life-v314cv.css","refocus-navigation.css"]:
+                p.add_style_tag(path=str(ROOT/css))
+            p.add_script_tag(path=str(ROOT/"refocus-navigation.js"))
+            p.wait_for_function("window.LifeRPGRefocusNavigation")
+        mount()
+        p.set_viewport_size({"width":1440,"height":900})
+        card=p.locator(".p2a-reading-log")
+        picker=card.locator("select")
+        amount=card.locator("input")
+        submit=card.locator("[type=submit]")
+        status=card.locator("[data-reading-summary]")
+        qa=os.environ.get("UX_QA_DIR")
+        def screenshot(name,full=False):
+            if qa:
+                pathlib.Path(qa).mkdir(parents=True,exist_ok=True)
+                card.scroll_into_view_if_needed()
+                if full:p.screenshot(path=str(pathlib.Path(qa)/name),animations="disabled")
+                else:card.screenshot(path=str(pathlib.Path(qa)/name),animations="disabled")
+        self.assertTrue(card.is_visible())
+        self.assertEqual({"daily","m","listen","last"},set(picker.locator("option").evaluate_all("els=>els.map(e=>e.value)")))
+        self.assertEqual("daily",picker.input_value())
+        self.assertEqual("1",amount.input_value())
+        self.assertIn("One page is enough",status.inner_text())
+        self.assertTrue(card.evaluate("""e=>{const f=e.querySelector('input').getBoundingClientRect(),b=e.querySelector('[type=submit]').getBoundingClientRect();return Math.abs(f.bottom-b.bottom)<2 && parseFloat(getComputedStyle(e.querySelector('h2')).fontSize)<22}"""))
+        screenshot("ny3-today-before.png",True)
+        before=p.evaluate("LifeRPGApp.getState().bookLibrary.logs.length")
+        submit.click()
+        self.assertIn("one-page goal reached",status.inner_text())
+        self.assertIn("1 page",status.inner_text())
+        self.assertEqual(6,p.evaluate("LifeRPGLibrary.findBook('daily').currentPage"))
+        self.assertEqual(before+1,p.evaluate("LifeRPGApp.getState().bookLibrary.logs.length"))
+        self.assertEqual(1,p.evaluate("LifeRPGApp.getState().rewardLedger.events.filter(e=>e.source==='library'&&e.sourceId==='daily').length"))
+        self.assertEqual("today-quick-log",p.evaluate("LifeRPGLibrary.getLogs('daily')[0].source"))
+        self.assertEqual("Keep notes",p.evaluate("LifeRPGLibrary.findBook('daily').notes"))
+        self.assertTrue(p.evaluate("LifeRPGLibrary.logTodayReading('daily','pages',0).skipped"))
+        self.assertTrue(p.evaluate("LifeRPGLibrary.logTodayReading('want','pages',1).skipped"))
+        self.assertTrue(p.evaluate("LifeRPGLibrary.logTodayReading('daily','volumes',1).skipped"))
+        self.assertTrue(p.evaluate("LifeRPGLibrary.logTodayReading('daily','pages',100).skipped"))
+        self.assertEqual(before+1,p.evaluate("LifeRPGApp.getState().bookLibrary.logs.length"))
+        amount.fill("3")
+        p.evaluate("LifeRPGApp.renderAll()")
+        self.assertEqual("3",amount.input_value())
+        submit.click()
+        self.assertIn("4 pages",status.inner_text())
+        screenshot("ny3-today-after.png",True)
+        card.locator("[data-reading-tracker]").click()
+        tracker=p.locator("#bookJournalDialog")
+        self.assertTrue(tracker.is_visible())
+        self.assertTrue(tracker.locator('[data-bj-track-month="0"][aria-pressed=true]').is_visible())
+        day=p.evaluate("LifeRPGLibrary.getLogs('daily')[0].date")
+        cell=tracker.locator(f'[data-bj-track-day="{day}"]')
+        self.assertEqual("1",cell.get_attribute("data-page-tone"))
+        cell.click()
+        self.assertIn("4 pages",tracker.locator(".bj-track-day-detail").inner_text())
+        screenshot_path=pathlib.Path(qa)/"ny3-tracker-linked.png" if qa else None
+        if screenshot_path:p.screenshot(path=str(screenshot_path),animations="disabled")
+        tracker.evaluate("el=>el.close()")
+        picker.select_option("listen")
+        self.assertIn("Minutes listened",card.locator(".p2a-reading-amount").inner_text())
+        amount.fill("5");submit.click()
+        self.assertIn("5 listening minutes",status.inner_text())
+        picker.select_option("m")
+        self.assertIn("Volumes read",card.locator(".p2a-reading-amount").inner_text())
+        submit.click()
+        self.assertEqual(3,p.evaluate("LifeRPGLibrary.findBook('m').currentVolume"))
+        picker.select_option("last");submit.click()
+        self.assertEqual("finished",p.evaluate("LifeRPGLibrary.findBook('last').status"))
+        self.assertEqual(0,picker.locator('option[value="last"]').count())
+        self.assertEqual(1,p.evaluate("LifeRPGApp.getState().rewardLedger.events.filter(e=>e.source==='book-finish'&&e.sourceId==='last').length"))
+        p.set_viewport_size({"width":390,"height":844})
+        picker.select_option("daily")
+        self.assertTrue(card.evaluate("e=>e.scrollWidth<=e.clientWidth && e.getBoundingClientRect().right<=innerWidth"))
+        screenshot("ny3-today-mobile.png",True)
+        p.reload(wait_until="domcontentloaded")
+        p.wait_for_function("window.LifeRPGLibrary && window.LifeRPGBookJournal")
+        p.evaluate("LifeRPGApp.showView('basecamp')")
+        mount()
+        self.assertIn("5 pages",status.inner_text())
+        self.assertEqual(before+5,p.evaluate("LifeRPGApp.getState().bookLibrary.logs.length"))
+        self.assertEqual(9,p.evaluate("LifeRPGLibrary.findBook('daily').currentPage"))
+        # No reading data is invented by the empty state.
+        p.evaluate("""() => {for(const b of LifeRPGApp.getState().bookLibrary.items)if(b.status==='reading')b.status='paused';LifeRPGApp.renderAll();}""")
+        self.assertFalse(card.locator("form").is_visible())
+        self.assertTrue(card.locator("[data-reading-library]").is_visible())
+        screenshot("ny3-no-current-books.png")
+        card.locator("[data-reading-library]").click()
+        self.assertTrue(p.locator("#view-library").is_visible())
+
     def test_ny2_chapters_and_twelve_months(self):
         p=self.page
         p.set_viewport_size({"width":1440,"height":900})
