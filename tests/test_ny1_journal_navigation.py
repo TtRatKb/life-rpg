@@ -69,7 +69,7 @@ class NY1(unittest.TestCase):
             page.wait_for_function("document.querySelectorAll('#bjPersonalReader .bj-reading-page').length === 2")
             def shot(name):
                 if capture:
-                    page.screenshot(path=str(out / f"ny1-{name}.png"))
+                    page.screenshot(path=str(out / f"ny1-{name}.png"), animations="disabled")
             def assert_frame(chapter):
                 spread = page.locator("#view-bullet-journal .bj-book-spread:not([hidden])")
                 self.assertEqual(spread.count(), 1)
@@ -82,7 +82,10 @@ class NY1(unittest.TestCase):
                 left, right = [p.bounding_box() for p in paper.all()]
                 self.assertAlmostEqual(left["width"], right["width"], delta=2)
                 self.assertLessEqual(abs(left["x"]+left["width"]-right["x"]), 8)
-                self.assertLessEqual(register.bounding_box()["x"]+register.bounding_box()["width"], 1441)
+                register_box = register.bounding_box()
+                self.assertLessEqual(register_box["x"]+register_box["width"], 1441)
+                self.assertLessEqual(abs(register_box["y"]-left["y"]), 24)
+                self.assertLessEqual(register_box["y"]+register_box["height"], left["y"]+left["height"]+8)
                 self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth+2"))
                 shot(chapter)
             self.assertFalse(page.locator("#bjBookDayTitle").is_visible())
