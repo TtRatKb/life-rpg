@@ -335,3 +335,20 @@
  #view-bullet-journal .bj-ny1-shell .bj-edge-register button{writing-mode:horizontal-tb;width:auto;flex:1 1 auto;min-height:34px!important;border-radius:5px 5px 0 0!important;padding:5px!important}
  #view-bullet-journal .bj-ny1-shell > .bj-book-spread:not(#bjBookDailySpread) > .bj-book-page{box-shadow:none}
 }
+
+/* NY4a · optional evening check-out, using the existing writing dialog. */
+.bj-evening-grid,.bj-evening-notes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.bj-evening-scale{background:#f3e7e5;border:1px solid #e0c9c8;border-radius:12px;padding:12px;min-width:0}
+.bj-evening-scale:nth-child(3n+2){background:#efe8dc;border-color:#ded0bb}
+.bj-evening-scale:nth-child(3n){background:#e8ede7;border-color:#cdd8ce}
+.bj-evening-scale h3{font-size:1rem}
+.bj-evening-scale p{font-size:.86rem;min-height:2.7em}
+.bj-evening-choices{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;margin:8px 0}
+.bj-writing-dialog .bj-evening-choices button{padding:9px 0;background:#fffaf6;border-color:#c4adaa;font-weight:600;min-width:0}
+.bj-writing-dialog .bj-evening-choices button[aria-pressed=true]{background:#77535c;color:#fff;border-color:#77535c}
+.bj-evening-ends{display:flex;justify-content:space-between;gap:8px;font-size:.81rem}
+.bj-evening-ends small:last-child{text-align:right}
+.bj-evening-notes .bj-writing-field{background:#fffaf6;border:1px solid #e5d7cf;border-radius:9px;padding:10px}
+.bj-evening-notes .bj-evening-wide{grid-column:1/-1}
+.bj-evening-notes .bj-evening-wide textarea{min-height:105px}
+@media(max-width:540px){.bj-evening-grid,.bj-evening-notes{grid-template-columns:minmax(0,1fr);gap:8px}.bj-evening-scale p{min-height:0}.bj-writing-dialog{padding:13px}}

@@ -428,7 +428,7 @@
               '<div class="bj-extra-grid" aria-label="Extra personal notes">'+
                 '<section class="bj-extra-note"><label for="bjExtra-focusText">Focus for today</label><textarea id="bjExtra-focusText" data-bj-extra="focusText" placeholder="One gentle intention…"></textarea><small data-bj-extra-status="focusText">Just for you · no extra rewards</small></section>'+
                 '<section class="bj-extra-note"><label for="bjExtra-intentionText">Today I will…</label><textarea id="bjExtra-intentionText" data-bj-extra="intentionText" placeholder="A little thing I would like to do…"></textarea><small data-bj-extra-status="intentionText">Personal note, not a task</small></section>'+
-                '<section class="bj-extra-note"><label for="bjExtra-happyMomentsText">Little moments that made me happy</label><textarea id="bjExtra-happyMomentsText" data-bj-extra="happyMomentsText" placeholder="Tiny joys deserve a place, too…"></textarea><small data-bj-extra-status="happyMomentsText">No streaks or obligations</small></section>'+
+                '<section class="bj-extra-note"><label for="bjExtra-happyMomentsText">Little glimmers · happy moments</label><textarea id="bjExtra-happyMomentsText" data-bj-extra="happyMomentsText" placeholder="Tiny joys deserve a place, too…"></textarea><small data-bj-extra-status="happyMomentsText">No streaks or obligations</small></section>'+
               '</div>'+
               '<div class="bj-daily-teacup"><img class="bj-daily-illustration bj-illustration-teacup" alt="" aria-hidden="true" src="assets/journal/illustrations/flower-teacup-v2.webp" width="128" height="160" decoding="async"></div>'+
               '<div id="bjAtelierMount" class="bj-atelier-mount" aria-label="Journal decoration atelier"></div>'+
@@ -529,7 +529,7 @@
     toolbar.className="bj-personal-toolbar";
     toolbar.append(left.querySelector(".bj-book-date-heading"));
     toolbar.insertAdjacentHTML("beforeend",'<div class="bj-personal-controls"><label>Archive <select id="bjPersonalArchive"><option value="">Choose a day</option></select></label><button data-bj-action="edit" type="button">Edit entry</button><button data-bj-action="finish-edit" type="button">Save &amp; read</button><button data-bj-action="cancel-edit" type="button">Cancel</button><span id="bjPersonalStatus" role="status"></span></div>');
-    if(window.LifeRPGPersonalWriting)toolbar.querySelector(".bj-personal-controls").insertAdjacentHTML("beforeend",'<button data-bj-action="guided" type="button">Guided reflection</button><button data-bj-action="import" type="button">ChatGPT import</button>');
+    if(window.LifeRPGPersonalWriting)toolbar.querySelector(".bj-personal-controls").insertAdjacentHTML("beforeend",'<button data-bj-action="evening" type="button">Evening check-out</button><button data-bj-action="guided" type="button">Guided reflection</button><button data-bj-action="import" type="button">ChatGPT import</button>');
     toolbar.insertAdjacentHTML("beforeend",'<details class="bj-overview-options"><summary>Modules</summary><div>'+Object.entries(MODULES).map(([id,label])=>'<label><input type="checkbox" data-bj-overview-module="'+id+'"> '+htmlEscape(label)+'</label>').join(" ")+'</div><small>Health and symptoms are optional; imported Health requires a signed-in account.</small><span id="bjOverviewStatus" role="status"></span></details>');
     toolbar.addEventListener("change",e=>{const box=e.target.closest?.("[data-bj-overview-module]");if(!box)return;try{setModule(box.dataset.bjOverviewModule,box.checked);get("bjOverviewStatus").textContent="Saved";}catch(error){box.checked=moduleEnabled(box.dataset.bjOverviewModule);get("bjOverviewStatus").textContent=error.message;}});
     design()?.mount(toolbar);
@@ -585,11 +585,11 @@
       const action=button.dataset.bjAction;
       if(action==="close")close();
       else if(action==="edit"){beginEdit();}
-      else if(action==="guided"||action==="import"){
+      else if(action==="guided"||action==="import"||action==="evening"){
         if(!leaveEdit())return;
         finishEdit();
         const writing=window.LifeRPGPersonalWriting;
-        const method=action==="guided"?"openGuided":"openImport";
+        const method=action==="guided"?"openGuided":action==="evening"?"openEvening":"openImport";
         writing?.[method](activeDay,day=>{renderDay();noteStatus(day===activeDay?"Saved ✓":"Saved "+day+" ✓");});
       }
       else if(action==="finish-edit"){if(save(true)){finishEdit();}}
@@ -745,7 +745,7 @@
       if(locked&&!value.trim())return "";
       const content=locked
         ? '<div class="bj-book-answer"><p>'+htmlEscape(value)+'</p></div><small>Saved previously · read only</small>'
-        : '<textarea id="bjBookPrompt-'+field+'" data-bj-prompt="'+field+'" rows="3" maxlength="'+(field==="yearQuestion"?Math.max(12000,value.length):2400)+'" spellcheck="true" placeholder="'+htmlEscape(hint)+'">'+htmlEscape(value)+'</textarea>'+
+        : '<textarea id="bjBookPrompt-'+field+'" data-bj-prompt="'+field+'" rows="3" maxlength="'+(field==="yearQuestion"?Math.max(12000,value.length):Math.max(2400,value.length))+'" spellcheck="true" placeholder="'+htmlEscape(hint)+'">'+htmlEscape(value)+'</textarea>'+
           '<small data-bj-prompt-status="'+field+'" aria-live="polite">'+(value?'Saved':'Optional · no pressure')+'</small>'+previewMarkup(field,key,value);
       return '<section class="bj-book-prompt-card" data-bj-field="'+field+'">'+
         '<label'+(locked?'':' for="bjBookPrompt-'+field+'"')+'><span aria-hidden="true">'+icon+'</span>'+
@@ -903,7 +903,7 @@
     };
     const entry=entryFor(activeDay), extras=extraValues(activeDay);
     const overview=paginateOverview(paperGroups(activeDay));
-    const rows=[{id:"reflection",text:noteFor(activeDay)},...PROMPTS.map(([field,,label])=>({id:"prompts",label:field==="yearQuestion"?(journal.reflectionPromptFor?.(field,activeDay)||entry.yearQuestionPrompt||label):label,text:entry[field]})),{id:"thought",label:"Thought Untangler",text:entry.thoughtUntangler},...EXTRA_FIELDS.map((field,i)=>({id:"extras",label:["Focus for today","Today I will…","Little moments that made me happy"][i],text:extras[field]})),...(window.LifeRPGPersonalWriting?.readingRows(entry)||[]).map(row=>({...row,id:"writing"}))].filter(row=>String(row.text||"").trim());
+    const rows=[{id:"reflection",text:noteFor(activeDay)},...PROMPTS.map(([field,,label])=>({id:"prompts",label:field==="yearQuestion"?(journal.reflectionPromptFor?.(field,activeDay)||entry.yearQuestionPrompt||label):label,text:entry[field]})),{id:"thought",label:"Thought Untangler",text:entry.thoughtUntangler},...EXTRA_FIELDS.map((field,i)=>({id:"extras",label:["Focus for today","Today I will…","Little glimmers · happy moments"][i],text:extras[field]})),...(window.LifeRPGPersonalWriting?.readingRows(entry)||[]).map(row=>({...row,id:"writing"}))].filter(row=>String(row.text||"").trim());
     const reflection=paginate("My reflection",design()?.ordered(activeDay,"right",rows)||rows);
     readPages=[overview[0],reflection[0],...overview.slice(1),...reflection.slice(1)];
     drawPersonalSpread();

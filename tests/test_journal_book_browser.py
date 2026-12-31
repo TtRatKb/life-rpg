@@ -273,6 +273,97 @@ class JournalBookBrowserTests(unittest.TestCase):
         self.assertEqual("Historical answer",historic["answer"])
         self.assertEqual(historic["promptId"],p.evaluate("LifeRPGApp.getState().journal.personalPromptCollectionsV1[0].questions[0].id"))
 
+    def test_ny4a_evening_document_contract_file_merge_and_reload(self):
+        import json
+        p=self.page
+        p.set_viewport_size({"width":1440,"height":900})
+        # Test the actual published copyable project instruction example, not a second schema.
+        doc=(ROOT/"docs/TAGESABSCHLUSS_PROJEKTANWEISUNGEN.md").read_text()
+        payload=json.loads(re.search(r"```json\s*(.*?)```",doc,re.S).group(1))
+        day=payload["date"]
+        p.evaluate("""({day,payload})=>{
+            const s=LifeRPGApp.getState();
+            s.journal.entries[day]={id:'old-id',date:day,mood:'Cozy',energy:5,stress:1,gratitude:'Earlier gratitude',bookNote:'Old note',dailySpreadV1:{focusText:'Keep focus',happyMomentsText:payload.sections.glimmers[0]},personalJournalV1:{evening:{stress:4},sections:{insights:['Keep insight']}}};
+            LifeRPGBulletJournalBook.open(day);
+        }""",{"day":day,"payload":payload})
+        get_entry=lambda:p.evaluate("day=>LifeRPGApp.getState().journal.entries[day]",day)
+        before=get_entry()
+        rewards=p.evaluate("JSON.stringify(LifeRPGApp.getState().rewardLedger.events)")
+        qa=os.environ.get("UX_QA_DIR")
+        def snap(name,locator=None):
+            if qa:
+                out=pathlib.Path(qa);out.mkdir(parents=True,exist_ok=True)
+                (locator or p).screenshot(path=str(out/f"ny4a-{name}.png"),animations="disabled")
+        p.locator("[data-bj-action=evening]").click()
+        d=p.locator("#bjPersonalWritingDialog")
+        self.assertEqual(30,d.locator("[data-evening-value]").count())
+        self.assertEqual("true",d.get_by_role("button",name="Stress 4 of 5").get_attribute("aria-pressed"))
+        snap("evening-desktop")
+        d.get_by_role("button",name="Close",exact=True).click()
+        p.locator("[data-bj-action=import]").click()
+        d=p.locator("#bjPersonalWritingDialog")
+        d.get_by_label("Or upload a JSON file").set_input_files({"name":"tagesabschluss.json","mimeType":"application/json","buffer":json.dumps(payload,ensure_ascii=False).encode()})
+        d.get_by_text("Valid import for "+day+".",exact=True).wait_for()
+        d.get_by_role("button",name="Preview result").click()
+        d.get_by_text("Resolve conflict · Stress",exact=True).wait_for()
+        self.assertEqual(before,get_entry())
+        d.locator("fieldset").filter(has_text="Resolve conflict · Notes & thoughts").locator("select").select_option("both")
+        d.locator("fieldset").filter(has_text="Resolve conflict · Stress").locator("select").select_option("new")
+        d.get_by_text("Preview only. Nothing has been saved.",exact=True).wait_for()
+        d.get_by_text("Result for "+day,exact=True).scroll_into_view_if_needed()
+        snap("import-review")
+        d.get_by_role("button",name="Apply selected content").click()
+        p.wait_for_function("!document.querySelector('#bjPersonalWritingDialog')")
+        state=get_entry()
+        self.assertEqual("old-id",state["id"])
+        self.assertEqual("Cozy",state["mood"])
+        self.assertEqual(5,state["energy"])
+        self.assertEqual(1,state["stress"])
+        self.assertEqual(payload["evening"],state["personalJournalV1"]["evening"])
+        self.assertEqual("Earlier gratitude\n\n"+payload["sections"]["gratitude"][0],state["gratitude"])
+        self.assertEqual(payload["sections"]["glimmers"][0],state["dailySpreadV1"]["happyMomentsText"])
+        self.assertEqual("Keep focus",state["dailySpreadV1"]["focusText"])
+        self.assertEqual(["Keep insight"],state["personalJournalV1"]["sections"]["insights"])
+        self.assertEqual("Old note\n\n"+payload["reflection"],state["bookNote"])
+        self.assertEqual(rewards,p.evaluate("JSON.stringify(LifeRPGApp.getState().rewardLedger.events)"))
+        p.reload(wait_until="domcontentloaded")
+        p.evaluate("day=>LifeRPGBulletJournalBook.open(day)",day)
+        p.locator("[data-bj-action=import]").click()
+        d=p.locator("#bjPersonalWritingDialog")
+        d.get_by_label("Paste the returned JSON").fill("```json\n"+json.dumps(payload,ensure_ascii=False)+"\n```")
+        d.get_by_role("button",name="Validate & review").click()
+        d.get_by_role("button",name="Preview result").click()
+        d.get_by_text("This exact selected content was already imported.",exact=False).wait_for()
+        self.assertTrue(d.get_by_role("button",name="Apply selected content").is_disabled())
+        d.get_by_role("button",name="Close",exact=True).click()
+        p.locator("[data-bj-action=evening]").click()
+        d=p.locator("#bjPersonalWritingDialog")
+        d.get_by_role("button",name="Joy 4 of 5").click()
+        d.get_by_label("Self-compassion",exact=True).fill("Ich darf mich ausruhen.")
+        d.get_by_role("button",name="Save evening reflection").click()
+        p.wait_for_function("!document.querySelector('#bjPersonalWritingDialog')")
+        self.assertNotIn("joy",get_entry()["personalJournalV1"]["evening"])
+        self.assertEqual(["Ich darf mich ausruhen."],get_entry()["personalJournalV1"]["sections"]["selfCompassion"])
+        self.assertEqual(rewards,p.evaluate("JSON.stringify(LifeRPGApp.getState().rewardLedger.events)"))
+        # Verify the actual reader pages contain the imported fields, without clipping.
+        pages=[]
+        for _ in range(40):
+            for paper in p.locator("#bjPersonalReader .bj-reading-paper-content").all():
+                self.assertLessEqual(paper.evaluate("el=>el.scrollHeight-el.clientHeight"),2)
+                pages.append(paper.inner_text())
+            n=p.locator("[data-bj-action=read-next]")
+            if not n.count() or n.is_disabled():break
+            n.click()
+        self.assertIn("Evening check-out"," ".join(pages))
+        self.assertIn("Ich darf mich ausruhen."," ".join(pages))
+        snap("reader")
+        p.set_viewport_size({"width":390,"height":844})
+        p.locator("[data-bj-action=evening]").click()
+        d=p.locator("#bjPersonalWritingDialog")
+        self.assertLessEqual(d.evaluate("el=>el.scrollWidth-el.clientWidth"),2)
+        snap("evening-mobile")
+        d.get_by_role("button",name="Close",exact=True).click()
+
     def test_personal_import_wrong_day_replace_and_failed_save(self):
         p=self.page
         p.evaluate("""() => {
