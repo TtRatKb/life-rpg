@@ -1,6 +1,6 @@
 (() => {
   "use strict";
-  const VERSION = "0.31.4-ny4c";
+  const VERSION = "0.31.4-ny4d";
   const FOCUS_VERSION = "0.31.4dz50c";
   const standalone = window.matchMedia?.("(display-mode: standalone)")?.matches || window.navigator.standalone === true;
   if (standalone) document.body.classList.add("is-standalone-v251");

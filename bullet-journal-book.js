@@ -271,6 +271,7 @@
     }
     const note=periodText(app.getState(),kind,key),area=get("bjBook"+prefix+"ReflectionText");
     if(area)area.innerHTML=window.LifeRPGJournalMarkdown.render(note||"Space for your own reflection, whenever you want.");
+    window.LifeRPGBulletJournalMonthly?.renderGoals?.(kind,key);
     if(kind==="weekly"){
       window.LifeRPGBulletJournalMonthly?.renderWeekTrends?.(key);
       const existing=app.getState().journal?.weeklyReviews?.[isoWeekKey(key)];
@@ -458,7 +459,7 @@
                 '<p>Every day has its own story. Pick a date to read or write on its page.</p>'+
               '</div>'+
               '<div class="bj-book-week-days" id="bjBookWeekDays" aria-label="Daily pages in this week"></div>'+
-              '<section class="bj-period-section"><h2>Weekly recap</h2>'+recapOptions("weekly")+'<div id="bjBookWeekRecap"></div></section><div id="bjBookWeekTrends"></div>'+
+              '<section class="bj-period-section"><h2>Weekly recap</h2>'+recapOptions("weekly")+'<div id="bjBookWeekRecap"></div></section><div id="bjBookWeekGoals"></div><div id="bjBookWeekTrends"></div>'+
             '</div></section>'+
           '<section class="bj-book-page bj-book-recorded">'+
             '<div class="bj-book-page-inner"><small>YOUR WEEKLY COLLECTION</small>'+
@@ -484,7 +485,7 @@
               '</div>'+
               '<p class="bj-month-intro">Every day belongs in the story. Tap any date to open its page.</p>'+
               '<div id="bjBookMonthCalendar" class="bj-month-calendar" aria-label="Monthly calendar of existing Habit check-ins"></div>'+
-              '<section class="bj-period-section"><h2>Monthly recap</h2>'+recapOptions("monthly")+'<div id="bjBookMonthRecap"></div></section>'+
+              '<section class="bj-period-section"><h2>Monthly recap</h2>'+recapOptions("monthly")+'<div id="bjBookMonthRecap"></div></section><div id="bjBookMonthGoals"></div>'+
             '</div></section>'+
           '<section class="bj-book-page bj-book-recorded"><div class="bj-book-page-inner">'+
             '<small>THE LITTLE RITUALS OF THIS MONTH</small>'+

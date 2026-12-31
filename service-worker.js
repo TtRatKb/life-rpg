@@ -1,4 +1,4 @@
-const CACHE_NAME = "life-rpg-v0.31.4-ny4c";
+const CACHE_NAME = "life-rpg-v0.31.4-ny4d";
 const ASSET_CACHE_NAME = "life-rpg-assets-v6";
 const MAX_RUNTIME_ASSETS = 96;
 const CORE = [
@@ -193,13 +193,13 @@ const CORE = [
 
 
 
-  "./bullet-journal-monthly.css?v=0.31.4-ny4c",
+  "./bullet-journal-monthly.css?v=0.31.4-ny4d",
   "./bullet-journal-collections.css?v=0.31.4-j5",
   "./bullet-journal-habit-tracker.css?v=0.31.4-j2",
   "./bullet-journal-daily-tracker.css?v=0.31.4-atelier-preview1",
   "./weekly-review.js?v=0.31.4ag",
   "./manifest.webmanifest?v=0.30.3a",
-  "./pwa.js?v=0.31.4-ny4c",
+  "./pwa.js?v=0.31.4-ny4d",
   "./focus-dock.css?v=0.31.4dz16",
   "./focus-dock.js?v=0.31.4dz50c",
   "./visual-performance.js?v=0.31.4-ui12",
@@ -260,8 +260,8 @@ const CORE = [
   "./data/year-journal-questions.js?v=0.31.4ar",
   "./journal.js?v=0.31.4-j3",
   "./journal-personal-writing.js?v=0.31.4-ny4b",
-  "./bullet-journal-book.js?v=0.31.4-ny4c",
-  "./bullet-journal-monthly.js?v=0.31.4-ny4c",
+  "./bullet-journal-book.js?v=0.31.4-ny4d",
+  "./bullet-journal-monthly.js?v=0.31.4-ny4d",
   "./bullet-journal-collections.js?v=0.31.4-j5",
   "./journal-custom-collections.js?v=1",
   "./story-engine.js?v=0.31.4-kirishima-hero1",
