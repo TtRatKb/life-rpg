@@ -115,6 +115,73 @@ class NY1(unittest.TestCase):
             self.assertTrue(page.evaluate("document.documentElement.scrollWidth<=innerWidth+2"))
             self.assertTrue(page.locator('#bjBookDailySpread [data-bj-chapter=three-year]').is_visible())
             shot("mobile")
+            # NY4b: use the real app frame, stylesheet stack, and a synthetic
+            # mixed-length evening entry. No cloud data or writes on viewing.
+            page.set_viewport_size({"width":1440,"height":900})
+            page.evaluate("""() => {
+                const state=LifeRPGApp.getState(),day='2020-04-18';
+                state.journal.entries[day]={id:'ny4b-test',date:day,mood:'good',energy:'okay',
+                  bookNote:'Beginning of long reflection. '+('A calm moment with a book and a cup of tea. ').repeat(135)+'Last sentence preserved.',
+                  gratitude:'Tea with a friend.',smallWin:'Finished a lesson plan.',
+                  dailySpreadV1:{happyMomentsText:'Sunlight on the windowsill.',focusText:'One small thing'},
+                  personalJournalV1:{evening:{mood:4,stress:2,energy:3,physicalTension:2,switchingOff:4,joy:5},
+                  sections:{selfCare:['Read for fun.'],selfCompassion:['I can rest.'],lifeBeyondWork:['A good chapter.'],
+                  protectingMyPeace:['I can reply tomorrow.'],onMyMind:['Keep this thought.'],lettingGo:['The unfinished email.']}}};
+                LifeRPGBulletJournalBook.open(day);
+            }""")
+            page.wait_for_selector("#bjPersonalReader .bj-ny4-rating-card")
+            before_day=page.evaluate("JSON.stringify(LifeRPGApp.getState().journal.entries['2020-04-18'])")
+            rewards=page.evaluate("JSON.stringify(LifeRPGApp.getState().rewardLedger.events)")
+            self.assertEqual(page.locator("#bjPersonalReader .bj-ny4-rating").count(),6)
+            if capture: page.screenshot(path=str(out/"ny4b-book.png"),animations="disabled")
+            contents=[]
+            for _ in range(60):
+                for paper in page.locator("#bjPersonalReader .bj-reading-paper-content").all():
+                    self.assertLessEqual(paper.evaluate("el=>el.scrollHeight-el.clientHeight"),2)
+                    contents.append(paper.inner_text())
+                nxt=page.locator("[data-bj-action=read-next]")
+                if nxt.is_disabled():break
+                nxt.click()
+                if len(contents)==4 and capture:page.screenshot(path=str(out/"ny4b-notes.png"),animations="disabled")
+            joined=" ".join(contents)
+            for value in ["Beginning of long reflection","Last sentence preserved","Tea with a friend.","I can rest.","Keep this thought."]:
+                self.assertIn(value,joined)
+            self.assertEqual(before_day,page.evaluate("JSON.stringify(LifeRPGApp.getState().journal.entries['2020-04-18'])"))
+            page.locator("[data-bj-action=evening]").click()
+            dialog=page.locator("#bjPersonalWritingDialog")
+            self.assertEqual(dialog.locator(".bj-evening-paper:visible").count(),2)
+            if capture:page.screenshot(path=str(out/"ny4b-editor.png"),animations="disabled")
+            dialog.get_by_role("button",name="Next ›",exact=True).click()
+            dialog.get_by_label("Protecting my peace").fill("I can leave this until tomorrow.")
+            if capture:page.screenshot(path=str(out/"ny4b-editor-next.png"),animations="disabled")
+            dialog.get_by_role("button",name="‹ Previous",exact=True).click()
+            dialog.get_by_role("button",name="Joy 5 of 5").click()
+            dialog.get_by_role("button",name="Save evening reflection").click()
+            page.wait_for_function("!document.querySelector('#bjPersonalWritingDialog')")
+            after=page.evaluate("LifeRPGApp.getState().journal.entries['2020-04-18']")
+            self.assertEqual(after["id"],"ny4b-test")
+            self.assertEqual(after["mood"],"good")
+            self.assertNotIn("joy",after["personalJournalV1"]["evening"])
+            self.assertEqual(after["personalJournalV1"]["sections"]["protectingMyPeace"],["I can leave this until tomorrow."])
+            self.assertEqual(after["personalJournalV1"]["sections"]["selfCompassion"],["I can rest."])
+            self.assertEqual(rewards,page.evaluate("JSON.stringify(LifeRPGApp.getState().rewardLedger.events)"))
+            page.locator("#bjBookDailySpread [data-bj-chapter=weekly]").click()
+            self.assertEqual(page.locator("#bjBookWeekDays button").count(),7)
+            if capture:page.screenshot(path=str(out/"ny4b-week.png"),animations="disabled")
+            page.locator("#bjBookWeeklySpread [data-bj-chapter=monthly]").click()
+            self.assertEqual(page.locator("#bjBookMonthCalendar [data-bj-month-day]").count(),30)
+            if capture:page.screenshot(path=str(out/"ny4b-month.png"),animations="disabled")
+            page.locator("#bjBookMonthlySpread [data-bj-chapter=daily]").click()
+            page.set_viewport_size({"width":390,"height":844})
+            page.wait_for_function("document.querySelectorAll('#bjPersonalReader .bj-reading-page').length === 1")
+            page.locator("[data-bj-action=evening]").click()
+            dialog=page.locator("#bjPersonalWritingDialog")
+            self.assertEqual(dialog.locator(".bj-evening-paper:visible").count(),1)
+            self.assertTrue(dialog.evaluate("el=>el.scrollWidth<=el.clientWidth+2"))
+            if capture:page.screenshot(path=str(out/"ny4b-mobile-editor.png"),animations="disabled")
+            dialog.get_by_role("button",name="Next ›",exact=True).click()
+            self.assertTrue(dialog.get_by_label("Self-compassion",exact=True).is_visible())
+            dialog.get_by_role("button",name="Close",exact=True).click()
             self.assertEqual(errors, [])
             browser.close()
 

@@ -221,8 +221,8 @@
   const nextEntry=(entry,day)=>({...entry,date:day,createdAt:entry?.createdAt??Date.now(),updatedAt:Date.now()});
   function readingRows(entry){
     const data=dataOf(entry),rows=[];
-    if(record(data.evening)&&Object.keys(EVENING).some(key=>Number.isInteger(data.evening[key])))rows.push({label:"Evening check-out · separate from morning",text:formatEvening(data.evening)});
-    for(const key of Object.keys(SECTIONS))if(!own(NATIVE_SECTIONS,key)&&list(data.sections?.[key]).length)rows.push({label:SECTIONS[key],text:data.sections[key].map(x=>"• "+x).join("\n")});
+    if(record(data.evening)&&Object.keys(EVENING).some(key=>Number.isInteger(data.evening[key])))rows.push({field:"evening",ratings:data.evening,label:"Evening check-out · separate from morning",text:formatEvening(data.evening)});
+    for(const key of Object.keys(SECTIONS))if(!own(NATIVE_SECTIONS,key)&&list(data.sections?.[key]).length)rows.push({field:key,label:SECTIONS[key],text:data.sections[key].map(x=>"• "+x).join("\n")});
     for(const answer of list(data.promptAnswers))if(nonempty(answer.answer))rows.push({label:answer.question,text:answer.answer});
     if(list(data.taskSuggestions).length)rows.push({label:FIELD_LABELS.taskSuggestions,text:data.taskSuggestions.map(x=>"• "+formatItem(x)).join("\n")});
     return rows;
@@ -373,26 +373,64 @@
     const root=app().getState(),uid=account(),ui=dialog("Evening check-out",day);if(!ui)return;
     const {d,body,status,error}=ui,entry=currentEntry(root,day),old=dataOf(entry),expected=JSON.stringify(entry);
     const ratings={...(record(old.evening)?old.evening:{})},drafts=new Map();
+    d.classList.add("bj-evening-book-dialog");
     body.classList.add("bj-evening-body");
-    body.append(el("p","A moment for yourself. Everything is optional. These evening ratings do not change your morning check-in."));
+    const spread=el("div",undefined,{className:"bj-evening-book"});
+    const pages=[];
+    function paper(title,art){
+      const page=el("section",undefined,{className:"bj-evening-paper","aria-label":title});
+      const header=el("header",undefined,{className:"bj-evening-paper-title"});
+      header.append(el("h3",title));
+      if(window.LifeRPGJournalDesign?.get?.(day)?.theme?.illustrations!==false)header.append(el("img",undefined,{src:"assets/journal/illustrations/"+art+".webp",alt:"","aria-hidden":"true"}));
+      page.append(header);pages.push(page);spread.append(page);return page;
+    }
+    const first=paper("Evening check-out","moon-window-v2");
+    first.append(el("small","Optional · separate from your morning check-in."));
     const grid=el("div",undefined,{className:"bj-evening-grid"});
     for(const [id,meta] of Object.entries(EVENING)){
       const box=el("section",undefined,{className:"bj-evening-scale","aria-label":meta[0]}),buttons=el("div",undefined,{className:"bj-evening-choices"}),ends=el("div",undefined,{className:"bj-evening-ends"});
-      box.append(el("h3",meta[0]),el("p",meta[1]),buttons);ends.append(el("small",meta[2]),el("small",meta[3]));box.append(ends);
+      box.append(el("h3",meta[0]),buttons);ends.append(el("small",meta[2]),el("small",meta[3]));box.append(ends);
       const sync=()=>[...buttons.children].forEach((b,i)=>b.setAttribute("aria-pressed",String(ratings[id]===i+1)));
-      for(let n=1;n<=5;n++){const b=button(String(n),()=>{if(ratings[id]===n)delete ratings[id];else ratings[id]=n;sync();});b.setAttribute("aria-label",meta[0]+" "+n+" of 5");b.setAttribute("data-evening-value",String(n));buttons.append(b);}
+      for(let n=1;n<=5;n++){
+        const b=button(String(n),()=>{if(ratings[id]===n)delete ratings[id];else ratings[id]=n;sync();});
+        b.setAttribute("aria-label",meta[0]+" "+n+" of 5");b.setAttribute("data-evening-value",String(n));b.title=meta[1];
+        buttons.append(b);
+      }
       sync();grid.append(box);
     }
-    body.append(grid,el("small","Tap a selected number again to leave it unanswered."));
-    const notes=el("div",undefined,{className:"bj-evening-notes"});
-    for(const key of EVENING_FIELDS){
-      const value=own(NATIVE_SECTIONS,key)?nativeText(entry,key):list(old.sections?.[key]).join("\n\n");
-      const t=area(value,3);t.maxLength=Math.max(60000,value.length);t.addEventListener("input",()=>drafts.set(key,t.value));
-      const wrap=field(SECTIONS[key],t);if(["onMyMind","protectingMyPeace","lifeBeyondWork"].includes(key))wrap.classList.add("bj-evening-wide");
-      if(key==="protectingMyPeace")wrap.append(el("small","Only if helpful: what happened, what meaning did I give it, another possible explanation, any next step, what can I let go?"));
-      notes.append(wrap);
+    first.append(grid,el("small","Tap a selected number again to leave it unanswered."));
+    function notes(page,keys){
+      const listEl=el("div",undefined,{className:"bj-evening-notes"});
+      for(const key of keys){
+        const value=own(NATIVE_SECTIONS,key)?nativeText(entry,key):list(old.sections?.[key]).join("\n\n");
+        const t=area(value,["onMyMind","protectingMyPeace"].includes(key)?4:2);t.maxLength=Math.max(60000,value.length);
+        t.addEventListener("input",()=>{if(t.value===value)drafts.delete(key);else drafts.set(key,t.value);});
+        const wrap=field(SECTIONS[key],t);wrap.dataset.eveningField=key;
+        if(["onMyMind","protectingMyPeace","lifeBeyondWork","gratitude","moodReflection","lettingGo","lookingForward"].includes(key))wrap.classList.add("bj-evening-wide");
+        if(key==="protectingMyPeace")wrap.append(el("small","If helpful: facts, interpretation, another explanation, next step, or let go."));
+        listEl.append(wrap);
+      }
+      page.append(listEl);
     }
-    body.append(notes,button("Save evening reflection",()=>{
+    notes(paper("Little things worth keeping","jasmine-bouquet-v2"),["gratitude","glimmers","smallWin","selfCare","selfCompassion"]);
+    notes(paper("What today felt like","flower-teacup-v2"),["moodReflection","energySources","energyDrains","hardThing","lifeBeyondWork"]);
+    notes(paper("Space to breathe","moon-window-v2"),["protectingMyPeace","onMyMind","lettingGo","lookingForward"]);
+    const matches=window.matchMedia("(max-width: 700px)");
+    let index=0;
+    const nav=el("nav",undefined,{className:"bj-evening-turn","aria-label":"Evening reflection pages"});
+    const prev=button("‹ Previous",()=>{index-=matches.matches?1:2;showPages();}),next=button("Next ›",()=>{index+=matches.matches?1:2;showPages();});
+    const indicator=el("span","",{role:"status","aria-live":"polite"});
+    function showPages(){
+      const step=matches.matches?1:2;
+      index=Math.max(0,Math.min(pages.length-step,Math.floor(index/step)*step));
+      for(let i=0;i<pages.length;i++)pages[i].hidden=i<index||i>=index+step;
+      prev.disabled=index===0;next.disabled=index+step>=pages.length;
+      indicator.textContent=step===1?"Page "+(index+1)+" / "+pages.length:"Pages "+(index+1)+"–"+(index+step)+" / "+pages.length;
+      spread.classList.toggle("bj-evening-single",step===1);
+    }
+    matches.addEventListener("change",showPages);d.addEventListener("close",()=>matches.removeEventListener("change",showPages),{once:true});
+    nav.append(prev,indicator,next);body.append(spread,nav);showPages();
+    const saveButton=button("Save evening reflection",()=>{
       try{
         const next=nextEntry(entry,day),data={...old};
         if(JSON.stringify(ratings)!==JSON.stringify(old.evening||{})){if(Object.keys(ratings).length)data.evening=ratings;else delete data.evening;}
@@ -408,7 +446,7 @@
         if(JSON.stringify(next).length>300000)throw Error("This day exceeds the journal storage limit.");
         transaction(root,uid,day,expected,next,"journal-evening-checkout");d.close();onSaved?.(day);
       }catch(e){error(e);}
-    }));
+    });nav.append(saveButton);
   }
   function openGuided(day,onSaved){
     const root=app().getState(),uid=account(),ui=dialog("Guided reflection",day);if(!ui)return;

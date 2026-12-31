@@ -863,10 +863,38 @@
       while(boundary>Math.max(1,best-60)&&!/\s/u.test(chars[boundary-1]))boundary--;
       return boundary>Math.max(1,best-60)?boundary:best;
     };
+    const writing=window.LifeRPGPersonalWriting,markdown=window.LifeRPGJournalMarkdown;
+    const compactFields=new Set(["gratitude","smallWin","glimmers","selfCare","selfCompassion","energySources","energyDrains","hardThing","lookingForward","lettingGo"]);
+    const fieldTone={gratitude:"rose",glimmers:"cream",smallWin:"sage",selfCare:"sage",selfCompassion:"rose",energySources:"sage",energyDrains:"cream",hardThing:"cream",lookingForward:"cream",lettingGo:"sage",protectingMyPeace:"rose",lifeBeyondWork:"sage",moodReflection:"cream"};
+    const card=row=>{
+      const tone=fieldTone[row.field]||"plain",cls="bj-ny4-note bj-tone-"+tone;
+      return '<section class="'+cls+'" data-reflection-field="'+htmlEscape(row.field)+'"><h3>'+htmlEscape(row.label)+'</h3>'+markdown.render(row.text)+'</section>';
+    };
+    const ratingCard=row=>'<section class="bj-ny4-rating-card" aria-label="Evening check-out"><h3>Evening check-out <span aria-hidden="true">☾</span></h3><div class="bj-ny4-rating-grid">'+Object.entries(writing?.EVENING||{}).filter(([id])=>Number.isInteger(row.ratings?.[id])&&row.ratings[id]>=1&&row.ratings[id]<=5).map(([id,meta])=>{
+      const n=row.ratings[id];
+      return '<div class="bj-ny4-rating" data-evening-metric="'+id+'"><div><strong>'+htmlEscape(meta[0])+'</strong><span>'+n+'/5</span></div><div class="bj-ny4-scale" role="img" aria-label="'+htmlEscape(meta[0]+": "+n+" of 5; "+meta[2]+" to "+meta[3])+'">'+Array.from({length:5},(_,i)=>'<i'+(i<n?' class="filled"':'')+'></i>').join("")+'</div></div>';
+    }).join("")+'</div></section>';
     const paginate=(title,rows)=>{
       const pages=[],page={head:heading(title,false),html:heading(title,false)};
       const flush=()=>{pages.push(page.html);page.head=heading(title,true);page.html=page.head;};
-      for(const row of rows){
+      for(let index=0;index<rows.length;index++){
+        const row=rows[index];
+        // Small notes occupy a measured, two-column paper block. Long writing
+        // falls back to the existing lossless Markdown pagination.
+        if(row.ratings){
+          const block=ratingCard(row);
+          if(!fits(page.html+block)&&page.html!==page.head)flush();
+          if(fits(page.html+block)){page.html+=block;continue;}
+        }
+        if(row.field&&row.field!=="evening"&&row.label&&row.text.length<=480){
+          const second=rows[index+1],pair=compactFields.has(row.field)&&second?.field&&compactFields.has(second.field)&&second.text.length<=480;
+          const one=card(row),both=pair?'<div class="bj-ny4-note-pair">'+one+card(second)+'</div>':one;
+          if(fits(page.html+both)){page.html+=both;if(pair)index++;continue;}
+          if(pair&&fits(page.html+one)){page.html+=one;continue;}
+          // If it fits a fresh page, keep its card intact. Oversized content
+          // remains a regular flowing reflection with no truncation.
+          if(page.html!==page.head&&fits(heading(title,true)+both)){flush();page.html+=both;if(pair)index++;continue;}
+        }
         const cls=row.id?"bj-j1-size-"+(design()?.size(activeDay,"right",row.id)||"normal"):"";
         const label=row.label?'<h3 class="'+cls+'">'+htmlEscape(row.label)+'</h3>':"";
         window.LifeRPGJournalMarkdown.append(row.text,label,cls,page,fits,flush,()=>"",true);
@@ -903,8 +931,19 @@
     };
     const entry=entryFor(activeDay), extras=extraValues(activeDay);
     const overview=paginateOverview(paperGroups(activeDay));
-    const rows=[{id:"reflection",text:noteFor(activeDay)},...PROMPTS.map(([field,,label])=>({id:"prompts",label:field==="yearQuestion"?(journal.reflectionPromptFor?.(field,activeDay)||entry.yearQuestionPrompt||label):label,text:entry[field]})),{id:"thought",label:"Thought Untangler",text:entry.thoughtUntangler},...EXTRA_FIELDS.map((field,i)=>({id:"extras",label:["Focus for today","Today I will…","Little glimmers · happy moments"][i],text:extras[field]})),...(window.LifeRPGPersonalWriting?.readingRows(entry)||[]).map(row=>({...row,id:"writing"}))].filter(row=>String(row.text||"").trim());
-    const reflection=paginate("My reflection",design()?.ordered(activeDay,"right",rows)||rows);
+    const nativeLabels={gratitude:"Gratitude",smallWin:"Tiny wins & things I’m proud of",hardThing:"Something that felt difficult"};
+    const hasEvening=Boolean(entry.personalJournalV1?.evening||Object.keys(entry.personalJournalV1?.sections||{}).length);
+    const rows=[{id:"reflection",...(hasEvening?{field:"onMyMind",label:"Notes & thoughts"}:{}),text:noteFor(activeDay)},...PROMPTS.map(([field,,label])=>({id:"prompts",field:nativeLabels[field]?field:undefined,label:field==="yearQuestion"?(journal.reflectionPromptFor?.(field,activeDay)||entry.yearQuestionPrompt||label):(nativeLabels[field]||label),text:entry[field]})),{id:"thought",label:"Thought Untangler",text:entry.thoughtUntangler},...EXTRA_FIELDS.map((field,i)=>({id:"extras",field:field==="happyMomentsText"?"glimmers":undefined,label:["Focus for today","Today I will…","Little glimmers · happy moments"][i],text:extras[field]})),...(writing?.readingRows(entry)||[]).map(row=>({...row,id:"writing"}))].filter(row=>String(row.text||"").trim());
+    let ordered=design()?.ordered(activeDay,"right",rows)||rows;
+    const layout=design()?.get?.(activeDay)?.layout?.right;
+    const defaultLayout=!layout||layout.every((r,i)=>r.id===["reflection","prompts","thought","extras","writing"][i]&&r.size==="normal");
+    if(defaultLayout&&hasEvening){
+      const order=["evening","gratitude","glimmers","smallWin","selfCare","selfCompassion","moodReflection","energySources","energyDrains","hardThing","lifeBeyondWork","protectingMyPeace","lettingGo","lookingForward","onMyMind"];
+      const priority=row=>order.includes(row.field)?order.indexOf(row.field):order.length;
+      ordered=ordered.slice().sort((a,b)=>priority(a)-priority(b));
+    }
+    const reflection=paginate("My reflection",ordered);
+    if(!ordered.length)reflection[0]+='<div class="bj-ny4-empty">'+(design()?.get?.(activeDay)?.theme?.illustrations===false?'':'<img src="assets/journal/illustrations/moon-window-v2.webp" alt="">')+'<span>Space for your evening reflection.</span></div>';
     readPages=[overview[0],reflection[0],...overview.slice(1),...reflection.slice(1)];
     drawPersonalSpread();
   }
@@ -946,11 +985,11 @@
     view.querySelector('[data-bj-action="week-next"]').disabled=activeWeek>=monday(today());
     view.querySelector("#bjBookWeekDays").innerHTML=Array.from({length:7},(_,index)=>{
       const day=weekDate(activeWeek,index);
-      const pretty=dayDate(day).toLocaleDateString(undefined,{weekday:"short",day:"numeric"});
+      const date=dayDate(day),pretty=date.toLocaleDateString(undefined,{weekday:"short",day:"numeric"});
       const future=day>today();
       return '<button type="button" data-bj-week-day="'+day+'" '+(future?'disabled':'')+
         ' aria-label="Open '+pretty+'" class="bj-book-week-day'+(day===activeDay?' is-selected':'')+'">'+
-        '<span>'+String(index+1).padStart(2,"0")+'</span><strong>'+htmlEscape(pretty)+'</strong><small>'+ (future?'Upcoming':day===today()?'Today':'Open page ↗') +'</small></button>';
+        '<span>'+htmlEscape(date.toLocaleDateString(undefined,{weekday:"short"}))+'</span><strong>'+date.getDate()+'</strong><small>'+ (future?'–':day===today()?'Today':Object.hasOwn(app.getState().journal?.entries||{},day)?'✦':'·') +'</small></button>';
     }).join("");
     const archive=get("bjBookWeekArchive");archive.max=today();archive.value=activeWeek;
     renderPeriod("weekly");
