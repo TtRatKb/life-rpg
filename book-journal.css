@@ -538,7 +538,7 @@
 .book-journal-dialog .bj-category-controls label{flex-direction:row}
 [data-bj-categories]{flex:none;background:#eee3e1;border-bottom:1px solid #cbb6b3}
 [data-bj-categories][hidden],.bj-footer button[hidden]{display:none}
-@media(max-width:700px){.bj-reading-shell:not(.bj-index-shell):not(.bj-editor-shell):not(.bj-track-shell):not(.bj-challenge-shell):not(.bj-fav-shell):not(.bj-detail-reader) .bj-reading-page{height:clamp(460px,70dvh,650px);min-height:0}.bj-reading-shell:not(.bj-index-shell):not(.bj-editor-shell):not(.bj-track-shell):not(.bj-challenge-shell):not(.bj-fav-shell) .bj-reading-paper-content{overflow:auto}}
+@media(max-width:700px){.bj-reading-shell:not(.bj-index-shell):not(.bj-editor-shell):not(.bj-track-shell):not(.bj-challenge-shell):not(.bj-fav-shell):not(.bj-ny2-shell):not(.bj-detail-reader) .bj-reading-page{height:clamp(460px,70dvh,650px);min-height:0}.bj-reading-shell:not(.bj-index-shell):not(.bj-editor-shell):not(.bj-track-shell):not(.bj-challenge-shell):not(.bj-fav-shell):not(.bj-ny2-shell) .bj-reading-paper-content{overflow:auto}}
 @media(max-width:700px){.bj-reading-mode .bj-footer{flex-wrap:wrap;padding:6px 12px;gap:6px}.bj-reading-mode .bj-footer>div{flex:1 0 100%}.bj-reading-mode .bj-footer button{font-size:12px;min-height:34px;padding:5px 8px}}
 /* R3: detail reader only; an unused facing page is decorative on desktop. */
 .bj-reading-mode .bj-reading-quick{display:flex;flex-wrap:wrap;column-gap:12px;row-gap:4px;align-items:center}
@@ -617,3 +617,82 @@
 .book-journal-dialog .bj-family-nav strong{background:#956f75;color:#fff;border-color:#956f75}
 .book-journal-dialog .bj-dialog-header > [data-bj-close]{min-height:32px;min-width:32px;padding:5px 8px}
 @media(min-width:701px){.book-journal-dialog .bj-editor-shell .bj-reading-book{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* NY2: the collection chapters now use the same bound rose-and-linen paper. */
+.book-journal-dialog .bj-ny2-shell .bj-reading-page{padding:5.5% 7% 7%}
+.bj-ny2-shell .bj-reading-paper-content{min-width:0;overscroll-behavior:contain}
+.bj-ny2-shell .bj-ny2-search{display:grid;gap:8px;margin-bottom:16px}
+.bj-ny2-shell .bj-ny2-search small{color:#79575d}
+.bj-ny2-shell :is(.bj-entry,.bj-quote-list article,.bj-wrap-panel,.bj-award-card){background:#f7efeb;border:1px solid #d5c2bf;border-radius:4px;padding:12px;box-shadow:none}
+.bj-ny2-shell .bj-entry h3{margin-top:0}
+.bj-ny2-shell .bj-quote-list blockquote{font-family:var(--reading-title);font-size:clamp(17px,5.1cqw,26px);padding:10px;line-height:1.45}
+.bj-ny2-shell .bj-margin-preview{background:#fcf8f4}
+.bj-ny2-shell .bj-shelf,.bj-ny2-shell .bj-award-grid,.bj-ny2-shell .bj-wrap-grid{grid-template-columns:1fr;gap:10px}
+.book-journal-dialog .bj-ny2-shell .bj-shelf-card{background:#f7efeb;border-radius:4px;width:100%;padding:8px;gap:10px}
+.bj-ny2-shell .bj-shelf-card .bj-cover{width:48px}
+.bj-ny2-shell .bj-book-header{background:transparent!important;border:0;padding:12px 0;margin:6px 0 12px;align-items:flex-start;gap:12px}
+.bj-ny2-shell .bj-book-header .bj-cover{width:26%;max-width:100px}
+.bj-ny2-shell .bj-book-header progress{width:100%;accent-color:var(--accent)}
+.bj-ny2-shell .bj-paper-grid{gap:8px;margin-bottom:12px}
+.bj-ny2-shell [data-bj-series-notes]{margin-bottom:10px;min-height:180px}
+.bj-ny2-shell .bj-mood-heading{display:grid;gap:4px;margin-bottom:12px}
+.bj-ny2-shell .bj-mood-heading h2{margin-bottom:6px}
+.bj-ny2-shell .bj-mood-heading label{width:auto;display:flex;flex-direction:row;align-items:center;gap:8px}
+.bj-ny2-shell .bj-mood-heading select{width:auto;padding:5px 8px}
+.bj-ny2-shell .bj-mood-canvas{aspect-ratio:1.28;box-shadow:0 3px 9px #54434320}
+.bj-ny2-shell .bj-mood-sidebar{padding:0;gap:9px}
+.bj-ny2-shell .bj-mood-sidebar h2{margin-bottom:0}
+.bj-ny2-shell .bj-mood-candidates{max-height:180px}
+.bj-ny2-shell .bj-mood-inspector{gap:6px;padding-bottom:8px}
+.bj-ny2-shell .bj-mood-inspector textarea,.bj-ny2-shell .bj-mood-sidebar textarea{min-height:68px}
+.bj-ny2-shell .bj-section-heading{flex-wrap:wrap;gap:8px;align-items:end;margin-bottom:10px}
+.bj-ny2-shell .bj-section-heading>div{flex:1 0 100%}
+.bj-ny2-shell .bj-section-heading h2{margin:0}
+.bj-ny2-shell .bj-section-heading label{flex:1}
+.bj-ny2-shell .bj-wrapped-stats{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin-bottom:8px}
+.bj-ny2-shell .bj-wrapped-stats>div{border:0;border-bottom:1px solid var(--line);border-radius:0;padding:5px 2px;background:transparent;gap:2px;overflow-wrap:anywhere}
+.bj-ny2-shell .bj-wrapped-stats strong{font:400 clamp(18px,5.6cqw,28px)/1.1 var(--reading-title);color:#79575d}
+.bj-ny2-shell .bj-wrapped-stats span{font-size:12px;line-height:1.25}
+.bj-ny2-shell .bj-wrap-panel{margin:8px 0}
+.bj-ny2-shell .bj-wrap-panel h3,.bj-ny2-shell .bj-award-card h3{margin-top:0;color:#79575d}
+.bj-ny2-shell .bj-month-chart{gap:1px;margin:5px 0}
+.book-journal-dialog .bj-ny2-shell .bj-month-chart button{grid-template-rows:auto 56px auto;gap:1px;padding:2px 0;font-size:12px}
+.bj-ny2-shell .bj-month-chart small{font-size:9px}
+.bj-ny2-shell .bj-month-track i,.bj-ny2-shell .bj-rank-track i{background:#b58d95}
+.bj-ny2-shell .bj-rank-track{background:#eadcd9}
+.bj-ny2-shell .bj-cover-wall{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.bj-ny2-shell .bj-cover-wall button{padding:3px;min-width:0;font-size:12px}
+.bj-ny2-shell .bj-award-card{gap:6px}
+.bj-ny2-shell .bj-award-card p{margin:0}
+.bj-ny2-shell .bj-award-card select{font-size:13px;padding:6px}
+.bj-ny2-shell .bj-award-card button{min-height:32px;padding:4px 8px;font-size:13px}
+.bj-ny2-shell .bj-award-winner .bj-cover{width:45px}
+.bj-ny2-shell input:not([type=checkbox]):not([type=range]),.bj-ny2-shell select{background:#fffcf9;padding:6px 8px;min-height:32px}
+.bj-ny2-shell textarea{background:#fffcf9}
+.bj-ny2-shell .bj-reading-turn{flex:none}
+.bj-reading-mode .bj-track-register{top:2%;bottom:2%;gap:2px;grid-template-rows:repeat(13,minmax(0,1fr))}
+.bj-reading-mode .bj-track-register button{min-height:0;padding:4px 5px;font:600 10px/1.1 var(--reading-body);width:25px;height:auto}
+/* All twelve calendars must fit on the yearly spread at ordinary desktop heights. */
+.bj-track-mini-months{gap:5px 9px}
+.bj-track-mini .bj-track-grid{gap:1px}
+.bj-reading-mode .bj-track-mini button.bj-track-day{font-size:clamp(8px,2.4cqw,11px);aspect-ratio:1.35}
+.bj-track-mini .bj-track-weekday{font-size:10px}
+@media(max-width:700px){
+ .book-journal-dialog .bj-ny2-shell .bj-reading-page{min-height:330px;height:auto;padding:18px 16px 30px}
+ .bj-ny2-shell .bj-reading-paper-content{overflow:visible}
+ .bj-ny2-shell .bj-reading-turn{flex-wrap:wrap;justify-content:center;gap:8px}
+ .bj-ny2-shell .bj-month-chart{grid-template-columns:repeat(12,minmax(0,1fr))}
+ .bj-ny2-shell .bj-mood-canvas{aspect-ratio:1.28}
+ .bj-track-shell .bj-track-register{position:static;grid-row:1;grid-column:1/-1;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));grid-template-rows:auto;gap:3px;padding:4px;background:#e8dcda}
+ .bj-reading-mode .bj-track-register button{writing-mode:horizontal-tb;border-radius:3px;width:100%;height:auto;min-height:30px;font-size:11px;padding:4px}
+ .bj-track-shell .bj-reading-page{min-height:0}
+}
+
+/* Fit the annual legend and totals under the actual calendars; full-size monthly cells are unchanged. */
+@media(min-width:701px){
+ .bj-reading-mode [data-track-period=year] .bj-track-mini button.bj-track-day{aspect-ratio:1.75}
+ .bj-reading-mode [data-track-period=year] .bj-track-totals{padding:5px 0;margin-top:4px;gap:3px 6px}
+ .bj-reading-mode [data-track-period=year] .bj-track-legend{margin-top:5px;gap:4px 7px}
+}
+.bj-track-legend i{display:inline-block;flex:none}
+.bj-ny2-shell[data-ny2-chapter=series] .bj-reading-page:nth-child(2) .bj-shelf,.bj-ny2-shell[data-ny2-chapter=collection] .bj-reading-page:nth-child(2) .bj-quote-list,.bj-ny2-shell[data-ny2-chapter=characters] .bj-reading-page:nth-child(2) .bj-entry-list{padding-top:4px}
