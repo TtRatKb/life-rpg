@@ -272,6 +272,7 @@
     const note=periodText(app.getState(),kind,key),area=get("bjBook"+prefix+"ReflectionText");
     if(area)area.innerHTML=window.LifeRPGJournalMarkdown.render(note||"Space for your own reflection, whenever you want.");
     if(kind==="weekly"){
+      window.LifeRPGBulletJournalMonthly?.renderWeekTrends?.(key);
       const existing=app.getState().journal?.weeklyReviews?.[isoWeekKey(key)];
       const labels={good:"What felt good or helped",hard:"What was hard or draining",credit:"What I give myself credit for",more:"More of next week",lighter:"What could be easier"};
       const answers=Object.entries(labels).filter(([id])=>present(existing?.answers?.[id])).map(([id,label])=>'<p><strong>'+htmlEscape(label)+'</strong><br>'+htmlEscape(existing.answers[id])+'</p>').join("");
@@ -457,7 +458,7 @@
                 '<p>Every day has its own story. Pick a date to read or write on its page.</p>'+
               '</div>'+
               '<div class="bj-book-week-days" id="bjBookWeekDays" aria-label="Daily pages in this week"></div>'+
-              '<section class="bj-period-section"><h2>Weekly recap</h2>'+recapOptions("weekly")+'<div id="bjBookWeekRecap"></div></section>'+
+              '<section class="bj-period-section"><h2>Weekly recap</h2>'+recapOptions("weekly")+'<div id="bjBookWeekRecap"></div></section><div id="bjBookWeekTrends"></div>'+
             '</div></section>'+
           '<section class="bj-book-page bj-book-recorded">'+
             '<div class="bj-book-page-inner"><small>YOUR WEEKLY COLLECTION</small>'+
@@ -606,6 +607,7 @@
       }
       else if(action==="week-reflection")editPeriodReflection("weekly");
       else if(action==="month-reflection")editPeriodReflection("monthly");
+      else if(action==="wellbeing-trends"){if(openMonth(activeDay))window.LifeRPGBulletJournalMonthly?.openTrends?.();}
       else if(action==="classic-review")openClassicReview();
       else if(action==="week-prev")changeWeek(weekDate(activeWeek,-7));
       else if(action==="week-next")changeWeek(weekDate(activeWeek,7));
@@ -870,7 +872,7 @@
       const tone=fieldTone[row.field]||"plain",cls="bj-ny4-note bj-tone-"+tone;
       return '<section class="'+cls+'" data-reflection-field="'+htmlEscape(row.field)+'"><h3>'+htmlEscape(row.label)+'</h3>'+markdown.render(row.text)+'</section>';
     };
-    const ratingCard=row=>'<section class="bj-ny4-rating-card" aria-label="Evening check-out"><h3>Evening check-out <span aria-hidden="true">☾</span></h3><div class="bj-ny4-rating-grid">'+Object.entries(writing?.EVENING||{}).filter(([id])=>Number.isInteger(row.ratings?.[id])&&row.ratings[id]>=1&&row.ratings[id]<=5).map(([id,meta])=>{
+    const ratingCard=row=>'<section class="bj-ny4-rating-card" aria-label="Evening check-out"><h3>Evening check-out <button type="button" class="bj-ny4-trend-link" data-bj-action="wellbeing-trends">Trends ↗</button></h3><div class="bj-ny4-rating-grid">'+Object.entries(writing?.EVENING||{}).filter(([id])=>Number.isInteger(row.ratings?.[id])&&row.ratings[id]>=1&&row.ratings[id]<=5).map(([id,meta])=>{
       const n=row.ratings[id];
       return '<div class="bj-ny4-rating" data-evening-metric="'+id+'"><div><strong>'+htmlEscape(meta[0])+'</strong><span>'+n+'/5</span></div><div class="bj-ny4-scale" role="img" aria-label="'+htmlEscape(meta[0]+": "+n+" of 5; "+meta[2]+" to "+meta[3])+'">'+Array.from({length:5},(_,i)=>'<i'+(i<n?' class="filled"':'')+'></i>').join("")+'</div></div>';
     }).join("")+'</div></section>';

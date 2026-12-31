@@ -62,3 +62,23 @@ assert(h.setDayStatus("weekly",pastDate,"incomplete"));assert.equal(cell("weekly
 assert(h.toggleDayStatus("weekly",pastDate));assert.equal(cell("weekly",pastDate),"done");
 fail=true;const toggleRollback=JSON.stringify(state);assert(!h.toggleDayStatus("daily",nowDate));assert.equal(JSON.stringify(state),toggleRollback);fail=false;
 console.log("J2: canonical backfill, explicit incomplete/blank, restore without reward duplication, linked/archived protection, rollback/reload, DST/week/month/leap-year boundaries.");
+
+// NY4c: canonical yearly habits, strictly explicit evening scores, gaps and weighted monthly counts.
+const savesBeforeViews=saves;
+state.journal.entries["2024-02-28"]={mood:"rough",personalJournalV1:{evening:{mood:1,stress:5,energy:"4",joy:0}}};
+state.journal.entries["2024-02-29"].personalJournalV1={evening:{mood:5,stress:1,joy:4}};
+const monthly=w.LifeRPGBulletJournalMonthly, yearRange=h.getJournalTrackerYear(2024), snapshot=JSON.stringify(state);
+assert.equal(yearRange.days.length,366);
+let trends=monthly.trendData(state,["2024-02-27","2024-02-28","2024-02-29","2024-03-01"],true,"2024-02-29");
+let mood=trends.find(x=>x.id==="mood");assert.equal(mood.count,2);assert.equal(mood.value,3);assert.equal(mood.points[1].count,2);assert.equal(mood.points[1].value,3);assert.equal(mood.points[2].value,null);
+assert.equal(trends.find(x=>x.id==="energy").count,0);assert.equal(trends.find(x=>x.id==="joy").count,1);
+assert.equal(mood.points[1].morning.value,2.5);
+let pixels=monthly.pixelData(state,2024,"evening:mood",yearRange,"2024-02-29");
+assert.equal(pixels.find(x=>x.date==="2024-02-27").tone,null);assert.equal(pixels.find(x=>x.date==="2024-02-29").tone,4);assert(pixels.find(x=>x.date==="2024-03-01").future);
+let hr=h.getJournalTrackerYear(2026),hp=monthly.pixelData(state,2026,"habit:daily",hr,"2026-04-04");
+assert.equal(hp.find(x=>x.date==="2026-03-26").tone,1);assert.equal(hp.find(x=>x.date==="2026-03-27").tone,null);
+w.LifeRPGBookJournal={readingActivity:()=>new Map([["2024-02-28",{sessions:1,pages:0}],["2024-02-29",{sessions:2,pages:1}]]),pageTone:n=>n<=0?0:1};
+let rp=monthly.pixelData(state,2024,"reading:pages",yearRange,"2024-02-29");
+assert.equal(rp.find(x=>x.date==="2024-02-27").tone,null);assert.equal(rp.find(x=>x.date==="2024-02-28").tone,0);assert.equal(rp.find(x=>x.date==="2024-02-29").tone,1);
+assert.equal(JSON.stringify(state),snapshot);assert.equal(saves,savesBeforeViews);
+console.log("NY4c: six explicit scales, missing/future gaps, recorded counts, annual leap dates, canonical habit/reading projections, no writes.");

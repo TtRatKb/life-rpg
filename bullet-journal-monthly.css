@@ -78,3 +78,37 @@
  .bj-month-petals{font-size:.58rem}
  .bj-month-rituals{grid-template-columns:1fr}
 }
+/* NY4c · journal-native, neutral reflection charts and custom pixels */
+#view-bullet-journal .bj-ny4c-week{border-top:1px solid #dfcfcb;margin-top:12px;padding-top:10px}
+#view-bullet-journal .bj-ny4c-week>summary{cursor:pointer;font:500 1.12rem "DM Serif Display",Georgia,serif;color:#694e58}
+#view-bullet-journal .bj-ny4c-trend-options{font:500 .78rem Quicksand,system-ui,sans-serif;margin:8px 0;color:#6b535e}
+#view-bullet-journal .bj-ny4c-trend-options label{display:flex;align-items:center;gap:6px}
+#view-bullet-journal .bj-ny4c-trend-options input{width:auto;accent-color:#927b9b}
+#view-bullet-journal .bj-ny4c-trend-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+#view-bullet-journal .bj-ny4c-chart{min-width:0;background:#f8f0ed;border:1px solid #e4d3d0;border-radius:8px;padding:8px;display:grid;gap:3px}
+#view-bullet-journal .bj-ny4c-chart:nth-child(3n+2){background:#f3eee5}
+#view-bullet-journal .bj-ny4c-chart:nth-child(3n){background:#edf0e9}
+#view-bullet-journal .bj-ny4c-chart h3{margin:0;color:#77525b;font:600 .86rem Quicksand,system-ui,sans-serif}
+#view-bullet-journal .bj-ny4c-avg{display:flex;align-items:baseline;justify-content:space-between;gap:4px;flex-wrap:wrap}
+#view-bullet-journal .bj-ny4c-avg strong{font:500 1.15rem "DM Serif Display",Georgia,serif;color:#6d516f}
+#view-bullet-journal .bj-ny4c-avg span,#view-bullet-journal .bj-ny4c-axis,#view-bullet-journal .bj-ny4c-chart summary{font:500 .64rem Quicksand,system-ui,sans-serif;color:#79646c}
+#view-bullet-journal .bj-ny4c-chart svg{width:100%;height:auto;display:block;overflow:visible}
+#view-bullet-journal .bj-ny4c-axis{display:flex;justify-content:space-between;margin-top:-8px;padding-left:9px}
+#view-bullet-journal .bj-ny4c-chart summary{cursor:pointer}
+#view-bullet-journal .bj-ny4c-values{font:500 .65rem Quicksand,system-ui,sans-serif;display:grid;gap:2px;max-height:160px;overflow:auto}
+#view-bullet-journal .bj-ny4c-select,#view-bullet-journal .bj-ny4c-pixel-period{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font:500 .78rem Quicksand,system-ui,sans-serif;color:#6b535e;margin:7px 0}
+#view-bullet-journal .bj-ny4c-select select,#view-bullet-journal .bj-ny4c-pixel-period select{min-width:0;max-width:100%;background:#fffaf6;border:1px solid #d6bdc2;border-radius:6px;color:#624e58;padding:6px;font:inherit}
+#view-bullet-journal .bj-ny4c-select select{flex:1}
+#view-bullet-journal .bj-ny4c-pixel-period button[aria-pressed=true]{background:#e8d5d9;color:#654753}
+#view-bullet-journal .bj-j2-pixels th button{width:100%;min-width:0;padding:2px 0!important;min-height:20px!important;font:inherit;border:0!important;box-shadow:none!important;background:transparent!important;color:inherit}
+#view-bullet-journal .bj-j2-pixels .bj-j2-pixel{height:20px;min-height:20px;aspect-ratio:auto;color:var(--pixel-ink,#493b3e)!important}
+#view-bullet-journal .bj-ny4c-pixel-month{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin:9px 0;text-align:center;font:500 .72rem Quicksand,system-ui,sans-serif}
+#view-bullet-journal .bj-ny4c-pixel-month .bj-j2-pixel{display:grid;place-items:center;align-content:center;gap:3px;min-height:44px;aspect-ratio:auto;color:var(--pixel-ink,#493b3e)!important;font-size:.81rem}
+#view-bullet-journal .bj-ny4c-pixel-month .bj-j2-pixel small{font-size:.68rem}
+#view-bullet-journal .bj-ny4c-palette{border-top:1px dashed #d6bdc2;padding-top:7px;font:500 .77rem Quicksand,system-ui,sans-serif}
+#view-bullet-journal .bj-ny4c-palette summary{cursor:pointer}
+#view-bullet-journal .bj-ny4c-colors{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+#view-bullet-journal .bj-ny4c-colors label{display:flex;align-items:center;gap:3px}
+#view-bullet-journal .bj-ny4c-colors input[type=color]{width:28px;height:26px;padding:2px;border:1px solid #d6bdc2;border-radius:5px}
+#view-bullet-journal .bj-ny4c-trend-link{font:500 .65rem Quicksand,system-ui,sans-serif;color:#6d516f;padding:2px 5px!important;min-height:0!important;background:transparent!important;border:1px solid #c8b7cc!important;box-shadow:none!important}
+@media(max-width:420px){#view-bullet-journal .bj-ny4c-trend-grid{grid-template-columns:minmax(0,1fr)}}

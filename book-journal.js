@@ -1950,9 +1950,9 @@
     if(!dialog.open) { if(window.LifeRPGModalManager?.show) window.LifeRPGModalManager.show(dialog); else dialog.showModal(); }
     render();return true;
   }
-  function openTracker() {
+  function openTracker(date) {
     if(!open())return false;
-    const now=new Date();year=now.getFullYear();trackerMonth=0;trackerDay="";
+    const key=activityDayKey(date),now=new Date();year=key?Number(key.slice(0,4)):now.getFullYear();trackerMonth=key?Number(key.slice(5,7)):0;trackerDay=key||"";
     changeMode("tracker");return true;
   }
   function changeMode(next) {

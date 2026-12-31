@@ -94,25 +94,144 @@
       return {date,mood:typeof mood==="string"?mood:"",future:date>today};
     }));
   }
+  // All projections are read-only. Never fill gaps, infer scores, or copy logs.
+  const metrics={mood:"Mood",stress:"Stress",energy:"Energy",physicalTension:"Physical tension",switchingOff:"Switching off",joy:"Joy"};
+  const morningScales={mood:["rough","meh","okay","good","great"],stress:["calm","light","medium","high","overload"]};
+  const moodPalette=Object.values(moods).map(v=>v[1]);
+  const defaultPalette=["#eadce6","#d8bfd0","#ba9eb6","#a47e9e","#775c83"];
+  const readingPalette=["#e6d9cd","#e6c6d3","#caa7bf","#a58ab0","#78658f"];
+  const habitPalette=["#dec6ce","#91ab94","#c3d6c6","#aebfb0","#7f9a85"];
+  const today=()=>key(new Date());
+  const state=()=>window.LifeRPGApp?.getState?.()||{};
+  const validScore=x=>Number.isInteger(x)&&x>=1&&x<=5?x:null;
+  const evening=(root,date,id)=>validScore(root.journal?.entries?.[date]?.personalJournalV1?.evening?.[id]);
+  const morning=(root,date,id)=>{
+    const value=root.journal?.entries?.[date]?.[id]||root.dailyPlanner?.days?.[date]?.checkIn?.[id];
+    const index=morningScales[id]?.indexOf(value)??-1;return index<0?null:index+1;
+  };
+  const monthDates=(year,month)=>Array.from({length:new Date(year,month,0,12).getDate()},(_,i)=>key(new Date(year,month-1,i+1,12)));
+  const yearDates=year=>Array.from({length:12},(_,i)=>monthDates(year,i+1)).flat();
+  const datesForWeek=date=>{const d=new Date(date+"T12:00:00");return Array.from({length:7},(_,i)=>key(new Date(d.getFullYear(),d.getMonth(),d.getDate()+i,12)));};
+  const average=values=>{const actual=values.filter(x=>x!==null);return {count:actual.length,value:actual.length?actual.reduce((a,b)=>a+b,0)/actual.length:null};};
+  function trendData(root,dates,groupMonthly=false,now=today()){
+    const validDates=dates.filter(d=>d<=now);
+    return Object.entries(metrics).map(([id,label])=>{
+      const groups=groupMonthly?Array.from({length:12},(_,i)=>dates.filter(d=>Number(d.slice(5,7))===i+1)):dates.map(d=>[d]);
+      const points=groups.map(group=>{
+        const current=group.filter(d=>d<=now);
+        return {date:group[0],...average(current.map(d=>evening(root,d,id))),morning:average(current.map(d=>morning(root,d,id)))};
+      });
+      return {id,label,...average(validDates.map(d=>evening(root,d,id))),points};
+    });
+  }
+  function chartSVG(row,compare){
+    const W=190,H=78,L=12,R=8,T=7,B=13,n=row.points.length;
+    const x=i=>L+(W-L-R)*(n===1?.5:i/Math.max(1,n-1));
+    const y=v=>T+(5-v)*(H-T-B)/4;
+    const plot=(access,color,dash="")=>{
+      let runs=[],run=[];
+      const dots=[];
+      row.points.forEach((p,i)=>{
+        const v=access(p);if(v===null){if(run.length)runs.push(run);run=[];return;}
+        const px=x(i).toFixed(2),py=y(v).toFixed(2);run.push(px+","+py);
+        dots.push('<circle cx="'+px+'" cy="'+py+'" r="2.4" fill="'+color+'"><title>'+esc(p.date+": "+v.toFixed(1))+'</title></circle>');
+      });
+      if(run.length)runs.push(run);
+      return runs.filter(r=>r.length>1).map(r=>'<polyline points="'+r.join(" ")+'" fill="none" stroke="'+color+'" stroke-width="1.8" '+dash+'/>').join("")+dots.join("");
+    };
+    const grid=[1,3,5].map(v=>'<line x1="'+L+'" x2="'+(W-R)+'" y1="'+y(v)+'" y2="'+y(v)+'" stroke="#ded2ce" stroke-width=".7"/><text x="1" y="'+(y(v)+3)+'" font-size="8" fill="#75636b">'+v+'</text>').join("");
+    return '<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+esc(row.label+" trend, "+row.count+" recorded values")+'">'+grid+(compare&&morningScales[row.id]?plot(p=>p.morning.value,"#758e88",'stroke-dasharray="3 2"'):"")+plot(p=>p.value,"#896c98")+'</svg>';
+  }
+  let compareMorning=false,trendYear=false,pixelMonth=0;
+  function trendsHTML(dates,groupMonthly=false){
+    const rows=trendData(state(),dates,groupMonthly);
+    return '<div class="bj-ny4c-trend-options"><label><input type="checkbox" data-bj-ny4-compare '+(compareMorning?"checked":"")+'> Compare morning (mood / stress)</label></div>'+
+      '<div class="bj-ny4c-trend-grid">'+rows.map(row=>'<section class="bj-ny4c-chart" data-ny4-metric="'+row.id+'"><h3>'+esc(row.label)+'</h3><div class="bj-ny4c-avg"><strong>'+(row.value===null?"—":row.value.toFixed(1)+" / 5")+'</strong><span>'+row.count+' recorded</span></div>'+chartSVG(row,compareMorning)+
+      '<div class="bj-ny4c-axis"><span>'+esc(groupMonthly?"Jan":dates[0]?.slice(5))+'</span><span>'+esc(groupMonthly?"Dec":dates.at(-1)?.slice(5))+'</span></div>'+
+      '<details><summary>Values'+(groupMonthly?" & counts":"")+'</summary><div class="bj-ny4c-values">'+row.points.filter(p=>p.date<=today()).map(p=>'<span>'+esc(groupMonthly?p.date.slice(0,7):p.date.slice(5))+' · '+(p.value===null?"—":p.value.toFixed(groupMonthly?1:0)+(groupMonthly?" ("+p.count+")":""))+(compareMorning&&morningScales[row.id]?" · AM "+(p.morning.value===null?"—":p.morning.value.toFixed(groupMonthly?1:0)+(groupMonthly?" ("+p.morning.count+")":"")):"")+'</span>').join("")+'</div></details></section>').join("")+'</div>'+
+      '<p class="bj-j2-note">Evening scores, 1–5. '+(groupMonthly?"Monthly averages use recorded days only. ":"")+'Gaps are not zero. '+(compareMorning?"Dashed sage = morning; mood and stress only (same five ordered categories). ":"")+'For reflection, not a diagnosis or a performance score.</p>';
+  }
+  const weekRenderCache=new WeakMap();
+  function renderWeekTrends(start){
+    const mount=document.getElementById("bjBookWeekTrends");if(!mount)return;
+    const dates=datesForWeek(start),html=trendsHTML(dates),old=mount.querySelector("details.bj-ny4c-week");
+    const previous=weekRenderCache.get(mount);if(previous?.start===start&&previous.html===html)return;
+    const opened=old?.open??false;
+    weekRenderCache.set(mount,{start,html});
+    mount.innerHTML='<details class="bj-ny4c-week" '+(opened?"open":"")+'><summary>Evening wellbeing · 7 days</summary>'+html+'</details>';
+  }
+  const hex=v=>typeof v==="string"&&/^#[0-9a-f]{6}$/i.test(v);
+  function options(year,habitRange){
+    return [{id:"morning:mood",label:"Morning mood",labels:Object.values(moods).map(v=>v[0]),palette:moodPalette},
+      ...Object.entries(metrics).map(([id,label])=>({id:"evening:"+id,label:"Evening · "+label,labels:["1","2","3","4","5"],palette:defaultPalette})),
+      {id:"reading:pages",label:"Reading · pages",labels:["Other reading / 0 pages","1–25","26–50","51–100","101+"],palette:readingPalette},
+      ...((habitRange?.habits||[]).map(h=>({id:"habit:"+h.id,label:"Habit · "+h.name,labels:["Not done (explicit)","Done"],palette:habitPalette.slice(0,2)})))];
+  }
+  const prefs=()=>state().journal?.pixelPreferencesV1||{};
+  function savePixelPrefs(next){
+    const app=window.LifeRPGApp,root=app?.getState?.(),journal=root?.journal;if(!journal)return false;
+    const old=journal.pixelPreferencesV1;
+    journal.pixelPreferencesV1=next;
+    try{if(app.saveState({source:"journal-pixel-preferences",recoverOnFailure:false,suppressUiRefresh:true})===false)throw Error("save failed");return true;}
+    catch{if(old===undefined)delete journal.pixelPreferencesV1;else journal.pixelPreferencesV1=old;return false;}
+  }
+  const colorsFor=metric=>metric.labels.map((_,i)=>hex(prefs().palettes?.[metric.id]?.[i])?prefs().palettes[metric.id][i]:metric.palette[i]);
+  function pixelData(root,year,metric,habitRange,now=today()){
+    const habit=metric.startsWith("habit:")?habitRange?.habits.find(h=>"habit:"+h.id===metric):null;
+    const reading=metric==="reading:pages"?window.LifeRPGBookJournal?.readingActivity?.(root,year):null;
+    const indices=new Map((habitRange?.days||[]).map((d,i)=>[d,i]));
+    return yearDates(year).map(date=>{
+      let tone=null,caption="No entry",mark="·",future=date>now;
+      if(future)return {date,tone,caption:"Future",mark:"",future};
+      if(metric==="morning:mood"){
+        const v=root.journal?.entries?.[date]?.mood||root.dailyPlanner?.days?.[date]?.checkIn?.mood||"";
+        if(Object.hasOwn(moods,v)){tone=Object.keys(moods).indexOf(v);caption=moods[v][0];mark=caption[0];}
+        else if(v){caption=String(v);mark="?";}
+      }else if(metric.startsWith("evening:")){
+        const v=evening(root,date,metric.slice(8));if(v!==null){tone=v-1;caption=v+" / 5";mark=String(v);}
+      }else if(metric==="reading:pages"){
+        const v=reading?.get(date);if(v?.sessions>0){const pages=v.pages||0;tone=window.LifeRPGBookJournal.pageTone(pages);caption=pages+" page"+(pages===1?"":"s")+" · "+v.sessions+" session"+(v.sessions===1?"":"s");mark=pages?String(pages):"•";}
+      }else if(habit){
+        const v=habit.cells[indices.get(date)];if(v==="done"){tone=1;caption="Done";mark="✓";}else if(v==="incomplete"){tone=0;caption="Not done (explicit)";mark="○";}else if(v==="off"||v==="before"){caption="Not scheduled";mark="–";}
+      }
+      return {date,tone,caption,mark,future};
+    });
+  }
+  function yearNav(year){return '<div class="bj-j2-year-nav"><button type="button" data-bj-j2-year="-1" '+(year<=1901?"disabled":"")+'>‹</button><strong>'+year+'</strong><button type="button" data-bj-j2-year="1" '+(year>=new Date().getFullYear()?"disabled":"")+'>›</button></div>';}
   function pixelsHTML(year){
-    const data=moodYearData(year),now=new Date().getFullYear();
-    const monthLabels=Array.from({length:12},(_,i)=>new Date(year,i,1,12).toLocaleDateString(undefined,{month:"short"}));
-    const cells=Array.from({length:31},(_,index)=>'<tr><th scope="row">'+(index+1)+'</th>'+data.map(month=>{
-      const day=month[index];if(!day)return '<td class="bj-j2-pixel-void"></td>';
-      const known=Object.hasOwn(moods,day.mood),caption=day.future?"Future":known?moods[day.mood][0]:day.mood||"No mood entry";
-      return '<td><button type="button" class="bj-j2-pixel'+(day.future?" is-future":day.mood?" has-mood":"")+'" '+(day.future?"disabled":'data-bj-month-day="'+day.date+'"')+
-        ' style="--pixel:'+(day.future?"#eee8e2":known?moods[day.mood][1]:day.mood?"#c8d0d5":"#fffaf5")+'" aria-label="'+esc(day.date+": "+caption)+'" title="'+esc(day.date+": "+caption)+'">'+(day.future?"":known?esc(moods[day.mood][0][0]):day.mood?"?":"·")+'</button></td>';
-    }).join("")+'</tr>').join("");
-    return '<div class="bj-j2-year-nav"><button type="button" data-bj-j2-year="-1" '+(year<=1901?"disabled":"")+'>‹</button><strong>'+year+'</strong><button type="button" data-bj-j2-year="1" '+(year>=now?"disabled":"")+'>›</button></div>'+
-      '<p class="bj-j2-note">Your existing daily check-in moods. Blank means no entry, not a bad day. Tap a past pixel to open that journal day.</p>'+
-      '<div class="bj-j2-pixels-scroll"><table class="bj-j2-pixels" aria-label="Year in Pixels '+year+'"><thead><tr><th scope="col">Day</th>'+monthLabels.map(m=>'<th scope="col">'+esc(m)+'</th>').join("")+'</tr></thead><tbody>'+cells+'</tbody></table></div>'+
-      '<div class="bj-j2-pixel-legend">'+Object.values(moods).map(([label,color])=>'<span><i style="background:'+color+'"></i>'+label+'</span>').join("")+'<span><i style="background:#fffaf5"></i>No entry</span><span><i style="background:#c8d0d5"></i>Other mood</span></div>';
+    const range=window.LifeRPGHabits?.getJournalTrackerYear?.(year),list=options(year,range),selected=list.find(v=>v.id===prefs().selected)||list[0],palette=colorsFor(selected);
+    const all=pixelData(state(),year,selected.id,range),byDate=new Map(all.map(d=>[d.date,d]));
+    const names=Array.from({length:12},(_,i)=>new Date(year,i,1,12).toLocaleDateString(undefined,{month:"short"}));
+    const optionsHTML='<label class="bj-ny4c-select">Track <select data-bj-ny4-metric>'+list.map(v=>'<option value="'+esc(v.id)+'" '+(v.id===selected.id?"selected":"")+'>'+esc(v.label)+'</option>').join("")+'</select></label>';
+    const controls='<div class="bj-ny4c-pixel-period"><button type="button" data-bj-ny4-pixel-month="0" aria-pressed="'+(!pixelMonth)+'">Full year</button><label>Month <select data-bj-ny4-month-picker><option value="0">Full year</option>'+names.map((n,i)=>'<option value="'+(i+1)+'" '+(pixelMonth===i+1?"selected":"")+'>'+esc(n)+'</option>').join("")+'</select></label></div>';
+    const button=(d,month=false)=>{
+      const color=d.tone===null?(d.future?"#eee8e2":d.mark==="?"?"#c8d0d5":"#fffaf5"):palette[d.tone];
+      const attrs=d.future?"disabled":selected.id==="reading:pages"?'data-bj-ny4-reading-day="'+d.date+'"':selected.id.startsWith("habit:")?'data-bj-ny4-habit-day="'+d.date+'" data-bj-ny4-habit-id="'+esc(selected.id.slice(6))+'"':'data-bj-month-day="'+d.date+'"';
+      return '<button type="button" class="bj-j2-pixel'+(d.future?" is-future":d.tone!==null?" has-mood":"")+'" '+attrs+' style="--pixel:'+color+';--pixel-ink:'+ink(color)+'" aria-label="'+esc(d.date+": "+d.caption)+'" title="'+esc(d.date+": "+d.caption)+'">'+(month?'<span>'+Number(d.date.slice(-2))+'</span><small>'+esc(d.mark)+'</small>':esc(d.mark.length>2?"•":d.mark))+'</button>';
+    };
+    let grid;
+    if(pixelMonth){
+      const days=monthDates(year,pixelMonth),offset=(new Date(year,pixelMonth-1,1,12).getDay()+6)%7;
+      grid='<div class="bj-ny4c-pixel-month">'+["M","T","W","T","F","S","S"].map(s=>'<span>'+s+'</span>').join("")+'<span></span>'.repeat(offset)+days.map(d=>button(byDate.get(d),true)).join("")+'</div>';
+    }else{
+      const cells=Array.from({length:31},(_,i)=>'<tr><th scope="row">'+(i+1)+'</th>'+names.map((_,m)=>{const d=byDate.get(year+"-"+String(m+1).padStart(2,"0")+"-"+String(i+1).padStart(2,"0"));return d?'<td>'+button(d)+'</td>':'<td class="bj-j2-pixel-void"></td>';}).join("")+'</tr>').join("");
+      grid='<div class="bj-j2-pixels-scroll"><table class="bj-j2-pixels" aria-label="Year in Pixels '+year+'"><thead><tr><th scope="col">Day</th>'+names.map((n,i)=>'<th scope="col"><button data-bj-ny4-pixel-month="'+(i+1)+'" type="button">'+esc(n)+'</button></th>').join("")+'</tr></thead><tbody>'+cells+'</tbody></table></div>';
+    }
+    const legend='<div class="bj-j2-pixel-legend">'+selected.labels.map((label,i)=>'<span><i style="background:'+palette[i]+'"></i>'+esc(label)+'</span>').join("")+'<span><i style="background:#fffaf5"></i>No entry</span></div>';
+    const editor='<details class="bj-ny4c-palette"><summary>Customize colors</summary><div class="bj-ny4c-colors">'+selected.labels.map((l,i)=>'<label>'+esc(l)+' <input type="color" data-bj-ny4-color="'+i+'" value="'+palette[i]+'"></label>').join("")+'</div><button type="button" data-bj-ny4-save-colors>Save colors</button> <button type="button" data-bj-ny4-reset-colors>Reset colors</button><small role="status" data-bj-ny4-status></small></details>';
+    const displayed=all.filter(d=>!pixelMonth||Number(d.date.slice(5,7))===pixelMonth),recorded=displayed.filter(d=>d.tone!==null).length;
+    return yearNav(year)+optionsHTML+controls+'<p class="bj-j2-note">'+recorded+' recorded days · Blank means no entry, not a bad day. Tap a date to open its source.</p>'+grid+legend+editor;
+  }
+  function ink(color){
+    const rgb=[1,3,5].map(i=>parseInt(color.slice(i,i+2),16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
+    return .2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2]>.179?"#29232b":"#fff";
   }
   function trackerHTML(month,range){
     const api=window.LifeRPGBulletJournalHabitTracker;
-    const tabs='<div class="bj-j2-tabs" role="group" aria-label="Habit tracker layout">'+[["month","Month grid"],["wheel","Habit wheel"],["pixels","Year in Pixels"]].map(([value,label])=>
+    const tabs='<div class="bj-j2-tabs" role="group" aria-label="Habit tracker layout">'+[["month","Month grid"],["wheel","Habit wheel"],["pixels","Year in Pixels"],["trends","Wellbeing trends"]].map(([value,label])=>
       '<button type="button" data-bj-j2-layout="'+value+'" aria-pressed="'+(mode===value)+'">'+label+'</button>').join("")+'</div>';
     if(mode==="pixels")return tabs+pixelsHTML(pixelYear);
+    if(mode==="trends")return tabs+'<div class="bj-ny4c-pixel-period"><button type="button" data-bj-ny4-trend-year="0" aria-pressed="'+(!trendYear)+'">Month</button><button type="button" data-bj-ny4-trend-year="1" aria-pressed="'+trendYear+'">Year</button></div>'+(trendYear?yearNav(pixelYear):"")+trendsHTML(trendYear?yearDates(pixelYear):monthDates(firstDate(month).getFullYear(),firstDate(month).getMonth()+1),trendYear);
     if(!range||!api)return tabs+'<p class="bj-month-empty">Habits are still loading.</p>';
     const habits=range.habits.filter(h=>h.cells.some(v=>["done","open","incomplete"].includes(v)));
     if(!habits.length)return tabs+'<p class="bj-month-empty">No tracked Habits for this month.</p>';
@@ -135,7 +254,7 @@
   }
   function render(month=book.getMonth()){
     if(!firstDate(month))return false;
-    if(lastMonth!==month){lastMonth=month;pixelYear=firstDate(month).getFullYear();}
+    if(lastMonth!==month){lastMonth=month;pixelYear=firstDate(month).getFullYear();pixelMonth=0;}
     const range=window.LifeRPGHabits?.getJournalTrackerMonth?.(month),data=monthData(month,range);
     const calendar=document.getElementById("bjBookMonthCalendar"),
       collection=document.getElementById("bjBookMonthCollection");
@@ -150,9 +269,33 @@
     if(!view)return;
     view.addEventListener("change",event=>{
       const select=event.target.closest?.("[data-bj-j2-select]");
-      if(select){selectedHabit=select.value;render();}
+      if(select){selectedHabit=select.value;render();return;}
+      if(event.target.matches?.("[data-bj-ny4-compare]")){compareMorning=event.target.checked;if(book.getChapter?.()==="weekly")renderWeekTrends(book.getWeek());else render();return;}
+      if(event.target.matches?.("[data-bj-ny4-month-picker]")){pixelMonth=Number(event.target.value);render();return;}
+      if(event.target.matches?.("[data-bj-ny4-metric]")){
+        const value=event.target.value;if(savePixelPrefs({...prefs(),selected:value}))render();else{event.target.value=prefs().selected||"morning:mood";window.LifeRPGApp?.showToast?.("Could not save tracker selection.");}
+      }
     });
     view.addEventListener("click",event=>{
+      const month=event.target.closest?.("[data-bj-ny4-pixel-month]");
+      if(month){pixelMonth=Number(month.dataset.bjNy4PixelMonth);render();return;}
+      const trend=event.target.closest?.("[data-bj-ny4-trend-year]");
+      if(trend){trendYear=trend.dataset.bjNy4TrendYear==="1";render();return;}
+      const reading=event.target.closest?.("[data-bj-ny4-reading-day]");
+      if(reading){window.LifeRPGBookJournal?.openTracker?.(reading.dataset.bjNy4ReadingDay);return;}
+      const habit=event.target.closest?.("[data-bj-ny4-habit-day]");
+      if(habit){window.LifeRPGHabits?.openFromJournal?.(habit.dataset.bjNy4HabitId,habit.dataset.bjNy4HabitDay);return;}
+      const color=event.target.closest?.("[data-bj-ny4-save-colors],[data-bj-ny4-reset-colors]");
+      if(color){
+        const range=window.LifeRPGHabits?.getJournalTrackerYear?.(pixelYear),list=options(pixelYear,range),selected=list.find(v=>v.id===prefs().selected)||list[0];
+        const palettes={...prefs().palettes},values=[...color.closest("details").querySelectorAll("[data-bj-ny4-color]")].map(x=>x.value);
+        if(color.hasAttribute("data-bj-ny4-reset-colors"))delete palettes[selected.id];
+        else if(values.length===selected.labels.length&&values.every(hex))palettes[selected.id]=values;
+        else return;
+        if(savePixelPrefs({...prefs(),palettes})){render();const d=document.querySelector(".bj-ny4c-palette");if(d)d.open=true;const status=d?.querySelector("[role=status]");if(status)status.textContent="Saved";}
+        else color.closest("details").querySelector("[role=status]").textContent="Could not save colors.";
+        return;
+      }
       const layout=event.target.closest?.("[data-bj-j2-layout]");
       if(layout){mode=layout.dataset.bjJ2Layout;render();return;}
       const year=event.target.closest?.("[data-bj-j2-year]");
@@ -167,5 +310,5 @@
   }
   if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",bind,{once:true});
   else bind();
-  window.LifeRPGBulletJournalMonthly={version:"0.31.4-journalbook6",render,monthData,moodYearData};
+  window.LifeRPGBulletJournalMonthly={version:"0.31.4-ny4c",render,monthData,moodYearData,trendData,pixelData,renderWeekTrends,openTrends:()=>{mode="trends";trendYear=false;render();}};
 })();
