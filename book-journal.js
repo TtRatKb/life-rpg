@@ -820,6 +820,25 @@
       </article>`).join("") || '<p class="bj-empty">Save a favourite character, a scene you keep thinking about, or your thoughts about their personality.</p>'}</div>`;
   }
 
+  // NY2: the existing collections use the same facing-paper frame as Favorites.
+  let chapterSpreadIndex=0,chapterAwardChoices=new Map();
+  function chapterSpread(left,right,{kind="",index=0,count=1}={}){
+    const page=(html,n)=>`<section class="bj-reading-page"><div class="bj-reading-paper-content">${html}</div><span class="bj-reading-number">${n}</span></section>`;
+    return `<div class="bj-reading-shell bj-ny2-shell" data-ny2-chapter="${kind}"><div class="bj-reading-book">${page(left,index*2+1)}${page(right,index*2+2)}</div>${count>1?`<div class="bj-reading-turn"><button type="button" data-bj-ny2-step="-1" ${index===0?"disabled":""}>‹ Previous</button><span>${index+1} / ${count}</span><button type="button" data-bj-ny2-step="1" ${index===count-1?"disabled":""}>Next ›</button></div>`:""}</div>`;
+  }
+  function collectionSpread(title,controls,cards,attr,empty,kind,size=1,cls="bj-entry-list"){
+    const count=Math.max(1,Math.ceil(cards.length/(size*2)));
+    chapterSpreadIndex=Math.max(0,Math.min(count-1,chapterSpreadIndex));
+    const i=chapterSpreadIndex*size*2;
+    const list=(items,first)=>`<div class="${cls}" ${first?attr:""}>${items.join("")|| (first&&!cards.length?`<p>${empty}</p>`:"")}</div>`;
+    return chapterSpread(`<h2>${title}</h2><div class="bj-ny2-search">${controls}<small>${cards.length} matching entries</small></div>${list(cards.slice(i,i+size),true)}`,`<h2>${title}</h2>${list(cards.slice(i+size,i+size*2),false)}`,{kind,index:chapterSpreadIndex,count});
+  }
+  function refreshChapterSearch(input){
+    const key=[...input.attributes].find(a=>a.name.startsWith("data-bj-"))?.name, start=input.selectionStart,end=input.selectionEnd;
+    chapterSpreadIndex=0;render(false);
+    const next=key&&dialog.querySelector("["+key+"]");if(next){next.focus({preventScroll:true});if(next.type==="search"&&start!==null)next.setSelectionRange(start,end);}
+  }
+
   let characterQuery = "";
   function characterCards() {
     const search = characterQuery.trim().toLowerCase();
@@ -837,13 +856,11 @@
       ${arr(character.tags).length ? `<p>${esc(character.tags.join(" · "))}</p>` : ""}
       ${Object.entries(CHARACTER_FIELDS).map(([field, label]) => character[field] ?
         `<h4>${label}</h4><p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(character[field])}</p>` : "").join("")}
-    </article>`).join("") || `<p>${search ? "No matching characters." : "Open a book and use its Characters tab to start your collection."}</p>`;
+    </article>`);
   }
 
   function characterCollection() {
-    return `<h2>Character Collection</h2>
-      <label class="bj-prompt">Find a character<input type="search" data-bj-character-search value="${esc(characterQuery)}" placeholder="Name, book, author or tag…"></label>
-      <div class="bj-entry-list" data-bj-character-cards>${characterCards()}</div>`;
+    return collectionSpread("Character Collection",`<label class="bj-prompt">Find a character<input type="search" data-bj-character-search value="${esc(characterQuery)}" placeholder="Name, book, author or tag…"></label>`,characterCards(),"data-bj-character-cards",characterQuery?"No matching characters.":"Open a book and use its Characters tab to start your collection.","characters");
   }
 
   const IMPORT_MAX=200000;
@@ -1150,10 +1167,10 @@
   function quoteCards(){
     const keyword=quoteQuery.trim().toLowerCase();
     const rows=bookList().flatMap(({book,bookId,record})=>arr(record?.quotes).filter(q=>typeof q?.text==="string"&&q.text.trim()).map(q=>({book,bookId,q}))).filter(({book,q})=>(!quoteFavorites||q.favorite)&&[book.title,book.author,q.text,q.comment,q.position].join(" ").toLowerCase().includes(keyword)).sort((a,b)=>String(b.q.date||"").localeCompare(String(a.q.date||"")));
-    return rows.length?rows.map(({book,bookId,q})=>`<article class="bj-highlight-card" data-highlight-color="${own(HIGHLIGHT_COLORS,q.color)?q.color:"yellow"}"><blockquote>${esc(q.text)}</blockquote>${q.comment?`<p class="bj-margin-preview">${esc(q.comment)}</p>`:""}<div class="bj-highlight-glyphs">${q.favorite?"★ ":""}${arr(q.stickers).filter(k=>own(HIGHLIGHT_STICKERS,k)).map(k=>HIGHLIGHT_STICKERS[k]).join(" ")}</div><button type="button" data-bj-open-quotes="${esc(bookId)}">${esc(book.title)} ↗</button><small>${esc([q.position,q.date,q.source==="kindle"?"Kindle":""].filter(Boolean).join(" · "))}</small></article>`).join(""):"<p>No matching highlights. Add passages in any book's journal.</p>";
+    return rows.map(({book,bookId,q})=>`<article class="bj-highlight-card" data-highlight-color="${own(HIGHLIGHT_COLORS,q.color)?q.color:"yellow"}"><blockquote>${esc(q.text)}</blockquote>${q.comment?`<p class="bj-margin-preview">${esc(q.comment)}</p>`:""}<div class="bj-highlight-glyphs">${q.favorite?"★ ":""}${arr(q.stickers).filter(k=>own(HIGHLIGHT_STICKERS,k)).map(k=>HIGHLIGHT_STICKERS[k]).join(" ")}</div><button type="button" data-bj-open-quotes="${esc(bookId)}">${esc(book.title)} ↗</button><small>${esc([q.position,q.date,q.source==="kindle"?"Kindle":""].filter(Boolean).join(" · "))}</small></article>`);
   }
   function quoteCollection(){
-    return `<h2>Quote collection</h2><div class="bj-tools"><label>Search highlights<input type="search" data-bj-quote-query value="${esc(quoteQuery)}" placeholder="Book, passage or margin note…"></label><label class="bj-highlight-favorite"><input type="checkbox" data-bj-quote-favorites ${quoteFavorites?"checked":""}> Favourites only</label></div><div class="bj-quote-list" data-bj-quote-cards>${quoteCards()}</div>`;
+    return collectionSpread("Quote Collection",`<label>Search highlights<input type="search" data-bj-quote-query value="${esc(quoteQuery)}" placeholder="Book, passage or margin note…"></label><label class="bj-highlight-favorite"><input type="checkbox" data-bj-quote-favorites ${quoteFavorites?"checked":""}> Favourites only</label>`,quoteCards(),"data-bj-quote-cards","No matching highlights. Add passages in any book's journal.","collection",1,"bj-quote-list");
   }
   // Personal selections store references, not duplicate reviews or cover files.
   // Highlights retain their existing canonical favorite flag.
@@ -1320,7 +1337,9 @@
     else if(moodPicker==="photo")picker='<label>Choose an image from your device<input data-bj-mood-file type="file" accept="image/png,image/jpeg,image/webp,image/gif"></label><small>Photos are compressed for your existing save. The original file is untouched.</small>';
     else if(moodPicker==="note")picker='<label>Your note<textarea data-bj-mood-note maxlength="400" placeholder="A thought, a vibe, a little memory…"></textarea></label><button type="button" data-bj-mood-add-note>Add note</button>';
     else picker='<button type="button" data-bj-mood-shared>Creative Assets</button><div class="bj-mood-stickers">'+Object.keys(MOOD_STICKERS).map(k=>'<button type="button" data-bj-mood-sticker="'+k+'" aria-label="'+k+'">'+(MOOD_STICKERS[k]||"Washi")+'</button>').join("")+'</div>';
-    return '<div class="bj-mood-shell"><header class="bj-mood-heading"><div><h2>'+esc(book?book.title+" · Mood Board":"My Reading Mood Board")+'</h2>'+(moodBookId?'<button type="button" data-bj-mood-general>All books mood board ↗</button>':"")+'</div><label>Paper<select data-bj-mood-paper>'+Object.entries(MOOD_PAPERS).map(([k,l])=>'<option value="'+k+'" '+(board.paper===k?"selected":"")+'>'+l+'</option>').join("")+'</select></label></header><div class="bj-mood-layout"><div class="bj-mood-canvas" data-bj-mood-stage data-paper="'+(own(MOOD_PAPERS,board.paper)?board.paper:"linen")+'">'+(items.length?"":'<div class="bj-mood-empty"><span>✦</span><p>A little space for the stories you love.</p><small>Add your first cover, photo or quote.</small></div>')+items.map(i=>moodCard(root,i)).join("")+'</div><aside class="bj-mood-sidebar"><div data-bj-mood-tools>'+moodTools(board)+'</div><h3>Add to board</h3><div class="bj-mood-tabs">'+tabs.map(([k,l])=>'<button type="button" data-bj-mood-picker="'+k+'" aria-pressed="'+(moodPicker===k)+'">'+l+'</button>').join("")+'</div>'+picker+'</aside></div><div class="bj-mood-status" role="status">'+esc(moodFeedback)+(moodLoading?" Preparing photo…":"")+(moodRetry?' <button type="button" data-bj-mood-retry>Retry save</button>':"")+'</div></div>';
+    const left='<header class="bj-mood-heading"><div><h2>'+esc(book?book.title+" · Mood Board":"My Reading Mood Board")+'</h2>'+(moodBookId?'<button type="button" data-bj-mood-general>All books mood board ↗</button>':"")+'</div><label>Paper<select data-bj-mood-paper>'+Object.entries(MOOD_PAPERS).map(([k,l])=>'<option value="'+k+'" '+(board.paper===k?"selected":"")+'>'+l+'</option>').join("")+'</select></label></header><div class="bj-mood-canvas" data-bj-mood-stage data-paper="'+(own(MOOD_PAPERS,board.paper)?board.paper:"linen")+'">'+(items.length?"":'<div class="bj-mood-empty"><span>✦</span><p>A little space for the stories you love.</p><small>Add your first cover, photo or quote.</small></div>')+items.map(i=>moodCard(root,i)).join("")+'</div>';
+    const right='<aside class="bj-mood-sidebar"><h2>Scrapbook tools</h2><div data-bj-mood-tools>'+moodTools(board)+'</div><h3>Add to board</h3><div class="bj-mood-tabs">'+tabs.map(([k,l])=>'<button type="button" data-bj-mood-picker="'+k+'" aria-pressed="'+(moodPicker===k)+'">'+l+'</button>').join("")+'</div>'+picker+'</aside><div class="bj-mood-status" role="status">'+esc(moodFeedback)+(moodLoading?" Preparing photo…":"")+(moodRetry?' <button type="button" data-bj-mood-retry>Retry save</button>':"")+'</div>';
+    return chapterSpread(left,right,{kind:"mood"});
   }
   function moodEnter(bookId=null){
     if(!canLeave())return;
@@ -1535,7 +1554,9 @@
   function awardStatus(){return `<p role="status" data-bj-award-feedback>${esc(awardFeedback)}</p>${awardRetry?'<button type="button" data-bj-award-retry>Retry local save</button>':""}`;}
   function awardsPage(){
     const root=app.getState();awardHeader(root);
-    return `<div class="bj-section-heading"><div><h2>${year} Book Awards</h2><p>Your reading favourites, chosen by you. Rated candidates appear first; any eligible finished read can win. Save each choice separately. Character awards use saved character profiles.</p></div>${yearPicker(root)}</div>${awardStatus()}<div class="bj-award-grid">${AWARDS.map(a=>awardCard(root,a)).join("")}</div>`;
+    const count=Math.ceil(AWARDS.length/4),grid=defs=>`<div class="bj-award-grid">${defs.map(a=>awardCard(root,a)).join("")}</div>`;
+    chapterSpreadIndex=Math.max(0,Math.min(count-1,chapterSpreadIndex));const i=chapterSpreadIndex*4;
+    return chapterSpread(`<h2>${year} Book Awards</h2><div class="bj-ny2-search">${yearPicker(root)}<small>Choose your winners and save each choice separately.</small></div>${awardStatus()}${grid(AWARDS.slice(i,i+2))}`,`<h2>More favourites</h2>${grid(AWARDS.slice(i+2,i+4))}`,{kind:"awards",index:chapterSpreadIndex,count});
   }
   function saveAward(category,button){
     const root=app.getState();
@@ -1551,6 +1572,7 @@
     }
     awardRetry=app.saveState({source:"book-journal-awards"})===false;
     awardFeedback=awardRetry?"Local save failed. Retry or export your progress.":"Award choices saved locally.";
+    if(category)chapterAwardChoices.delete(category);
     const pending=[...dialog.querySelectorAll("[data-bj-award-choice]")].filter(el=>el.dataset.bjAwardChoice!==category).map(el=>[el.dataset.bjAwardChoice,el.value]);
     app.renderAll?.();render(false);
     for(const [key,value] of pending){const el=[...dialog.querySelectorAll("[data-bj-award-choice]")].find(el=>el.dataset.bjAwardChoice===key);if(el&&[...el.options].some(o=>o.value===value))el.value=value;}
@@ -1640,20 +1662,25 @@
       right=`<h2>Monthly reading</h2>${trackerTotals(stats,readDays)}${trackerDayDetails(root,trackerDay,days.get(trackerDay))}
         <h3>Finished this month</h3><div class="bj-track-covers">${stats.finished.map(b=>`<button type="button" data-bj-open="${esc(b.id)}" aria-label="Read journal for ${esc(b.title)}">${cover(b)}<small>${esc(b.title)}</small></button>`).join("")||"<p>No dated finishes yet.</p>"}</div>`;
     }
-    const nav=`<nav class="bj-reading-register" aria-label="Reading tracker registers"><button type="button" data-bj-track-month="0" aria-pressed="${trackerMonth===0}">Year</button>${["Jan","Apr","Jul","Oct"].map((l,i)=>`<button type="button" data-bj-track-month="${i*3+1}">${l}</button>`).join("")}</nav>`;
+    const nav=`<nav class="bj-reading-register bj-track-register" aria-label="Reading tracker registers">${Array.from({length:13},(_,m)=>`<button type="button" data-bj-track-month="${m}" aria-pressed="${trackerMonth===m}" aria-label="${m?monthName(m):"Full year"}">${m?monthName(m).slice(0,3):"Year"}</button>`).join("")}</nav>`;
     return `<div class="bj-reading-shell bj-track-shell"><div class="bj-track-controls">${yearPicker(root)}<label>Month<select data-bj-track-period><option value="0">Full year</option>${Array.from({length:12},(_,i)=>`<option value="${i+1}" ${trackerMonth===i+1?"selected":""}>${monthName(i+1)}</option>`).join("")}</select></label><button type="button" data-bj-mode="wrapped">Reading statistics ↗</button></div><div class="bj-reading-book">${page(left,trackerMonth?trackerMonth*2+1:1)}${page(right,trackerMonth?trackerMonth*2+2:2)}${nav}</div><div class="bj-reading-turn"><button type="button" data-bj-track-step="-1">‹ ${trackerMonth?"Previous month":"Previous year"}</button><button type="button" data-bj-track-month="0">${trackerMonth?"Year overview":"Full year"}</button><button type="button" data-bj-track-step="1">${trackerMonth?"Next month":"Next year"} ›</button></div></div>`;
   }
   function wrapped() {
     const root=app.getState(),w=readingStats(root,year,wrappedMonth),months=Array.from({length:12},(_,i)=>readingStats(root,year,i+1)),max=Math.max(1,...months.map(m=>m.completedReads));
     awardHeader(root);
     const dnf=dnfTags(root);
-    return `<div class="bj-section-heading"><div><h2>${wrappedMonth?monthName(wrappedMonth)+" "+year:year+" in stories"}</h2><p>Your reading memories, one page at a time.</p></div>${yearPicker(root)}<label>Period<select data-bj-month><option value="0">Full year</option>${months.map((m,i)=>`<option value="${i+1}" ${wrappedMonth===i+1?"selected":""}>${monthName(i+1)}</option>`).join("")}</select></label></div>
+    const overview=`<div class="bj-section-heading"><div><h2>${wrappedMonth?monthName(wrappedMonth)+" "+year:year+" in stories"}</h2></div>${yearPicker(root)}<label>Period<select data-bj-month><option value="0">Full year</option>${months.map((m,i)=>`<option value="${i+1}" ${wrappedMonth===i+1?"selected":""}>${monthName(i+1)}</option>`).join("")}</select></label></div>
       <div class="bj-wrapped-stats">${[[w.completedReads,"Finished reads"],[w.rereads,"Rereads"],[w.finished.length,"Distinct finished titles"],[w.pages,"Pages logged"],[w.minutes,"Listening minutes"],[w.chapters,"Chapters logged"],[w.volumes,"Volumes logged"],[w.logs,"Reading sessions"],[w.authors.length,"Known authors"],[w.average===null?"—":w.average.toFixed(2),"Average rating / 5"]].map(([n,label])=>`<div><strong>${n.toLocaleString("en")}</strong><span>${label}</span></div>`).join("")}</div>
       <section class="bj-wrap-panel"><h3>Your year in books</h3><div class="bj-month-chart">${months.map((m,i)=>`<button type="button" data-bj-month-button="${i+1}" aria-pressed="${wrappedMonth===i+1}" aria-label="${monthName(i+1)}: ${m.completedReads} finished reads"><strong>${m.completedReads}</strong><span class="bj-month-track"><i style="height:${100*m.completedReads/max}%"></i></span><small>${monthName(i+1).slice(0,3)}</small></button>`).join("")}</div><small>Select a month to explore it.</small></section>
-      <section class="bj-wrap-panel"><h3>Cover memories</h3><div class="bj-cover-wall">${w.finished.length?w.finished.map(book=>`<button type="button" data-bj-open="${esc(book.id)}">${cover(book)}<small>${esc(book.title)}</small></button>`).join(""):"<p>No finished reads in this period yet.</p>"}</div></section>
+      `;
+    const memories=`<h2>Cover memories</h2><section class="bj-wrap-panel"><h3>Finished reads</h3><div class="bj-cover-wall">${w.finished.length?w.finished.map(book=>`<button type="button" data-bj-open="${esc(book.id)}">${cover(book)}<small>${esc(book.title)}</small></button>`).join(""):"<p>No finished reads in this period yet.</p>"}</div></section>
       ${wrappedMonth?awardCard(root,monthlyAward(wrappedMonth)):""}${awardStatus()}
-      <div class="bj-wrap-grid"><section class="bj-wrap-panel"><h3>Rating distribution</h3>${rankBars(w.ratingBins)}</section><section class="bj-wrap-panel"><h3>Most-read authors</h3>${rankBars(w.authors)}</section><section class="bj-wrap-panel"><h3>Tags &amp; enjoyment</h3>${rankBars(w.tags,true)}<small>Ratings describe your tagged reads, not a causal relationship.</small></section><section class="bj-wrap-panel"><h3>Character types</h3>${rankBars(w.characters,true)}</section></div>
-      <h3>Highest rated finished reads</h3><div class="bj-shelf">${w.rated.slice(0,10).map(({book,score})=>`<button class="bj-shelf-card" data-bj-open="${esc(book.id)}">${cover(book)}<span><strong>${esc(book.title)}</strong><small>★ ${score} / 5</small></span></button>`).join("")||"<p>No rated finished reads yet.</p>"}</div><section class="bj-wrap-panel"><h3>Books set aside · all time</h3><p>${dnf.count} current DNF entries. Tags describe these books, not necessarily why you stopped reading.</p>${rankBars(dnf.tags)}</section><p>Based on retained Library logs, recorded completed rounds and current journal ratings. Cover and rating summaries count distinct titles. Deleted logs and rereads before this feature may not be represented. DNF dates are not recorded reliably, so no dated DNF claims are made.</p>`;
+      `;
+    const insights=`<h2>Reading insights</h2><div class="bj-wrap-grid"><section class="bj-wrap-panel"><h3>Rating distribution</h3>${rankBars(w.ratingBins)}</section><section class="bj-wrap-panel"><h3>Most-read authors</h3>${rankBars(w.authors)}</section><section class="bj-wrap-panel"><h3>Tags &amp; enjoyment</h3>${rankBars(w.tags,true)}<small>Ratings describe your tagged reads, not a causal relationship.</small></section><section class="bj-wrap-panel"><h3>Character types</h3>${rankBars(w.characters,true)}</section></div>
+      `;
+    const ratings=`<h2>Highest rated finished reads</h2>${awardRetry?awardStatus():""}<div class="bj-shelf">${w.rated.slice(0,10).map(({book,score})=>`<button class="bj-shelf-card" data-bj-open="${esc(book.id)}">${cover(book)}<span><strong>${esc(book.title)}</strong><small>★ ${score} / 5</small></span></button>`).join("")||"<p>No rated finished reads yet.</p>"}</div><section class="bj-wrap-panel"><h3>Books set aside · all time</h3><p>${dnf.count} current DNF entries. Tags describe these books, not necessarily why you stopped reading.</p>${rankBars(dnf.tags)}</section><p>Based on retained Library logs, recorded completed rounds and current journal ratings. Cover and rating summaries count distinct titles. Deleted logs and rereads before this feature may not be represented. DNF dates are not recorded reliably, so no dated DNF claims are made.</p>`;
+    const index=Math.max(0,Math.min(1,chapterSpreadIndex));chapterSpreadIndex=index;
+    return chapterSpread(index?insights:overview,index?ratings:memories,{kind:"wrapped",index,count:2});
   }
   const ADVENTURE_TASKS = [
     ["dragons","🐉","Through the Dragon's Gate","Read a book featuring dragons."],
@@ -1837,25 +1864,27 @@
     return seriesGroups(app.getState()).filter(g=>[g.name,g.author].join(" ").toLowerCase().includes(query)).map(g=>{
       const note=seriesNote(app.getState(),g.key);
       return `<button type="button" class="bj-shelf-card" data-bj-series-open="${esc(g.key)}">${cover(g.volumes[0]||{})}<span><strong>${esc(g.name)}</strong><small>${esc(g.author||"Unknown author")}</small><small>${g.finished}/${g.total||g.volumes.length} ${g.total?"finished":"tracked finished"}${note?.rating?" · ★ "+esc(note.rating):""}</small></span></button>`;
-    }).join("")||"<p>No matching series. Add series names to books in the Library to get started.</p>";
+    });
   }
   function seriesPage() {
     const root=app.getState(), group=seriesGroups(root).find(g=>g.key===seriesSelected);
-    if(!group)return `<h2>Series Journal</h2><label class="bj-prompt">Find a series<input data-bj-series-search type="search" value="${esc(seriesSearch)}" placeholder="Series or author…"></label><div class="bj-shelf" data-bj-series-cards>${seriesCards()}</div>`;
+    if(!group)return collectionSpread("Series Journal",`<label class="bj-prompt">Find a series<input data-bj-series-search type="search" value="${esc(seriesSearch)}" placeholder="Series or author…"></label>`,seriesCards(),"data-bj-series-cards","No matching series. Add series names to books in the Library to get started.","series",3,"bj-shelf");
     const note=seriesNote(root,group.key)||{};
     const total=Math.max(group.total,group.volumes.length,1);
     const average=group.ratings.length?(group.ratings.reduce((a,b)=>a+b,0)/group.ratings.length).toFixed(2):null;
-    return `<button type="button" data-bj-series-back>← All series</button>
-      <header class="bj-book-header" data-theme="sage">${cover(group.volumes[0]||{})}<div><h2>${esc(group.name)}</h2><p>${esc(group.author||"Unknown author")}</p>
+    const left=`<button type="button" data-bj-series-back>← All series</button>
+      <header class="bj-book-header" data-theme="rose">${cover(group.volumes[0]||{})}<div><h2>${esc(group.name)}</h2><p>${esc(group.author||"Unknown author")}</p>
       <p>${group.finished} / ${group.total||group.volumes.length} ${group.total?"finished":"tracked finished"}</p><progress max="${total}" value="${group.finished}" aria-label="Series reading progress"></progress>
       <p>${group.next?"Next tracked read: "+esc(group.next.title):"No unfinished tracked volumes"} · ${group.unowned} tracked not owned</p>
       ${group.total>group.volumes.length?`<p>${group.total-group.volumes.length} additional volumes not tracked (based on configured total).</p>`:""}
       ${average?`<small>Average book rating: ★ ${average} / 5 (${group.ratings.length} rated)</small>`:""}</div></header>
       <h3>Volumes</h3><div class="bj-shelf">${group.volumes.map(book=>`<button type="button" class="bj-shelf-card" data-bj-open="${esc(book.id)}">${cover(book)}<span><strong>${book.seriesNumber?"#"+esc(book.seriesNumber)+" · ":""}${esc(book.title)}</strong><small>${esc(book.status)} · ${book.ownership==="owned"?"Owned":book.ownership==="unowned"?"Not owned":"Ownership unknown"}</small>${val(find(String(book.id),root)?.ratings?.overall)!==null?`<small>★ ${val(find(String(book.id),root)?.ratings?.overall)} / 5</small>`:""}</span></button>`).join("")||"<p>No currently tracked volumes. Your series notes are still here.</p>"}</div>
-      <div class="bj-paper-grid"><label>My series rating<select data-bj-series-rating>${choices(val(note.rating),"rating")}</select></label>
+      `;
+    const right=`<h2>Series notes</h2><div class="bj-paper-grid"><label>My series rating<select data-bj-series-rating>${choices(val(note.rating),"rating")}</select></label>
       <label>Publication status<select data-bj-series-publication>${[["","Unknown"],["ongoing","Ongoing"],["completed","Completed"]].map(([value,label])=>`<option value="${value}" ${(note.publication||"")===value?"selected":""}>${label}</option>`).join("")}</select></label></div>
       <label class="bj-prompt">Series notes<textarea data-bj-series-notes rows="7" maxlength="30000" placeholder="Theories, character development, favourite moments…">${esc(note.notes||"")}</textarea></label>
       <button type="button" data-bj-series-save>Save series journal</button><p role="status" data-bj-series-feedback>${esc(seriesMessage)}</p>`;
+    return chapterSpread(left,right,{kind:"series-detail"});
   }
   function selectSeries(key) {
     if(seriesDirty&&!canLeave())return;
@@ -1886,8 +1915,8 @@
     if(!dialog)return;
     const main=content();
     const prevScroll=main.scrollTop;
-    dialog.classList.toggle("bj-mood-mode",mode==="mood");
-    dialog.classList.toggle("bj-reading-mode",mode==="index"||mode==="tracker"||mode==="adventure"||mode==="favorites"||mode==="detail");
+    dialog.classList.remove("bj-mood-mode");
+    dialog.classList.toggle("bj-reading-mode",["index","tracker","adventure","favorites","detail","mood","collection","characters","series","wrapped","awards"].includes(mode));
     const reviewRows=mode==="detail"?(reviewBrowse?filteredReviews():journalRows()):[],reviewI=reviewRows.findIndex(r=>r.bookId===draft?.bookId);
     const reviewNav=reviewI<0?"":`<button type="button" data-bj-review-step="-1" ${reviewI===0?"disabled":""}>‹ Previous review</button><button type="button" data-bj-review-step="1" ${reviewI===reviewRows.length-1?"disabled":""}>Next review ›</button>`;
     dialog.querySelector("[data-bj-nav]").innerHTML=mode==="detail"?`<button type="button" data-bj-mode="index">← Reading Journal</button>${reviewNav}<button type="button" data-bj-mode="shelf">Bookshelf</button>${tabs.map(([k,label])=>`<button type="button" data-bj-tab="${k}" aria-pressed="${tab===k}">${label}</button>`).join("")}` :[["index","Reading Journal"],["shelf","All journal entries"],["favorites","My Favourites"],["mood","Mood Board"],["collection","Quote collection"],["characters","Character Collection"],["series","Series Journal"],["adventure","Reading Challenges"],["tracker","Reading Tracker"],["wrapped","Reading Wrapped"],["awards","Book Awards"]].map(([k,label])=>`<button type="button" data-bj-mode="${k}" aria-pressed="${mode===k}">${label}</button>`).join("");
@@ -1896,6 +1925,7 @@
       const book=currentBook();
       main.innerHTML=tab==="memory"?memoryPage():`<div class="bj-reading-shell bj-editor-shell"><div class="bj-reading-book"><section class="bj-reading-page"><div class="bj-reading-paper-content"><header class="bj-book-header" data-theme="${draft.theme}">${cover(book)}<div><span class="bj-kicker">${esc(book.kind||"book")} · ${esc(book.status||"archived")}</span><h2>${esc(book.title)}</h2><p>${esc(book.author||"")}</p>${favoriteControls(book,draft.bookId)}${book.startedAt||book.finishedAt?`<small>${[book.startedAt,book.finishedAt].filter(Boolean).map(d=>new Date(d).toLocaleDateString()).join(" – ")}</small>`:""}</div></header><button type="button" data-bj-tab="memory">← Read my pages</button></div></section><section class="bj-reading-page"><div class="bj-reading-paper-content"><div class="bj-page">${({ratings,tags:tagPage,thoughts,import:importPage,notes:()=>entries("notes"),quotes:()=>entries("quotes"),history:readingHistoryPage,characters:characterEditor,scrapbook,rewards:rewardPage})[tab]()}</div></div></section></div></div>`;
     }else main.innerHTML=mode==="index"?readingIndex():mode==="tracker"?readingTracker():mode==="favorites"?favoritesPage():mode==="mood"?moodPage():mode==="collection"?quoteCollection():mode==="wrapped"?wrapped():mode==="awards"?awardsPage():mode==="characters"?characterCollection():mode==="adventure"?adventurePage():mode==="series"?seriesPage():shelf();
+    if(mode==="wrapped"||mode==="awards")for(const el of dialog.querySelectorAll("[data-bj-award-choice]")){const value=chapterAwardChoices.get(el.dataset.bjAwardChoice);if(value!==undefined&&[...el.options].some(o=>o.value===value))el.value=value;}
     dialog.querySelector("[data-bj-footer]").hidden=mode!=="detail";
     dialog.querySelector("[data-bj-cancel-edit]").hidden=tab==="memory";dialog.querySelector("[data-bj-save-read]").hidden=tab==="memory";
     if(mode==="detail"&&tab==="memory")layoutReadingBook();
@@ -1922,7 +1952,7 @@
     if(next==="mood")return moodEnter();
     if((mode==="detail"||seriesDirty||moodRetry)&&!canLeave())return;
     if(!["index","shelf","collection","characters","series","adventure","tracker","wrapped","awards","favorites"].includes(next))return;
-    seriesDirty=false;if(next==="series")seriesSelected="";if(next==="favorites"){favoriteTab="home";favoritePage=0;favoritePick=false;favoriteQuery="";}if(next==="adventure"){challengeTab="home";challengePage=0;challengePick=null;challengeQuery="";challengeAll=false;}
+    chapterSpreadIndex=0;chapterAwardChoices.clear();seriesDirty=false;if(next==="series")seriesSelected="";if(next==="favorites"){favoriteTab="home";favoritePage=0;favoritePick=false;favoriteQuery="";}if(next==="adventure"){challengeTab="home";challengePage=0;challengePick=null;challengeQuery="";challengeAll=false;}
     mode=next;draft=null;reviewBrowse=false;dirty=false;retry=false;render();
   }
   function close() {if(!canLeave())return false;dialog.close();draft=null;dirty=false;retry=false;seriesDirty=false;return true;}
@@ -1930,7 +1960,7 @@
     const t=e.target,d=t.dataset;
     if(mode==="mood"&&d.bjMoodSearch!==undefined){moodQuery=t.value;dialog.querySelector("[data-bj-mood-candidates]").innerHTML=moodCandidates(app.getState());return;}
     if(mode==="mood"&&d.bjMoodRange!==undefined){const node=[...dialog.querySelectorAll("[data-bj-mood-piece]")].find(n=>n.dataset.bjMoodPiece===moodSelected);if(node){if(d.bjMoodRange==="width")node.style.width=t.value+"%";else if(d.bjMoodRange==="opacity"){const img=node.querySelector("img");if(img)img.style.opacity=t.value;}else node.style.transform="translate(-50%,-50%) rotate("+t.value+"deg)";}return;}
-    if(d.bjQuoteQuery!==undefined||d.bjQuoteFavorites!==undefined){if(d.bjQuoteQuery!==undefined)quoteQuery=t.value;else quoteFavorites=t.checked;dialog.querySelector("[data-bj-quote-cards]").innerHTML=quoteCards();return;}
+    if(d.bjQuoteQuery!==undefined||d.bjQuoteFavorites!==undefined){if(d.bjQuoteQuery!==undefined)quoteQuery=t.value;else quoteFavorites=t.checked;refreshChapterSearch(t);return;}
     if(d.bjClippingText!==undefined){clippingText=t.value;clippingPreview=null;clippingGroup="";clippingMessage="";const apply=dialog.querySelector("[data-bj-clipping-apply]");if(apply)apply.disabled=true;const select=dialog.querySelector("[data-bj-clipping-group]");if(select)select.disabled=true;return;}
     if(d.bjClippingGroup!==undefined){clippingGroup=t.value;render(false);return;}
     if(d.bjCategory!==undefined&&own(JOURNAL_CATEGORIES,d.bjCategory)){
@@ -1942,16 +1972,17 @@
     if(d.bjSearch!==undefined){query=t.value;dialog.querySelector("[data-bj-shelf]").innerHTML=shelfCards();return;}
     if(d.bjFilter!==undefined){tagFilter=t.value;dialog.querySelector("[data-bj-shelf]").innerHTML=shelfCards();return;}
     if(mode==="favorites"&&d.bjFavoriteSearch!==undefined){favoriteQuery=t.value;dialog.querySelector("[data-bj-favorite-candidates]").innerHTML=favoriteCandidateMarkup(app.getState(),favoriteTab);return;}
-    if(d.bjYear!==undefined){year=Number(t.value);trackerDay="";awardFeedback="";render();return;}
+    if(d.bjAwardChoice!==undefined){chapterAwardChoices.set(d.bjAwardChoice,t.value);return;}
+    if(d.bjYear!==undefined){chapterAwardChoices.clear();chapterSpreadIndex=0;year=Number(t.value);trackerDay="";awardFeedback="";render();return;}
     if(mode==="adventure"&&(d.bjChallengeSearch!==undefined||d.bjChallengeAll!==undefined)){if(d.bjChallengeSearch!==undefined)challengeQuery=t.value;else challengeAll=t.checked;const root=app.getState(),task=challengeTasks(adventureState(root),challengeTab).find(t=>t.key===challengePick);if(task)dialog.querySelector("[data-bj-challenge-candidates]").innerHTML=challengeCandidatesMarkup(root,task);return;}
     if(d.bjTrackPeriod!==undefined){trackerMonth=Number(t.value);trackerDay="";render();return;}
-    if(d.bjMonth!==undefined){wrappedMonth=Number(t.value);awardFeedback="";render();return;}
+    if(d.bjMonth!==undefined){chapterAwardChoices.clear();chapterSpreadIndex=0;wrappedMonth=Number(t.value);awardFeedback="";render();return;}
     if(d.bjCharacterSearch!==undefined){
       characterQuery=t.value;
-      dialog.querySelector("[data-bj-character-cards]").innerHTML=characterCards();
+      refreshChapterSearch(t);
       return;
     }
-    if(d.bjSeriesSearch!==undefined){seriesSearch=t.value;dialog.querySelector("[data-bj-series-cards]").innerHTML=seriesCards();return;}
+    if(d.bjSeriesSearch!==undefined){seriesSearch=t.value;refreshChapterSearch(t);return;}
     if(mode==="series"&&(d.bjSeriesRating!==undefined||d.bjSeriesPublication!==undefined||d.bjSeriesNotes!==undefined)){seriesDirty=true;return;}
     if(!draft)return;
     if(d.bjTagSearch!==undefined&&own(STARTER_TAGS,d.bjTagSearch)){tagSearch[d.bjTagSearch]=t.value;dialog.querySelector(`[data-bj-tag-chips="${d.bjTagSearch}"]`).innerHTML=tagChips(d.bjTagSearch);return;}
@@ -2001,6 +2032,7 @@
     const b=e.target.closest("button");if(!b)return;
     const d=b.dataset;
     if(dialog.querySelector(".bj-inline-editor")&&!b.closest(".bj-inline-editor")){dialog.querySelector("[data-bj-inline-source]").focus();return;}
+    if(d.bjNy2Step!==undefined){for(const el of dialog.querySelectorAll("[data-bj-award-choice]"))chapterAwardChoices.set(el.dataset.bjAwardChoice,el.value);chapterSpreadIndex+=Number(d.bjNy2Step);render();return;}
     if(d.bjInlineUndo!==undefined)return undoLocalEdit();
     if(d.bjMoodBook!==undefined)return moodEnter(d.bjMoodBook);
     if(mode==="mood"&&Object.keys(d).some(k=>k.startsWith("bjMood")))return moodClick(d);
@@ -2054,7 +2086,7 @@
       draft=normalized(record,draft.bookId,book);dirty=false;tagDraftPool={};importPreview=null;importText="";importError="";resetClippings();
       tab="memory";render();return;
     }
-    if(d.bjMonthButton!==undefined){wrappedMonth=Number(d.bjMonthButton);awardFeedback="";render(false);return;}
+    if(d.bjMonthButton!==undefined){chapterAwardChoices.clear();chapterSpreadIndex=0;wrappedMonth=Number(d.bjMonthButton);awardFeedback="";render(false);return;}
     if((mode==="wrapped"||mode==="awards")&&d.bjAwardSave!==undefined)return saveAward(d.bjAwardSave,b);
     if((mode==="wrapped"||mode==="awards")&&d.bjAwardRetry!==undefined)return saveAward(null,b);
     if(mode==="series"){

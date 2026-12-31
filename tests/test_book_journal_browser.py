@@ -145,6 +145,74 @@ class BookJournalBrowserTests(unittest.TestCase):
         self.assertEqual("true",p.locator('[data-library-view="shelf"]').get_attribute("aria-pressed"))
         self.assertEqual(0,self.count())
 
+    def test_ny2_chapters_and_twelve_months(self):
+        p=self.page
+        p.set_viewport_size({"width":1440,"height":900})
+        p.locator("[data-bj-close]").click()
+        p.evaluate("""() => {
+          const s=LifeRPGApp.getState(), y=new Date().getFullYear();
+          s.bookLibrary.items[0].series="Example Saga";s.bookLibrary.items[0].seriesNumber=1;
+          s.bookLibrary.items[1].series="Example Saga";s.bookLibrary.items[1].seriesNumber=2;
+          s.bookLibrary.logs.push({id:"ny2-reading",bookId:"m",date:y+"-12-03",pages:1});
+          s.bookJournalV1={entries:[{bookId:"m",book:{title:"Synthetic Manga"},quotes:Array.from({length:5},(_,i)=>({id:"q"+i,text:"Memory "+i,comment:"A margin note",favorite:i===4})),characters:[{id:"hero",name:"Example Hero",whyILoveThem:"Kindness"},{id:"friend",name:"Example Friend",personality:"Curious"}]}],moodBoards:[{bookId:null,paper:"rose",items:[{id:"note",kind:"note",text:"A cosy story",x:50,y:45,width:40,angle:-3,color:"rose"}]}]};
+          LifeRPGApp.saveState();LifeRPGBookJournal.open();
+        }""")
+        out=os.environ.get("UX_QA_DIR")
+        if out:pathlib.Path(out).mkdir(parents=True,exist_ok=True)
+        def snap(name):
+            if out:p.screenshot(path=str(pathlib.Path(out)/("ny2-"+name+".png")),animations="disabled")
+        def frame():
+            pages=p.locator(".bj-reading-book>.bj-reading-page")
+            self.assertEqual(2,pages.count())
+            left,right=pages.nth(0).bounding_box(),pages.nth(1).bounding_box()
+            self.assertAlmostEqual(left["width"],right["width"],delta=2)
+            self.assertAlmostEqual(left["x"]+left["width"],right["x"],delta=2)
+            self.assertTrue(p.locator("[data-bj-content]").evaluate("el=>el.scrollWidth<=el.clientWidth+1"))
+        for mode in ("mood","collection","characters","series","wrapped","awards"):
+            p.locator(f"[data-bj-nav] [data-bj-mode={mode}]").click()
+            frame();snap(mode)
+            if mode=="mood":
+                self.assertIn("A cosy story",p.locator("[data-bj-mood-stage]").inner_text())
+                self.assertTrue(p.locator("[data-bj-mood-picker=note]").is_visible())
+            elif mode=="collection":
+                p.locator("[data-bj-ny2-step='1']").click()
+                p.locator("[data-bj-ny2-step='1']").click()
+                self.assertIn("Memory 4",p.locator("[data-bj-content]").inner_text())
+                p.locator("[data-bj-quote-query]").fill("Memory 1")
+                self.assertIn("Memory 1",p.locator("[data-bj-quote-cards]").inner_text())
+            elif mode=="series":
+                p.locator("[data-bj-series-open]").click()
+                frame();snap("series-detail")
+                self.assertTrue(p.locator("[data-bj-series-notes]").is_visible())
+            elif mode=="wrapped":
+                p.locator("[data-bj-ny2-step='1']").click()
+                self.assertIn("Rating distribution",p.locator("[data-bj-content]").inner_text())
+                snap("wrapped-insights")
+            elif mode=="awards":
+                p.locator("[data-bj-award-choice=book]").select_option(index=1)
+                chosen=p.locator("[data-bj-award-choice=book]").input_value()
+                p.locator("[data-bj-ny2-step='1']").click()
+                p.locator("[data-bj-ny2-step='1']").click()
+                self.assertTrue(p.locator("[data-bj-award-choice=addictive]").is_visible())
+                p.locator("[data-bj-ny2-step='-1']").click()
+                p.locator("[data-bj-ny2-step='-1']").click()
+                self.assertEqual(chosen,p.locator("[data-bj-award-choice=book]").input_value())
+        p.locator("[data-bj-nav] [data-bj-mode=tracker]").click()
+        frame();snap("tracker-year")
+        tabs=p.locator(".bj-track-register button")
+        self.assertEqual(13,tabs.count())
+        self.assertEqual(list(range(13)),tabs.evaluate_all("els=>els.map(e=>Number(e.dataset.bjTrackMonth))"))
+        for month in range(1,13):
+            p.locator(f".bj-track-register [data-bj-track-month='{month}']").click()
+            self.assertEqual("true",p.locator(f".bj-track-register [data-bj-track-month='{month}']").get_attribute("aria-pressed"))
+        snap("tracker-december")
+        p.locator(".bj-track-day[data-page-tone='1']").click()
+        self.assertIn("1 pages",p.locator(".bj-track-day-detail").inner_text())
+        p.set_viewport_size({"width":390,"height":844})
+        self.assertTrue(p.locator(".bj-track-register [data-bj-track-month='12']").is_visible());snap("mobile-tracker")
+        p.locator("[data-bj-nav] [data-bj-mode=mood]").click()
+        self.assertTrue(p.locator("[data-bj-content]").evaluate("el=>el.scrollWidth<=el.clientWidth+1"));snap("mobile-mood")
+
     def test_calendar_tracker_and_backdated_reading(self):
         p=self.page
         day=p.evaluate("""() => {
