@@ -932,11 +932,12 @@
     const entry=entryFor(activeDay), extras=extraValues(activeDay);
     const overview=paginateOverview(paperGroups(activeDay));
     const nativeLabels={gratitude:"Gratitude",smallWin:"Tiny wins & things I’m proud of",hardThing:"Something that felt difficult"};
-    const rows=[{id:"reflection",field:"onMyMind",label:"Notes & thoughts",text:noteFor(activeDay)},...PROMPTS.map(([field,,label])=>({id:"prompts",field:nativeLabels[field]?field:undefined,label:field==="yearQuestion"?(journal.reflectionPromptFor?.(field,activeDay)||entry.yearQuestionPrompt||label):(nativeLabels[field]||label),text:entry[field]})),{id:"thought",label:"Thought Untangler",text:entry.thoughtUntangler},...EXTRA_FIELDS.map((field,i)=>({id:"extras",field:field==="happyMomentsText"?"glimmers":undefined,label:["Focus for today","Today I will…","Little glimmers · happy moments"][i],text:extras[field]})),...(writing?.readingRows(entry)||[]).map(row=>({...row,id:"writing"}))].filter(row=>String(row.text||"").trim());
+    const hasEvening=Boolean(entry.personalJournalV1?.evening||Object.keys(entry.personalJournalV1?.sections||{}).length);
+    const rows=[{id:"reflection",...(hasEvening?{field:"onMyMind",label:"Notes & thoughts"}:{}),text:noteFor(activeDay)},...PROMPTS.map(([field,,label])=>({id:"prompts",field:nativeLabels[field]?field:undefined,label:field==="yearQuestion"?(journal.reflectionPromptFor?.(field,activeDay)||entry.yearQuestionPrompt||label):(nativeLabels[field]||label),text:entry[field]})),{id:"thought",label:"Thought Untangler",text:entry.thoughtUntangler},...EXTRA_FIELDS.map((field,i)=>({id:"extras",field:field==="happyMomentsText"?"glimmers":undefined,label:["Focus for today","Today I will…","Little glimmers · happy moments"][i],text:extras[field]})),...(writing?.readingRows(entry)||[]).map(row=>({...row,id:"writing"}))].filter(row=>String(row.text||"").trim());
     let ordered=design()?.ordered(activeDay,"right",rows)||rows;
     const layout=design()?.get?.(activeDay)?.layout?.right;
     const defaultLayout=!layout||layout.every((r,i)=>r.id===["reflection","prompts","thought","extras","writing"][i]&&r.size==="normal");
-    if(defaultLayout&&ordered.some(row=>row.field&&row.id!=="reflection")){
+    if(defaultLayout&&hasEvening){
       const order=["evening","gratitude","glimmers","smallWin","selfCare","selfCompassion","moodReflection","energySources","energyDrains","hardThing","lifeBeyondWork","protectingMyPeace","lettingGo","lookingForward","onMyMind"];
       const priority=row=>order.includes(row.field)?order.indexOf(row.field):order.length;
       ordered=ordered.slice().sort((a,b)=>priority(a)-priority(b));

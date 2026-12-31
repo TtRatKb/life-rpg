@@ -414,3 +414,11 @@
 @media(max-width:700px){.bj-writing-dialog.bj-evening-book-dialog{padding:9px}.bj-evening-paper{box-shadow:none!important;padding:12px}.bj-evening-paper .bj-evening-grid,.bj-evening-paper .bj-evening-notes{grid-template-columns:repeat(2,minmax(0,1fr))}.bj-evening-paper-title img{width:38px;height:42px}.bj-evening-turn button:last-child{margin-left:0}.bj-evening-turn button{padding:7px}.bj-evening-paper .bj-evening-scale h3{min-height:0}}
 @media(max-width:360px){.bj-evening-paper .bj-evening-grid{grid-template-columns:minmax(0,1fr)}}
 #bjBookDailySpread #bjPersonalReader .bj-ny4-note :is(p,li){color:#433739}
+.bj-evening-paper .bj-writing-field{margin:0}
+.bj-evening-paper .bj-evening-ends{gap:3px;overflow-wrap:normal;word-break:normal}
+.bj-evening-paper [data-evening-field=hardThing]{grid-column:1/-1}
+@media(max-width:700px){
+ .bj-evening-book-dialog .bj-writing-header h2{flex:1 1 100%;font-size:1.26rem}
+ .bj-evening-paper .bj-evening-ends{font-size:.66rem;gap:3px}
+ .bj-evening-paper .bj-evening-scale{padding:7px 5px}
+}
