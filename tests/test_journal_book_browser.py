@@ -765,6 +765,11 @@ class JournalBookBrowserTests(unittest.TestCase):
         self.assertEqual(p.locator(month+' .bj-j2-pixel[data-bj-month-day="2020-02-29"]').count(),1)
         p.set_viewport_size({"width":390,"height":844})
         self.assertTrue(p.locator(month+" .bj-j2-pixels-scroll").evaluate("el=>el.clientWidth<=innerWidth"))
+        p.locator(month+' [data-bj-ny4-metric]').select_option("evening:joy")
+        p.locator(month+' .bj-ny4c-palette summary').click()
+        p.locator(month+' [data-bj-ny4-color="1"]').fill("#9b769d")
+        p.locator(month+' [data-bj-ny4-save-colors]').click()
+        self.assertEqual(p.evaluate("LifeRPGApp.getState().journal.pixelPreferencesV1.palettes['evening:joy'][1]"),"#9b769d")
         p.reload(wait_until="domcontentloaded")
         p.add_style_tag(content="#mobileCloudGate{display:none!important}")
         p.evaluate("LifeRPGBulletJournalBook.openMonth('2020-04-01')")
@@ -772,6 +777,12 @@ class JournalBookBrowserTests(unittest.TestCase):
         self.assertIn("state-done",cell("2020-04-20",month).get_attribute("class"))
         self.assertEqual(ids,p.evaluate("LifeRPGHabits.getCompletions().map(c=>c.id)"))
         self.assertEqual("Keep my original entry",p.evaluate("LifeRPGApp.getState().journal.entries['2020-04-20'].bookNote"))
+        p.locator(month+' [data-bj-j2-layout=pixels]').click()
+        self.assertEqual(p.locator(month+' [data-bj-ny4-metric]').input_value(),"evening:joy")
+        p.locator(month+' .bj-ny4c-palette summary').click()
+        self.assertEqual(p.locator(month+' [data-bj-ny4-color="1"]').input_value(),"#9b769d")
+        # No write or reward for viewing and selecting a previously persisted palette.
+        self.assertEqual(before,p.evaluate("JSON.stringify(LifeRPGApp.getState().rewardLedger.events)"))
 
     def test_ux4_native_home_and_habit_matrix(self):
         p=self.page

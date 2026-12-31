@@ -146,7 +146,7 @@
   function trendsHTML(dates,groupMonthly=false){
     const rows=trendData(state(),dates,groupMonthly);
     return '<div class="bj-ny4c-trend-options"><label><input type="checkbox" data-bj-ny4-compare '+(compareMorning?"checked":"")+'> Compare morning (mood / stress)</label></div>'+
-      '<div class="bj-ny4c-trend-grid">'+rows.map(row=>'<section class="bj-ny4c-chart" data-ny4-metric="'+row.id+'"><h3>'+esc(row.label)+'</h3><div class="bj-ny4c-avg"><strong>'+(row.value===null?"—":row.value.toFixed(1)+" / 5")+'</strong><span>'+row.count+' recorded</span></div>'+chartSVG(row,compareMorning)+
+      '<div class="bj-ny4c-trend-grid">'+rows.map(row=>'<section class="bj-ny4c-chart" data-ny4-metric="'+row.id+'"><h3>'+esc(row.label)+'</h3><div class="bj-ny4c-avg"><strong>'+(row.value===null?"—":"Avg "+row.value.toFixed(1)+" / 5")+'</strong><span>'+row.count+' recorded</span></div>'+chartSVG(row,compareMorning)+
       '<div class="bj-ny4c-axis"><span>'+esc(groupMonthly?"Jan":dates[0]?.slice(5))+'</span><span>'+esc(groupMonthly?"Dec":dates.at(-1)?.slice(5))+'</span></div>'+
       '<details><summary>Values'+(groupMonthly?" & counts":"")+'</summary><div class="bj-ny4c-values">'+row.points.filter(p=>p.date<=today()).map(p=>'<span>'+esc(groupMonthly?p.date.slice(0,7):p.date.slice(5))+' · '+(p.value===null?"—":p.value.toFixed(groupMonthly?1:0)+(groupMonthly?" ("+p.count+")":""))+(compareMorning&&morningScales[row.id]?" · AM "+(p.morning.value===null?"—":p.morning.value.toFixed(groupMonthly?1:0)+(groupMonthly?" ("+p.morning.count+")":"")):"")+'</span>').join("")+'</div></details></section>').join("")+'</div>'+
       '<p class="bj-j2-note">Evening scores, 1–5. '+(groupMonthly?"Monthly averages use recorded days only. ":"")+'Gaps are not zero. '+(compareMorning?"Dashed sage = morning; mood and stress only (same five ordered categories). ":"")+'For reflection, not a diagnosis or a performance score.</p>';
@@ -163,7 +163,7 @@
   const hex=v=>typeof v==="string"&&/^#[0-9a-f]{6}$/i.test(v);
   function options(year,habitRange){
     return [{id:"morning:mood",label:"Morning mood",labels:Object.values(moods).map(v=>v[0]),palette:moodPalette},
-      ...Object.entries(metrics).map(([id,label])=>({id:"evening:"+id,label:"Evening · "+label,labels:["1","2","3","4","5"],palette:defaultPalette})),
+      ...Object.entries(metrics).map(([id,label])=>({id:"evening:"+id,label:"Evening · "+label,labels:["1","2","3","4","5"].map((n,i)=>{const meta=window.LifeRPGPersonalWriting?.EVENING?.[id];return meta&&i===0?n+" · "+meta[2]:meta&&i===4?n+" · "+meta[3]:n;}),palette:defaultPalette})),
       {id:"reading:pages",label:"Reading · pages",labels:["Other reading / 0 pages","1–25","26–50","51–100","101+"],palette:readingPalette},
       ...((habitRange?.habits||[]).map(h=>({id:"habit:"+h.id,label:"Habit · "+h.name,labels:["Not done (explicit)","Done"],palette:habitPalette.slice(0,2)})))];
   }
@@ -203,7 +203,7 @@
     const all=pixelData(state(),year,selected.id,range),byDate=new Map(all.map(d=>[d.date,d]));
     const names=Array.from({length:12},(_,i)=>new Date(year,i,1,12).toLocaleDateString(undefined,{month:"short"}));
     const optionsHTML='<label class="bj-ny4c-select">Track <select data-bj-ny4-metric>'+list.map(v=>'<option value="'+esc(v.id)+'" '+(v.id===selected.id?"selected":"")+'>'+esc(v.label)+'</option>').join("")+'</select></label>';
-    const controls='<div class="bj-ny4c-pixel-period"><button type="button" data-bj-ny4-pixel-month="0" aria-pressed="'+(!pixelMonth)+'">Full year</button><label>Month <select data-bj-ny4-month-picker><option value="0">Full year</option>'+names.map((n,i)=>'<option value="'+(i+1)+'" '+(pixelMonth===i+1?"selected":"")+'>'+esc(n)+'</option>').join("")+'</select></label></div>';
+    const controls='<div class="bj-ny4c-pixel-period"><label>Period <select data-bj-ny4-month-picker><option value="0">Full year</option>'+names.map((n,i)=>'<option value="'+(i+1)+'" '+(pixelMonth===i+1?"selected":"")+'>'+esc(n)+'</option>').join("")+'</select></label></div>';
     const button=(d,month=false)=>{
       const color=d.tone===null?(d.future?"#eee8e2":d.mark==="?"?"#c8d0d5":"#fffaf5"):palette[d.tone];
       const attrs=d.future?"disabled":selected.id==="reading:pages"?'data-bj-ny4-reading-day="'+d.date+'"':selected.id.startsWith("habit:")?'data-bj-ny4-habit-day="'+d.date+'" data-bj-ny4-habit-id="'+esc(selected.id.slice(6))+'"':'data-bj-month-day="'+d.date+'"';

@@ -233,12 +233,6 @@ class NY1(unittest.TestCase):
             page.locator("#bjBookWeekTrends > details > summary").click()
             self.assertIn("1 recorded",page.locator("#bjBookWeekTrends [data-ny4-metric=mood]").inner_text())
             if capture:page.locator("#bjBookWeekTrends").screenshot(path=str(out/"ny4c-week-trends.png"),animations="disabled")
-            page.reload(wait_until="domcontentloaded")
-            page.wait_for_function("window.LifeRPGBulletJournalMonthly && window.LifeRPGBulletJournalBook")
-            page.evaluate("LifeRPGBulletJournalBook.openMonth('2020-04-01')")
-            month.locator("[data-bj-j2-layout=pixels]").click()
-            self.assertEqual(month.locator("[data-bj-ny4-metric]").input_value(),"evening:mood")
-            self.assertIn("#9b769d",month.locator("[data-bj-month-day='2020-04-19']").get_attribute("style"))
             self.assertEqual(errors, [])
             browser.close()
 
