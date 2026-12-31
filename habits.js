@@ -1803,6 +1803,11 @@
     const year=date.getFullYear(),month=date.getMonth();
     return trackerDays(Array.from({length:new Date(year,month+1,0,12).getDate()},(_,i)=>formatDateKey(new Date(year,month,i+1,12))));
   }
+  function getJournalTrackerYear(year){
+    if(!Number.isInteger(year)||year<1900||year>9999)return {days:[],habits:[],count:0};
+    const count=Math.round((Date.UTC(year+1,0,1)-Date.UTC(year,0,1))/86400000);
+    return trackerDays(Array.from({length:count},(_,i)=>formatDateKey(new Date(year,0,i+1,12))));
+  }
   function trackerDays(days){
     const start=days[0],end=days[days.length-1],current=todayKey(),store=habitState();
     const habits=store.items.filter(habit=>habit&&habit.id).map(habit=>{
@@ -1863,7 +1868,7 @@
     completeFromJournal,
     getHabits: () => habitState().items.map(item => ({ ...item })),
     getCompletions: () => habitState().completions.map(item => ({ ...item })),
-    getJournalTrackerWeek,getJournalTrackerMonth,setDayStatus,toggleDayStatus,
+    getJournalTrackerWeek,getJournalTrackerMonth,getJournalTrackerYear,setDayStatus,toggleDayStatus,
     isCompletionCorrected:(id,date)=>Boolean(dayOverride(habitState(),id,date)),
     // Read-only companion candidates reuse the exact Habit schedule/period checks.
     getDueForCompanion: (dateKey = todayKey()) => habitState().items
