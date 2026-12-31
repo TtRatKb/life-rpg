@@ -268,3 +268,38 @@
 .bj-j5-decor-row img,.bj-j5-decor-edit img{width:46px;height:34px;object-fit:contain;max-width:100%}
 .bj-j5-decor-edit{display:flex;align-items:center;gap:8px}
 @media(max-width:780px){#view-bullet-journal .bj-book-collections-spread{grid-template-columns:minmax(0,1fr);padding:4px}#view-bullet-journal .bj-book-collections-spread .bj-book-page-inner{padding:15px}.bj-j5-paper{padding:8px}.bj-j5-square{min-height:75px}}
+
+/* NY4e · a quiet, dated reflection album; original notes stay in Daily. */
+.bj-ny4e-paper{--reflection-tint:#f3e5e5;--reflection-edge:#d8b8bf;min-width:0;color:#59464c;overflow-wrap:anywhere}
+.bj-ny4e-gold{--reflection-tint:#f6eddb;--reflection-edge:#d9c6a2}
+.bj-ny4e-sage{--reflection-tint:#e9eee4;--reflection-edge:#b7c8b3}
+.bj-ny4e-lilac{--reflection-tint:#eee6f0;--reflection-edge:#cbb6d1}
+.bj-ny4e-heading{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:7px;margin-bottom:16px}
+.bj-ny4e-heading h2{font:400 1.65rem/1.2 "DM Serif Display",Georgia,serif;margin:0 0 5px}
+.bj-ny4e-heading p{font-size:.82rem;margin:0;color:#76616a}
+.bj-ny4e-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 10px;margin-bottom:17px}
+.bj-ny4e-filters label{display:grid;gap:3px;min-width:0;font:600 .77rem/1.4 Quicksand,system-ui,sans-serif}
+.bj-ny4e-category{grid-column:1/-1}
+#view-bullet-journal .bj-ny4e-filters select{box-sizing:border-box;width:100%;min-width:0;min-height:36px;border:1px solid #d5b9ba;border-radius:6px;padding:5px 8px;background:#fffaf6;color:#60444e;font:500 .85rem Quicksand,system-ui,sans-serif}
+.bj-ny4e-title{display:flex;align-items:center;gap:9px;border-bottom:1px solid var(--reflection-edge);padding:4px 0 7px}
+.bj-ny4e-title span{font-size:1.55rem;color:#836b76}
+.bj-ny4e-title h3{margin:0;font:400 1.45rem/1.25 "DM Serif Display",Georgia,serif}
+.bj-ny4e-count{margin:7px 0 11px;font-size:.78rem;color:#75616a}
+.bj-ny4e-notes{display:grid;gap:11px}
+.bj-ny4e-note{min-width:0;padding:12px;border:1px solid var(--reflection-edge);background:var(--reflection-tint);border-radius:8px;box-shadow:0 1px 2px #58434b0a}
+.bj-ny4e-note header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:5px;border-bottom:1px solid var(--reflection-edge);padding-bottom:7px;margin-bottom:9px}
+.bj-ny4e-note time{font:600 .81rem/1.4 Quicksand,system-ui,sans-serif;color:#654f58}
+#view-bullet-journal #bjJ5Content .bj-ny4e-note button{padding:5px 8px;font-size:.75rem}
+.bj-ny4e-words{min-width:0;font:400 .93rem/1.6 Quicksand,system-ui,sans-serif}
+.bj-ny4e-words+.bj-ny4e-words{border-top:1px dashed var(--reflection-edge);margin-top:10px;padding-top:8px}
+.bj-ny4e-words h4{font:600 .83rem Quicksand,system-ui,sans-serif;margin:0 0 6px}
+.bj-ny4e-text{white-space:pre-wrap;overflow-wrap:anywhere;min-width:0}
+.bj-ny4e-text .journal-markdown{margin:0 0 5px;font:inherit;color:inherit;max-width:100%;overflow-wrap:anywhere}
+.bj-ny4e-text :is(h1,h2,h3,h4,h5,h6).journal-markdown{font-weight:700;font-size:1rem}
+.bj-ny4e-text+.bj-ny4e-text{margin-top:7px}
+.bj-ny4e-empty{padding:16px;border:1px dashed var(--reflection-edge);border-radius:8px;background:#f9f4ed;color:#6b5962;font-size:.86rem}
+.bj-ny4e-pages{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:12px}
+#view-bullet-journal #bjJ5Content .bj-ny4e-pages button:disabled{opacity:.5;cursor:default}
+.bj-ny4e-check{display:flex;gap:9px;align-items:center;margin:10px 0}
+.bj-ny4e-check input{flex:0 0 auto;accent-color:#927b9b}
+@media(max-width:420px){.bj-ny4e-note{padding:10px}.bj-ny4e-heading h2{font-size:1.45rem}}
