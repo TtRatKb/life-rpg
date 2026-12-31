@@ -1,4 +1,4 @@
-const CACHE_NAME = "life-rpg-v0.31.4-ny4d";
+const CACHE_NAME = "life-rpg-v0.31.4-ny4e";
 const ASSET_CACHE_NAME = "life-rpg-assets-v6";
 const MAX_RUNTIME_ASSETS = 96;
 const CORE = [
@@ -194,12 +194,12 @@ const CORE = [
 
 
   "./bullet-journal-monthly.css?v=0.31.4-ny4d",
-  "./bullet-journal-collections.css?v=0.31.4-j5",
+  "./bullet-journal-collections.css?v=0.31.4-ny4e",
   "./bullet-journal-habit-tracker.css?v=0.31.4-j2",
   "./bullet-journal-daily-tracker.css?v=0.31.4-atelier-preview1",
   "./weekly-review.js?v=0.31.4ag",
   "./manifest.webmanifest?v=0.30.3a",
-  "./pwa.js?v=0.31.4-ny4d",
+  "./pwa.js?v=0.31.4-ny4e",
   "./focus-dock.css?v=0.31.4dz16",
   "./focus-dock.js?v=0.31.4dz50c",
   "./visual-performance.js?v=0.31.4-ui12",
@@ -263,7 +263,7 @@ const CORE = [
   "./bullet-journal-book.js?v=0.31.4-ny4d",
   "./bullet-journal-monthly.js?v=0.31.4-ny4d",
   "./bullet-journal-collections.js?v=0.31.4-j5",
-  "./journal-custom-collections.js?v=1",
+  "./journal-custom-collections.js?v=0.31.4-ny4e",
   "./story-engine.js?v=0.31.4-kirishima-hero1",
   "./bakugo-visual-map.js?v=0.31.4-bakugo-hero-seven1",
   "./kirishima-visual-map.js?v=0.31.4-kirishima-hero1",

@@ -77,14 +77,95 @@
     else return "";
     return '<section class="bj-j5-block"><header><h3>'+esc(b.title)+'</h3><div>'+tools+'</div></header>'+body+'</section>';
   }
+  // NY4e: read-only pages projected from the canonical daily journal.
+  // Only visibility preferences are persisted; never copy reflection text.
+  const REFLECTIONS=Symbol("reflections");
+  const reflectionSpecs=[
+    {id:"gratitude",title:"Gratitude",mark:"♡",tone:"rose",fields:["gratitude"]},
+    {id:"glimmers",title:"Little glimmers",mark:"✧",tone:"gold",fields:["glimmers"]},
+    {id:"wins",title:"Quiet victories",mark:"☆",tone:"rose",fields:["smallWin"]},
+    {id:"energy",title:"Energy sources & drains",mark:"❧",tone:"sage",fields:["energySources","energyDrains"]},
+    {id:"forward",title:"Looking forward",mark:"☾",tone:"lilac",fields:["lookingForward"]},
+    {id:"life",title:"Life beyond work",mark:"❀",tone:"sage",fields:["lifeBeyondWork"]}
+  ];
+  const nativeFields={gratitude:e=>e.gratitude,glimmers:e=>e.dailySpreadV1?.happyMomentsText,smallWin:e=>e.smallWin};
+  const reflectionLabels={energySources:"What filled me",energyDrains:"What drained me"};
+  const localDate=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");
+  const currentDate=()=>localDate(new Date());
+  const validDay=d=>typeof d==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&localDate(new Date(d+"T12:00:00"))===d;
+  const textValues=v=>(Array.isArray(v)?v:[v]).filter(x=>typeof x==="string"&&x.trim());
+  function reflectionEntries(root,id,year=null,month=null,now=currentDate()){
+    const spec=reflectionSpecs.find(x=>x.id===id);if(!spec)return [];
+    return Object.entries(obj(root.journal?.entries)).filter(([d])=>validDay(d)&&d<=now&&(!year||d.slice(0,4)===String(year))&&(!month||d.slice(5,7)===String(month).padStart(2,"0")))
+      .sort(([a],[b])=>b.localeCompare(a)).flatMap(([date,raw])=>{
+        const entry=obj(raw),groups=spec.fields.map(field=>{
+          // Native fields are authoritative, including an explicit deletion.
+          const value=Object.hasOwn(nativeFields,field)?nativeFields[field](entry):entry.personalJournalV1?.sections?.[field];
+          return {field,values:textValues(value)};
+        }).filter(x=>x.values.length);
+        return groups.length?[{date,groups}]:[];
+      });
+  }
+  const hiddenReflections=root=>reflectionSpecs.map(x=>x.id).filter(id=>arr(root.journal?.reflectionCollectionsV1?.hidden).includes(id));
+  function saveReflectionVisibility(root,expected,hidden){
+    if(ROOT()!==root||!root.journal||JSON.stringify(root.journal.reflectionCollectionsV1??null)!==expected)return false;
+    const old=root.journal.reflectionCollectionsV1;
+    root.journal.reflectionCollectionsV1={...obj(old),hidden:reflectionSpecs.map(x=>x.id).filter(id=>hidden.includes(id))};
+    try{if(app.saveState({source:"journal-reflection-collections",recoverOnFailure:false,suppressUiRefresh:true})!==false)return true;}catch{}
+    if(old===undefined)delete root.journal.reflectionCollectionsV1;else root.journal.reflectionCollectionsV1=old;
+    return false;
+  }
+  let reflectionId="gratitude",reflectionYear=null,reflectionMonth="",reflectionPage=0;
+  const reflectionPageSize=6;
+  function reflectionYears(root,now){
+    const years=new Set([now.slice(0,4)]);
+    for(const spec of reflectionSpecs)for(const row of reflectionEntries(root,spec.id,null,null,now))years.add(row.date.slice(0,4));
+    return [...years].sort().reverse();
+  }
+  const reflectionMarkup=new WeakMap();
+  function paintReflections(content,html){
+    if(reflectionMarkup.get(content)===html&&content.firstElementChild?.classList.contains("bj-ny4e-paper"))return;
+    content.innerHTML=html;reflectionMarkup.set(content,html);
+  }
+  function renderReflections(content){
+    if(!content)return;
+    const root=ROOT(),now=currentDate(),years=reflectionYears(root,now),hidden=hiddenReflections(root),visible=reflectionSpecs.filter(x=>!hidden.includes(x.id));
+    if(!years.includes(reflectionYear))reflectionYear=now.slice(0,4);
+    if(!visible.some(x=>x.id===reflectionId)){reflectionId=visible[0]?.id||"";reflectionPage=0;}
+    const spec=visible.find(x=>x.id===reflectionId);
+    const header='<header class="bj-ny4e-heading"><div><h2>Moments worth keeping</h2><p>From your own daily reflections, without writing anything twice.</p></div>'+action("reflection-settings","Choose collections")+'</header>';
+    if(!spec){paintReflections(content,'<article class="bj-ny4e-paper">'+header+'<p class="bj-ny4e-empty">Your reflection collections are hidden. Your original notes are still in your Daily Journal.</p></article>');return;}
+    const rows=reflectionEntries(root,spec.id,reflectionYear,reflectionMonth,now),pages=Math.max(1,Math.ceil(rows.length/reflectionPageSize));
+    reflectionPage=Math.max(0,Math.min(reflectionPage,pages-1));
+    const monthNames=[["","Whole year"],...Array.from({length:12},(_,i)=>[String(i+1).padStart(2,"0"),new Date(2020,i,1).toLocaleDateString(undefined,{month:"long"})])];
+    const orderedOptions=(pairs,current)=>pairs.map(([k,v])=>'<option value="'+esc(k)+'" '+(k===current?"selected":"")+'>'+esc(v)+'</option>').join("");
+    const controls='<div class="bj-ny4e-filters"><label class="bj-ny4e-category">Collection<select data-ny4e-filter="category">'+options(Object.fromEntries(visible.map(x=>[x.id,x.title])),spec.id)+'</select></label>'+
+      '<label>Year<select data-ny4e-filter="year">'+orderedOptions(years.map(y=>[y,y]),reflectionYear)+'</select></label>'+
+      '<label>Month<select data-ny4e-filter="month">'+orderedOptions(monthNames,reflectionMonth)+'</select></label></div>';
+    const cards=rows.slice(reflectionPage*reflectionPageSize,(reflectionPage+1)*reflectionPageSize).map(row=>{
+      const date=new Date(row.date+"T12:00:00").toLocaleDateString(undefined,{day:"numeric",month:"long",year:"numeric"});
+      return '<article class="bj-ny4e-note" data-ny4e-date="'+row.date+'"><header><time datetime="'+row.date+'">'+esc(date)+'</time>'+action("reflection-source","Open day ↗",'data-date="'+row.date+'" aria-label="Open journal for '+esc(date)+'"')+'</header>'+
+        row.groups.map(group=>'<section class="bj-ny4e-words" data-ny4e-field="'+group.field+'">'+(reflectionLabels[group.field]?'<h4>'+reflectionLabels[group.field]+'</h4>':"")+group.values.map(v=>'<div class="bj-ny4e-text">'+markdown(v)+'</div>').join("")+'</section>').join("")+'</article>';
+    }).join("");
+    const pageNav=pages>1?'<nav class="bj-ny4e-pages" aria-label="Collection pages">'+action("reflection-prev","‹ Previous",reflectionPage===0?"disabled":"")+'<span>'+ (reflectionPage+1)+' / '+pages+'</span>'+action("reflection-next","Next ›",reflectionPage===pages-1?"disabled":"")+'</nav>':"";
+    paintReflections(content,'<article class="bj-ny4e-paper bj-ny4e-'+spec.tone+'">'+header+controls+'<div class="bj-ny4e-title"><span aria-hidden="true">'+spec.mark+'</span><h3>'+spec.title+'</h3></div>'+
+      '<p class="bj-ny4e-count">'+rows.length+' '+(rows.length===1?"dated note":"dated notes")+'</p>'+
+      '<div class="bj-ny4e-notes">'+(cards||'<p class="bj-ny4e-empty">Nothing written in this collection for the selected period. There is no need to fill it.</p>')+'</div>'+pageNav+'</article>');
+  }
+  function reflectionSettings(){
+    const root=ROOT(),expected=JSON.stringify(root.journal?.reflectionCollectionsV1??null),hidden=hiddenReflections(root);
+    dialog("Choose reflection collections",'<p>Show only the collections you want to revisit. Hiding a collection does not change any original note.</p>'+reflectionSpecs.map(spec=>'<label class="bj-ny4e-check"><input type="checkbox" data-ny4e-visible="'+spec.id+'" '+(hidden.includes(spec.id)?"":"checked")+'> '+spec.title+'</label>').join(""),d=>saveReflectionVisibility(root,expected,[...d.querySelectorAll("[data-ny4e-visible]:not(:checked)")].map(x=>x.dataset.ny4eVisible)));
+  }
   function render(){
     const nav=$("bjJ5Navigator"),content=$("bjJ5Content"),index=$("bjBookCollectionsIndex"),legacy=$("bjBookCollectionsContent");if(!nav||!content)return;
-    const page=find(selected);if(selected!=="home"&&selected!=="media"&&!page)selected="home";
+    const page=find(selected);if(selected!=="home"&&selected!=="media"&&selected!==REFLECTIONS&&!page)selected="home";
     const media=selected==="media";index.hidden=!media;legacy.hidden=!media;content.hidden=media;
     $("bjCollectionLegacyHeading").hidden=!media;document.querySelector(".bj-j5-legacy-title").hidden=!media;
     nav.innerHTML='<div class="bj-j5-index">'+action("home","Collection desk",'aria-current="'+(selected==="home"?"page":"false")+'"')+action("media","Reading & Media",'aria-current="'+(media?"page":"false")+'"')+
+      action("reflections","Reflection collections",'aria-current="'+(selected===REFLECTIONS?"page":"false")+'"')+
       data().map(p=>action("select",esc(p.title),idAttr("page",p.id)+' aria-current="'+(selected===p.id?"page":"false")+'"')).join("")+action("new","+ New collection")+'</div>';
     if(media)return;
+    if(selected===REFLECTIONS){renderReflections(content);return;}
     if(!page){content.innerHTML='<div class="bj-j5-home"><h2>Make a little corner of your own</h2><div class="bj-j5-templates">'+Object.entries(templates).map(([id,t])=>action("template",esc(id==="blank"?"Blank collection":t.title),idAttr("template",id))).join("")+'</div><p>Choose a starting page, then make it yours. Your existing media shelves and Reading Bingo are separate.</p></div>';return;}
     const th=themeFor(page),rgb=th.paper.slice(1).match(/../g).map(x=>parseInt(x,16)/255),l=rgb.map(x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4),ink=(.2126*l[0]+.7152*l[1]+.0722*l[2]+.05)/.05>=4.5?"#000000":"#ffffff";
     content.innerHTML='<article class="bj-j5-paper" style="--j5-paper:'+th.paper+';--j5-accent:'+th.accent+';--j5-ink:'+ink+'">'+decorations(page,th,"top")+
@@ -125,13 +206,29 @@
   }
   function bind(){
     const view=$("view-bullet-journal");if(!view)return;
+    view.addEventListener("change",e=>{
+      const control=e.target.closest?.("[data-ny4e-filter]");if(!control||selected!==REFLECTIONS)return;
+      const field=control.dataset.ny4eFilter;
+      if(field==="category")reflectionId=control.value;
+      if(field==="year")reflectionYear=control.value;
+      if(field==="month")reflectionMonth=control.value;
+      reflectionPage=0;renderReflections($("bjJ5Content"));
+      $("bjJ5Content").querySelector('[data-ny4e-filter="'+field+'"]')?.focus({preventScroll:true});
+    });
     view.addEventListener("click",e=>{
       const btn=e.target.closest?.("[data-j5]");if(!btn)return;
       const a=btn.dataset.j5,p=find(selected),b=arr(p?.blocks).find(x=>x.id===btn.dataset.block),item=arr(b?.items).find(x=>x.id===btn.dataset.item);
       try{
         if(a==="home"||a==="media"){selected=a;render();return;}
+        if(a==="reflections"){selected=REFLECTIONS;render();return;}
         if(a==="select"){selected=btn.dataset.page;render();return;}
         if(a==="new"||a==="template"){newPage(btn.dataset.template||"blank");return;}
+        if(selected===REFLECTIONS){
+          if(a==="reflection-settings")reflectionSettings();
+          else if(a==="reflection-source"&&validDay(btn.dataset.date)&&btn.dataset.date<=currentDate())window.LifeRPGBulletJournalBook?.open?.(btn.dataset.date);
+          else if(a==="reflection-prev"||a==="reflection-next"){reflectionPage+=a==="reflection-prev"?-1:1;renderReflections($("bjJ5Content"));}
+          return;
+        }
         if(!p)return;
         if(a==="settings"){settings(p);return;}
         const expected=JSON.stringify(p);
@@ -147,7 +244,13 @@
         if(ok)render();else app.showToast?.("Could not save the collection. Previous data is safe.");
       }catch(err){app.showToast?.(err.message);}
     });
+    // A cloud restore or saved source correction while the book is open is
+    // reflected without updating any unrelated custom collection drafts.
+    const refresh=()=>{if(selected===REFLECTIONS&&window.LifeRPGBulletJournalBook?.getChapter?.()==="collections"&&view.classList.contains("active"))renderReflections($("bjJ5Content"));};
+    window.addEventListener("life-rpg:state-persisted",refresh);
+    window.addEventListener("life-rpg:render",refresh);
+    document.addEventListener("life-rpg:cloud-status",refresh);
   }
   if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",bind,{once:true});else bind();
-  window.LifeRPGCustomCollections={render,selectMedia,create,update,changeBlock,setItem,toggle,lines,themeFor,decoration,block,list:data};
+  window.LifeRPGCustomCollections={render,selectMedia,create,update,changeBlock,setItem,toggle,lines,themeFor,decoration,block,list:data,reflectionEntries,hiddenReflections,saveReflectionVisibility};
 })();
