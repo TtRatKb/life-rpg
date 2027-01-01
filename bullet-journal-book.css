@@ -310,3 +310,66 @@
   .bj-book-prompt-card{padding:12px}
   .bj-book-writing textarea{min-height:220px}
 }
+
+/* JB1 · actual measured pages, scoped only to the weekly reader. */
+#view-bullet-journal .bj-ny1-shell > #bjBookWeeklySpread{
+  display:block;background:transparent;border:0;padding:0;box-shadow:none;min-height:0;
+}
+#view-bullet-journal #bjBookWeeklySpread .bj-jb-toolbar{
+  display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;margin:0 0 8px;
+  color:#735660;font:500 .78rem Quicksand,system-ui,sans-serif;
+}
+#view-bullet-journal #bjBookWeeklySpread #bjBookWeekTitle{font-weight:600;white-space:nowrap}
+#view-bullet-journal #bjBookWeeklySpread .bj-jb-options{position:relative;max-width:100%;margin-left:auto}
+#view-bullet-journal #bjBookWeeklySpread .bj-jb-options summary{cursor:pointer}
+#view-bullet-journal #bjBookWeeklySpread .bj-jb-options[open]{flex:1 0 100%;padding:8px 12px;background:#fcf8f2;border:1px solid #e4d6d2;border-radius:6px}
+#view-bullet-journal #bjBookWeeklySpread .bj-jb-reader{width:100%;min-width:0;--jb-paper-height:620px}
+#view-bullet-journal #bjBookWeeklySpread .bj-jb-book{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px;box-sizing:border-box;padding:5px;background:#c9a6ae;border-radius:9px;box-shadow:0 12px 24px #432c3826}
+#view-bullet-journal #bjBookWeeklySpread .bj-jb-single .bj-jb-book{grid-template-columns:minmax(0,1fr)}
+#view-bullet-journal #bjBookWeeklySpread .bj-jb-paper{
+  position:relative;box-sizing:border-box;height:var(--jb-paper-height);min-width:0;
+  display:flex;flex-direction:column;padding:clamp(14px,2.1vw,30px) clamp(13px,2.2vw,32px) 25px;border-radius:4px;
+  background-color:#fcf8f2;background-image:radial-gradient(circle,#d9c7c34d .65px,transparent .8px);background-size:18px 18px;
+  color:#403735;box-shadow:inset -12px 0 15px -15px #40242180;
+}
+#view-bullet-journal #bjBookWeeklySpread .bj-jb-paper:nth-child(2){box-shadow:inset 12px 0 15px -15px #40242180}
+#view-bullet-journal #bjBookWeeklySpread .bj-jb-content{box-sizing:border-box;min-width:0;min-height:0;flex:1;overflow:visible;overflow-wrap:anywhere;font:400 .9rem/1.5 Quicksand,system-ui,sans-serif}
+#view-bullet-journal #bjBookWeeklySpread .bj-jb-page-num{position:absolute;bottom:7px;left:0;right:0;text-align:center;color:#967780;font:500 .7rem Quicksand,system-ui,sans-serif}
+#view-bullet-journal #bjBookWeeklySpread .bj-jb-heading{display:flex;align-items:baseline;justify-content:space-between;gap:7px;margin:0 0 12px;border-bottom:1px solid #e1cfcc;padding-bottom:8px}
+#view-bullet-journal #bjBookWeeklySpread .bj-jb-heading h2{color:#76545f;font:400 clamp(1.05rem,2vw,1.55rem)/1.2 "DM Serif Display",Georgia,serif!important;margin:0;min-width:0}
+#view-bullet-journal #bjBookWeeklySpread .bj-jb-content h3{margin:9px 0 5px;color:#76545f;font:400 1.03rem/1.25 "DM Serif Display",Georgia,serif}
+#view-bullet-journal #bjBookWeeklySpread .bj-jb-content p{margin:0 0 8px;white-space:pre-wrap;overflow-wrap:anywhere}
+#view-bullet-journal #bjBookWeeklySpread .bj-jb-content :is(ul,ol){padding-left:20px;margin:0 0 8px}
+#view-bullet-journal #bjBookWeeklySpread .bj-jb-content blockquote{margin:0 0 8px;padding-left:9px;border-left:2px solid #c9a6ae}
+#view-bullet-journal #bjBookWeeklySpread .bj-jb-content .bj-jb-quiet{font-style:italic;color:#8f7279}
+#view-bullet-journal #bjBookWeeklySpread .bj-jb-date{display:block;color:#8d727a;font-size:.73rem}
+#view-bullet-journal #bjBookWeeklySpread .bj-jb-edit{background:transparent!important;box-shadow:none!important;border:0!important;color:#956d7b!important;padding:4px!important;white-space:nowrap;cursor:pointer;font:500 .78rem Quicksand,system-ui,sans-serif}
+#view-bullet-journal #bjBookWeeklySpread .bj-book-week-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;margin:0 0 12px}
+#view-bullet-journal #bjBookWeeklySpread .bj-book-week-days button{min-width:0;min-height:0;padding:5px 1px;gap:2px;font-size:.68rem}
+#view-bullet-journal #bjBookWeeklySpread .bj-book-week-day>span{font-size:.64rem;letter-spacing:0;overflow-wrap:normal}
+#view-bullet-journal #bjBookWeeklySpread .bj-book-week-day strong{font-size:1rem}
+#view-bullet-journal #bjBookWeeklySpread .bj-habit-paper{padding:3px 0;background:none;border-width:1px}
+#view-bullet-journal #bjBookWeeklySpread :is(.bj-habit-grid-head,.bj-habit-row){grid-template-columns:minmax(64px,1fr) minmax(0,2fr);gap:4px}
+#view-bullet-journal #bjBookWeeklySpread .bj-habit-row{min-height:33px;padding:3px 0}
+#view-bullet-journal #bjBookWeeklySpread .bj-habit-name-link{font:600 .72rem/1.2 Quicksand,system-ui,sans-serif;min-height:0;padding:3px 0}
+#view-bullet-journal #bjBookWeeklySpread .bj-habit-name small{font-size:.63rem}
+#view-bullet-journal #bjBookWeeklySpread .bj-habit-cell{min-width:0;min-height:23px;max-width:32px}
+#view-bullet-journal #bjBookWeeklySpread .bj-habit-cells{gap:2px}
+#view-bullet-journal #bjBookWeeklySpread .bj-habit-day-label b{font-size:.56rem;white-space:normal}
+#view-bullet-journal #bjBookWeeklySpread .bj-j2-brush{gap:4px;margin:4px 0}
+#view-bullet-journal #bjBookWeeklySpread .bj-j2-brush button{padding:4px 7px;min-height:28px;font-size:.7rem}
+#view-bullet-journal #bjBookWeeklySpread .bj-jb-chart{margin:5px 0 10px;padding:3px 7px;background:#f8eeeb;border-radius:5px}
+#view-bullet-journal #bjBookWeeklySpread .bj-jb-chart svg{display:block;width:100%;max-height:120px}
+#view-bullet-journal #bjBookWeeklySpread .bj-jb-reading-total{color:#8f7279;font:500 .75rem Quicksand,system-ui,sans-serif;text-align:right}
+#view-bullet-journal #bjBookWeeklySpread .bj-jb-reading-row{padding:5px 0;border-bottom:1px dotted #dfcfcb}
+#view-bullet-journal #bjBookWeeklySpread .bj-jb-turn{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;align-items:center;padding:8px 0;color:#83646e;font:500 .78rem Quicksand,system-ui,sans-serif}
+#view-bullet-journal #bjBookWeeklySpread .bj-jb-turn button{color:#76545f;background:#fff9f5;border:1px solid #dcc5c9;border-radius:6px;padding:6px 10px;cursor:pointer}
+#view-bullet-journal #bjBookWeeklySpread .bj-jb-turn button:disabled{opacity:.45;cursor:default}
+#view-bullet-journal #bjBookWeeklySpread .bj-jb-inline{display:grid;gap:8px;grid-template-rows:auto minmax(100px,1fr) auto auto;height:calc(100% - 65px);min-height:0}
+#view-bullet-journal #bjBookWeeklySpread .bj-jb-inline textarea{min-width:0;min-height:0;width:100%;box-sizing:border-box;resize:none;background:#fffaf6;color:#403735;border:1px solid #dfcfcb;border-radius:5px;padding:8px;font:400 1rem/1.5 Quicksand,system-ui,sans-serif}
+#view-bullet-journal #bjBookWeeklySpread .bj-jb-inline label{font-size:.8rem;color:#76545f}
+#view-bullet-journal #bjBookWeeklySpread #bjWeekDraftStatus{color:#9e4b54;font-size:.78rem}
+
+#view-bullet-journal #bjBookWeeklySpread[hidden]{display:none!important}
+#view-bullet-journal #bjBookWeeklySpread .bj-jb-book.bj-jb-editing{grid-template-columns:minmax(0,1fr);max-width:640px;margin:auto}
+#view-bullet-journal #bjWeekPreview:empty{display:none}
