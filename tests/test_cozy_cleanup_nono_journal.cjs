@@ -13,7 +13,7 @@ const journal=read('journal.js'),book=read('bullet-journal-book.js'),style=read(
 const nonogram=read('nonogram.js');
 for(const js of [
  'journal.js','bullet-journal-book.js','life-hub-v314dk.js','nonogram.js',
- 'data/nonogram-levels.js','data/nonogram-levels-chapter2.js','pwa.js','service-worker.js'
+ 'data/nonogram-levels.js','data/nonogram-levels-chapter2.js','data/nonogram-levels-chapter3.js','pwa.js','service-worker.js'
 ]){
  const run=spawnSync(process.execPath,['--check',path.join(root,js)],{encoding:'utf8'});
  assert.equal(run.status,0,js+' syntax failed: '+run.stderr);
@@ -63,7 +63,14 @@ const optionCache=new Map();
 function candidates(n,clue){
  const key=n+':'+clue;
  if(optionCache.has(key))return optionCache.get(key);
- const out=[];for(let mask=0;mask<(1<<n);mask++)if(getClues(mask,n)===clue)out.push(mask);
+ // Enumerate only placements for the specified runs, not all 2^20 masks.
+ const out=[],runs=clue?clue.split(',').map(Number):[];
+ function place(k,start,mask){
+   if(k===runs.length){out.push(mask);return;}
+   const remaining=runs.slice(k).reduce((a,b)=>a+b,0)+runs.length-k-1;
+   for(let pos=start;pos+remaining<=n;pos++)place(k+1,pos+runs[k]+1,mask|(((1<<runs[k])-1)<<pos));
+ }
+ place(0,0,0);
  optionCache.set(key,out);return out;
 }
 function countSolutions(puzzle,limit=2){
@@ -141,6 +148,18 @@ function lineLogicRounds(p){
  }
  return 0;
 }
+const first80=JSON.stringify(levels);
+vm.runInNewContext(read('data/nonogram-levels-chapter3.js'),context);
+const expanded=context.window.LIFE_RPG_NONOGRAM_LEVELS;
+assert.equal(expanded.length,110);
+assert.equal(JSON.stringify(expanded.slice(0,80)),first80,'An old level changed');
+vm.runInNewContext(read('data/nonogram-levels-chapter3.js'),context);
+assert.equal(JSON.stringify(context.window.LIFE_RPG_NONOGRAM_LEVELS),JSON.stringify(expanded),'Chapter 3 must be idempotent');
+assert.deepEqual(Array.from(expanded,p=>p.level),Array.from({length:110},(_,i)=>i+1));
+assert.equal(new Set(expanded.slice(80).map(p=>p.solution)).size,30);
+assert(expanded.slice(80).every(p=>!levels.some(old=>old.solution===p.solution)));
+assert.match(index,/data\/nonogram-levels-chapter3\.js[^"]*"><\/script>[\s\S]*nonogram\.js[^"]*"><\/script>/);
+assert(sw.includes('data/nonogram-levels-chapter3.js?v=0.31.4-qol4'));
 const puzzleRounds=[];
 for(let i=50;i<80;i++){
  const p=levels[i];
@@ -157,6 +176,18 @@ for(let i=50;i<80;i++){
  assert(clues.reduce((sum,c)=>sum+c.length,0)/clues.length>=2.5,'Too little clue diversity: '+p.level);
  const rounds=lineLogicRounds(p);assert(rounds>=2,'Puzzle needs guessing or is trivial: '+p.level);puzzleRounds.push(rounds);
 }
+const newRounds=[];
+for(let i=80;i<110;i++){
+ const p=expanded[i];
+ assert.equal(p.size,i<90?15:20);
+ assert.equal(p.solution.length,p.size*p.size);
+ assert.match(p.solution,/^[01]+$/);
+ assert.equal(countSolutions(p),1,'New puzzle is not unique: '+p.level);
+ const rounds=lineLogicRounds(p);
+ assert(rounds>=(i<90?8:10),'New puzzle is trivial or requires guessing: '+p.level);
+ newRounds.push(rounds);
+}
+console.log('Chapter 3: 30 unique abstract puzzles, all solved by line logic ('+Math.min(...newRounds)+'–'+Math.max(...newRounds)+' rounds); 80 existing definitions unchanged.');
 assert.match(nonogram,/index%a\.size\+1/,'5-cell separators reset at each new row');
 assert.match(nonogram,/const played=Number\(a\.level\)>50/,'Existing active chapter 2 marks stay on their saved board');
 console.log('OK: 30 unique, logic-only, varied chapter-2 puzzles ('+Math.min(...puzzleRounds)+'–'+Math.max(...puzzleRounds)+' deduction rounds), old 50 and reward IDs untouched.');
