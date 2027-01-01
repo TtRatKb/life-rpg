@@ -904,8 +904,10 @@
     if (source === "todoist-completion") {
       if (reward.metadata?.todoistRewardVersion === 2) {
         const skill = SKILL_BY_ID[reward.metadata.skillId];
+        const tierXP = ({quick:3,normal:6,large:12,boss:20})[reward.metadata.todoistEffort];
+        const xp = [3,6,12,20].includes(tierXP) && tierXP === reward.metadata.skillXP ? tierXP : 3;
         return skill && !skill.legacy && skill.realm === reward.realm
-          ? nativeSkill(skill.id, 3, source) : null;
+          ? nativeSkill(skill.id, xp, source) : null;
       }
       const text = `${label} ${reward.metadata?.type || ""}`.toLowerCase();
       const realm = reward.realm || "Home";
