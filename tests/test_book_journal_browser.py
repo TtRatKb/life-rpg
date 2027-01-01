@@ -969,8 +969,52 @@ class BookJournalBrowserTests(unittest.TestCase):
         p.locator('[data-bj-challenge-pick="az:A"]').click()
         p.locator("[data-bj-challenge-book=amber]").click()
         self.assertIn("1 / 26 completed",p.locator("[data-bj-content]").inner_text())
+        # These three existing completions retain their physical positions and
+        # exact saved book/memory data when the layout becomes a square.
+        p.evaluate("""() => {
+          const s=LifeRPGApp.getState(), c=s.bookJournalV1.readingAdventure2027.completed;
+          for(const k of ['dragon','cover','heart'])c['bingo:'+k]={bookId:'amber',title:'The Amber Book',at:'2027-01-03'};
+          LifeRPGApp.saveState();
+        }""")
         p.locator(".bj-reading-register [data-bj-challenge-tab=bingo]").click()
         self.assertEqual(16,p.locator("[data-bj-challenge-pick]").count())
+        board=p.locator("[data-board=bingo]")
+        expected=["dragon","cover","heart","short","friend","reread","surprise","manga","magic","newauthor","winter","series","shelf","laugh","quote","world"]
+        self.assertEqual(["bingo:"+k for k in expected],board.locator("button").evaluate_all("els=>els.map(e=>e.dataset.bjChallengePick)"))
+        self.assertEqual(3,board.locator(".is-complete").count())
+        self.assertIn("0 bingo lines",p.locator(".bj-challenge-progress").inner_text())
+        for width,height,scale in [(1366,768,"100"),(1366,768,"120"),(390,844,"100")]:
+            p.set_viewport_size({"width":width,"height":height})
+            p.evaluate("scale=>document.documentElement.dataset.uiScale=scale",scale)
+            self.assertEqual(1,board.count())
+            tiles=board.locator("button").all()
+            bounds=[tile.bounding_box() for tile in tiles]
+            box=board.bounding_box()
+            self.assertAlmostEqual(box["width"],box["height"],delta=2)
+            for i,b in enumerate(bounds):
+                self.assertAlmostEqual(b["width"],b["height"],delta=2)
+                self.assertAlmostEqual(b["x"],bounds[i%4]["x"],delta=2)
+                self.assertAlmostEqual(b["y"],bounds[i//4*4]["y"],delta=2)
+            self.assertTrue(board.evaluate("e=>e.scrollWidth<=e.clientWidth+1"))
+            self.assertTrue(board.evaluate("e=>[...e.children].every(b=>b.scrollHeight<=b.clientHeight+1)"))
+        board.locator('[data-bj-challenge-pick="bingo:short"]').click()
+        p.locator("[data-bj-challenge-memory]").fill("A short reading memory")
+        p.locator("[data-bj-challenge-memory-save]").click()
+        self.assertIn("1 bingo lines",p.locator(".bj-challenge-progress").inner_text())
+        self.assertEqual(4,board.locator(".is-complete").count())
+        p.set_viewport_size({"width":1200,"height":920})
+        p.locator("[data-bj-close]").click()
+        p.reload(wait_until="domcontentloaded")
+        p.wait_for_function("window.LifeRPGBookJournal")
+        p.evaluate("LifeRPGBookJournal.open()")
+        p.locator("[data-bj-mode=adventure]").click()
+        p.locator(".bj-reading-register [data-bj-challenge-tab=bingo]").click()
+        self.assertIn("1 bingo lines",p.locator(".bj-challenge-progress").inner_text())
+        self.assertEqual(4,board.locator(".is-complete").count())
+        p.locator('[data-bj-challenge-memory-pick="bingo:short"]').click()
+        p.locator("[data-bj-challenge-undo]").click()
+        self.assertIn("0 bingo lines",p.locator(".bj-challenge-progress").inner_text())
+        self.assertEqual(3,board.locator(".is-complete").count())
         p.locator(".bj-reading-register [data-bj-challenge-tab=goal]").click()
         self.assertEqual(0,p.locator(".bj-goal-empty").count())
         p.locator("[data-bj-challenge-goal]").click()

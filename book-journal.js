@@ -1817,9 +1817,12 @@
       .filter(b=>showAll||!task.tags?.length||q||tagMatch(b))
       .sort((a,b)=>Number(Boolean(tagMatch(b)))-Number(Boolean(tagMatch(a)))||String(a.title).localeCompare(String(b.title)));
   }
+  // Preserve the original across-the-spread row/column coordinates: existing
+  // completed fields and previously earned lines must not change meaning.
+  const BINGO_ROWS=Array.from({length:4},(_,r)=>[r*2,r*2+1,8+r*2,9+r*2]);
+  const BINGO_ORDER=BINGO_ROWS.flat();
   function bingoLines(state){
-    const cells=Array.from({length:4},(_,r)=>[r*2,r*2+1,8+r*2,9+r*2]);
-    const lines=[...cells,...Array.from({length:4},(_,c)=>cells.map(row=>row[c])),cells.map((row,i)=>row[i]),cells.map((row,i)=>row[3-i])];
+    const lines=[...BINGO_ROWS,...Array.from({length:4},(_,c)=>BINGO_ROWS.map(row=>row[c])),BINGO_ROWS.map((row,i)=>row[i]),BINGO_ROWS.map((row,i)=>row[3-i])];
     return lines.filter(line=>line.every(i=>own(state.completed,"bingo:"+BINGO_TASKS[i][0]))).length;
   }
   function challengeProgress(state,tab){
@@ -1844,6 +1847,10 @@
     const done=state.completed[task.key],book=done?.bookId&&bookFor(done.bookId,root);
     return `<button type="button" class="bj-challenge-tile ${done?"is-complete":""}" data-bj-challenge-pick="${esc(task.key)}" aria-label="${esc(task.title+(done?", completed with "+done.title:""))}"><span class="bj-challenge-tile-label">${task.icon?esc(task.icon)+" ":""}${esc(task.title)}</span>${done?`<span class="bj-challenge-result">${book?cover(book):""}<span>${esc(done.title)}</span><b aria-hidden="true">✓</b></span>`:`<span class="bj-challenge-empty">${task.letter?"":task.description?esc(task.description):"Choose a read"}${task.letter?"+":""}</span>`}</button>`;
   }
+  function bingoTile(state,task){
+    const done=state.completed[task.key];
+    return `<button type="button" class="bj-challenge-tile ${done?"is-complete":""}" data-bj-challenge-pick="${esc(task.key)}" aria-pressed="${challengePick===task.key}" aria-label="${esc(task.title+(done?", completed with "+done.title:""))}" title="${esc(done?task.title+" — "+done.title:task.title)}"><span class="bj-challenge-tile-label">${esc(task.title)}</span>${done?'<span class="bj-bingo-check" aria-hidden="true">✓</span>':""}</button>`;
+  }
   function adventurePage(){
     const root=app.getState(),state=adventureState(root),reads=challengeReadRows(root);
     const tasks=challengeTasks(state,challengeTab),progress=challengeProgress(state,challengeTab),picked=tasks.find(t=>t.key===challengePick);
@@ -1857,18 +1864,22 @@
     }else if(challengeTab==="goal"){
       left=`<h2>12 reads in 2027</h2><p>An optional year-long challenge. Rereads count, and there is no monthly target.</p><button type="button" data-bj-challenge-goal>${goalOn?"Turn off this goal":"Enable 12-read challenge"}</button>${goalOn?`<h3>${reads.length} / 12 reads</h3><div class="bj-challenge-goal-grid">${Array.from({length:6},(_,i)=>reads[i]?challengeGoalCover(reads[i].book):'<span class="bj-goal-empty" aria-label="Empty reading slot"></span>').join("")}</div>`:""}`;
       right=`<h2>My finished reads</h2>${goalOn?`<div class="bj-challenge-goal-grid">${Array.from({length:6},(_,i)=>reads[i+6]?challengeGoalCover(reads[i+6].book):'<span class="bj-goal-empty" aria-label="Empty reading slot"></span>').join("")}</div>${reads.length>12?`<p>+ ${reads.length-12} more recorded reads.</p>`:""}`:"<p>Enable the challenge if you ever feel like tracking a number. Your existing reading statistics remain available without it.</p>"}`;
+    }else if(challengeTab==="bingo"){
+      const ordered=BINGO_ORDER.map(i=>tasks[i]);
+      left=`<h2>Reading Bingo</h2><p class="bj-challenge-progress">${progress.done} / ${progress.total} completed · ${bingoLines(state)} bingo lines</p><div class="bj-challenge-grid bj-bingo-board" data-board="bingo">${ordered.map(t=>bingoTile(state,t)).join("")}</div>`;
+      right=picked?challengeEditor(root,state,picked):`<h2>Reading memories</h2><p>Select a square to link a finished book or add a memory.</p><div class="bj-bingo-memories">${ordered.filter(t=>own(state.completed,t.key)).map(t=>{const done=state.completed[t.key],book=done?.bookId&&bookFor(done.bookId,root);return `<button type="button" data-bj-challenge-memory-pick="${esc(t.key)}">${book?cover(book):""}<span><small>${esc(t.title)}</small><strong>${esc(done.title)}</strong></span></button>`;}).join("")}</div>`;
     }else{
-      const title=CHALLENGE_TABS.find(([k])=>k===challengeTab)[1],size=challengeTab==="alphabet"?13:challengeTab==="bingo"?8:6;
+      const title=CHALLENGE_TABS.find(([k])=>k===challengeTab)[1],size=challengeTab==="alphabet"?13:6;
       const max=Math.max(0,Math.ceil(tasks.length/(size*2))-1);challengePage=Math.max(0,Math.min(max,challengePage));
       const start=challengePage*size*2;
       const grid=(items)=>`<div class="bj-challenge-grid" data-board="${challengeTab}">${items.map(t=>challengeTile(root,state,t)).join("")}</div>`;
       left=`<h2>${esc(title)}</h2><p class="bj-challenge-progress">${progress.done} / ${progress.total} ${challengeTab==="adventure"?"discoveries":"completed"}</p>${grid(tasks.slice(start,start+size))}`;
-      right=picked?challengeEditor(root,state,picked):`<h2>${challengeTab==="alphabet"?"N–Z":challengeTab==="bingo"?"Reading Bingo":esc(title)}</h2>${challengeTab==="bingo"?`<p class="bj-challenge-progress">${bingoLines(state)} bingo lines</p>`:""}${grid(tasks.slice(start+size,start+size*2))}${challengeTab==="alphabet"?"<small>Use the first letter of the title; leading English/German articles are ignored.</small>":""}${challengeTab==="adventure"?`<details class="bj-challenge-custom"><summary>Personalize your adventure</summary>${adventureTasks(state).filter(([key])=>state.hidden.includes(key)).map(([k,icon,name])=>`<p>${esc(name)} <button type="button" data-bj-challenge-show="${esc(k)}">Add back</button></p>`).join("")}<label>Custom challenge<input data-bj-challenge-custom maxlength="120" placeholder="e.g. Explore a magical world"></label><button type="button" data-bj-challenge-add>Add challenge</button></details>`:""}`;
+      right=picked?challengeEditor(root,state,picked):`<h2>${challengeTab==="alphabet"?"N–Z":esc(title)}</h2>${grid(tasks.slice(start+size,start+size*2))}${challengeTab==="alphabet"?"<small>Use the first letter of the title; leading English/German articles are ignored.</small>":""}${challengeTab==="adventure"?`<details class="bj-challenge-custom"><summary>Personalize your adventure</summary>${adventureTasks(state).filter(([key])=>state.hidden.includes(key)).map(([k,icon,name])=>`<p>${esc(name)} <button type="button" data-bj-challenge-show="${esc(k)}">Add back</button></p>`).join("")}<label>Custom challenge<input data-bj-challenge-custom maxlength="120" placeholder="e.g. Explore a magical world"></label><button type="button" data-bj-challenge-add>Add challenge</button></details>`:""}`;
       if(picked&&challengeTab==="adventure")right+=`<button type="button" data-bj-challenge-hide="${esc(picked.key)}">Set aside</button>`;
     }
     const nav=`<nav class="bj-reading-register" aria-label="Challenge registers">${CHALLENGE_TABS.map(([k,l])=>`<button type="button" data-bj-challenge-tab="${k}" aria-pressed="${challengeTab===k}">${esc(k==="adventure"?"Adventure":k==="alphabet"?"A–Z":k==="romance"?"Tropes":k==="home"?"Contents":l)}</button>`).join("")}</nav>`;
     const pageSize=challengeTab==="alphabet"?13:challengeTab==="bingo"?8:6,maxPage=Math.max(0,Math.ceil(tasks.length/(pageSize*2))-1);
-    return `<div class="bj-reading-shell bj-challenge-shell"><div class="bj-reading-book">${page(left,challengePage*2+1)}${page(right,challengePage*2+2)}${nav}</div><div class="bj-reading-turn"><button type="button" data-bj-challenge-tab="home">‹ Contents</button>${maxPage>0?`<button type="button" data-bj-challenge-page="-1" ${challengePage===0?"disabled":""}>Previous</button><button type="button" data-bj-challenge-page="1" ${challengePage===maxPage?"disabled":""}>Next</button>`:""}<span role="status">${esc(adventureMessage)}</span>${adventureRetry?'<button type="button" data-bj-challenge-retry>Retry save</button>':""}</div></div>`;
+    return `<div class="bj-reading-shell bj-challenge-shell${challengeTab==="bingo"?" bj-bingo-shell":""}"><div class="bj-reading-book">${page(left,challengePage*2+1)}${page(right,challengePage*2+2)}${nav}</div><div class="bj-reading-turn"><button type="button" data-bj-challenge-tab="home">‹ Contents</button>${maxPage>0?`<button type="button" data-bj-challenge-page="-1" ${challengePage===0?"disabled":""}>Previous</button><button type="button" data-bj-challenge-page="1" ${challengePage===maxPage?"disabled":""}>Next</button>`:""}<span role="status">${esc(adventureMessage)}</span>${adventureRetry?'<button type="button" data-bj-challenge-retry>Retry save</button>':""}</div></div>`;
   }
   function challengeGoalCover(book){return `<button type="button" data-bj-open="${esc(book.id)}">${cover(book)}<small>${esc(book.title)}</small></button>`;}
   function saveAdventure(root,state){
@@ -1882,8 +1893,13 @@
     const clear=()=>{challengePick=null;challengeQuery="";challengeAll=false;};
     if(data.bjChallengeTab!==undefined){if(!CHALLENGE_TABS.some(([k])=>k===data.bjChallengeTab))return;challengeTab=data.bjChallengeTab;challengePage=0;clear();render();return;}
     if(data.bjChallengePage!==undefined){challengePage+=Number(data.bjChallengePage);clear();render();return;}
-    if(data.bjChallengePick!==undefined){if(!challengeTasks(state,challengeTab).some(t=>t.key===data.bjChallengePick))return;clear();challengePick=data.bjChallengePick;render(false);return;}
-    if(data.bjChallengeCancel!==undefined){clear();render(false);return;}
+    const scrollBingoPage=i=>{if(challengeTab==="bingo"&&window.matchMedia("(max-width:700px)").matches)content().querySelectorAll(".bj-bingo-shell .bj-reading-page")[i]?.scrollIntoView({block:"start"});};
+    if(data.bjChallengePick!==undefined||data.bjChallengeMemoryPick!==undefined){
+      const key=data.bjChallengePick??data.bjChallengeMemoryPick;
+      if(!challengeTasks(state,challengeTab).some(t=>t.key===key))return;
+      clear();challengePick=key;render(false);scrollBingoPage(1);return;
+    }
+    if(data.bjChallengeCancel!==undefined){clear();render(false);scrollBingoPage(0);return;}
     if(data.bjChallengeRetry!==undefined){saveAdventure(root,state);return;}
     if(data.bjChallengeGoal!==undefined){state.goalEnabled=!state.goalEnabled;}
     else if(data.bjChallengeAdd!==undefined){
@@ -1901,7 +1917,7 @@
       if(task.letter&&memory&&challengeLetter(memory)!==task.letter){adventureMessage="The title must start with "+task.letter+" (ignoring leading articles).";const status=dialog.querySelector(".bj-challenge-shell [role=status]");if(status)status.textContent=adventureMessage;return;}
       state.completed[task.key]={bookId:book?.id||null,title:memory||book.title,at:today()};clear();
     }else return;
-    saveAdventure(root,state);
+    saveAdventure(root,state);scrollBingoPage(0);
   }
 
   function seriesIdentity(book) {

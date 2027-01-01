@@ -382,8 +382,23 @@
 .bj-challenge-result .bj-cover{flex:0 0 27px;width:27px;height:auto;aspect-ratio:2/3}
 .bj-challenge-result>span:not(.bj-cover){overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
 .bj-challenge-result b{font-size:14px;color:#547653}
-.bj-challenge-grid[data-board="bingo"]{gap:5px}
-.bj-reading-mode .bj-challenge-grid[data-board="bingo"] button{aspect-ratio:1.65;padding:7px}
+/* QOL3: a single, true 4 × 4 square, with the editor on the facing page. */
+.bj-challenge-grid[data-board="bingo"]{width:100%;aspect-ratio:1;grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:repeat(4,minmax(0,1fr));gap:4px}
+.bj-reading-mode .bj-challenge-grid[data-board="bingo"] button{position:relative;aspect-ratio:auto;min-width:0;min-height:0;gap:2px;align-items:center;text-align:center;padding:3px;overflow:hidden}
+.bj-bingo-board .bj-challenge-tile-label{font-size:clamp(10px,3.2cqw,14px);line-height:1.15;overflow-wrap:anywhere}
+.bj-bingo-board .bj-challenge-tile.is-complete{background:#e2ebdf;border-color:#94af8e}
+.bj-bingo-board .bj-bingo-check{font:600 clamp(11px,4cqw,18px)/1 var(--reading-body);color:#52734d}
+.bj-bingo-board button[aria-pressed=true]{outline:2px solid #956f75;outline-offset:-2px}
+.bj-bingo-memories{display:grid;gap:5px}
+.bj-reading-mode .bj-bingo-memories button{display:flex;align-items:center;gap:8px;min-width:0;padding:5px 0;text-align:left;background:transparent;border:0;border-bottom:1px solid var(--line);border-radius:0;color:var(--ink)}
+.bj-bingo-memories .bj-cover{flex:0 0 30px;width:30px;height:auto;aspect-ratio:2/3}
+.bj-bingo-memories button>span:not(.bj-cover){display:grid;min-width:0;overflow-wrap:anywhere}
+.bj-bingo-memories small{font-size:11px;color:var(--muted)}
+.bj-bingo-memories strong{font-size:13px;font-weight:600}
+@media(max-width:700px){
+ .book-journal-dialog .bj-bingo-shell .bj-reading-page{min-height:0;aspect-ratio:auto;padding:18px 16px 30px}
+ .bj-bingo-shell .bj-reading-paper-content{overflow:visible}
+}
 .bj-challenge-grid[data-board="alphabet"]{gap:4px}
 .bj-reading-mode .bj-challenge-grid[data-board="alphabet"] button{min-height:45px;aspect-ratio:auto;display:grid;grid-template-columns:28px 1fr;align-items:center;gap:5px;padding:4px 7px}
 .bj-reading-mode .bj-challenge-grid[data-board="alphabet"] .bj-challenge-tile-label{font:400 clamp(18px,5.6cqw,27px)/1 var(--reading-title)}
