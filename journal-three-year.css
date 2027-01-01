@@ -31,3 +31,12 @@
 @media(max-width:780px){#view-bullet-journal .bj-j3-spread{grid-template-columns:minmax(0,1fr);padding:4px;max-width:100%}#view-bullet-journal .bj-j3-spread .bj-book-page-inner{padding:15px}#view-bullet-journal .bj-j3-spread .bj-book-chapter-tabs{display:flex;flex-wrap:wrap;gap:4px}}
 
 #view-bullet-journal .bj-j3-archived{background:#f1e8e2;border-radius:7px;padding:12px;margin:6px 0}
+#view-bullet-journal .bj-j3-subnav{display:flex;flex-wrap:wrap;gap:6px;padding-bottom:10px;border-bottom:1px solid #e4d1d1}
+#view-bullet-journal .bj-j3-subnav button{font-size:.77rem;padding:6px 9px}
+#view-bullet-journal .bj-j3-memory-shortcut{margin:8px 0}
+#view-bullet-journal .bj-j3-memory-shortcut button{border-color:transparent;background:#f4e4e6;color:#81505d}
+#view-bullet-journal button.bj-j3-due{display:block;width:100%;text-align:left;background:#f1e2e4;color:#684953;margin:6px 0}
+#view-bullet-journal .bj-j3-memory-card{padding:18px 0 20px;border-bottom:1px dashed #d6b8bf;min-width:0;overflow-wrap:anywhere}
+#view-bullet-journal .bj-j3-memory-card h2{margin-bottom:4px}
+.bj-j3-memory-photo{display:block;max-width:100%;width:auto;max-height:300px;object-fit:contain;box-sizing:border-box;padding:6px;background:#fffdf9;border:1px solid #e2d3cc;border-radius:4px;margin:12px auto}
+.bj-j3-photo-preview{max-width:100%;overflow:hidden}

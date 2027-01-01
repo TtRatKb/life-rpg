@@ -158,19 +158,124 @@
   const book=()=>window.LifeRPGBulletJournalBook;
   const $=id=>document.getElementById(id);
   const account=()=>window.LifeRPGCloudStatus?.snapshot()?.uid||null;
+  // TY2 · private pages in the existing journal save, never a reward source.
+  const extras=()=>obj(state().journeyV1);
+  const PHOTO_LIMIT=36000,PHOTO_BUDGET=320000;
+  const safePhoto=src=>typeof src==="string"&&src.length<=PHOTO_LIMIT&&/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(src);
+  const memories=()=>obj(extras().days);
+  const favourites=()=>obj(extras().favourites);
+  const vision=()=>obj(extras().vision);
+  const allowedFavourite=year=>JOURNEY_YEARS.includes(Number(year))&&today()>=year+"-12-25";
+  function duePages(date=today()){
+    const out=[];
+    if(date>="2027-01-01"&&!text(vision().start))out.push({page:"journey",label:"Where do I see myself in three years?"});
+    if(date>="2029-12-31"&&!text(vision().end))out.push({page:"journey",label:"Where am I now?"});
+    for(const year of JOURNEY_YEARS)if(date>=year+"-12-25"&&!favourites()[year])out.push({page:"favourites",label:"My favourite memory of "+year});
+    return out;
+  }
+  function recordOf(kind,id){
+    if(kind==="day")return memories()[id];
+    if(kind==="favourite")return favourites()[id];
+    if(kind==="vision")return vision()[id];
+  }
+  function canWrite(kind,id){
+    if(kind==="day")return validDate(id)&&id<=today();
+    if(kind==="favourite")return allowedFavourite(id);
+    return kind==="vision"&&(id==="historical"||id==="start"&&today()>="2027-01-01"||id==="end"&&today()>="2029-12-31");
+  }
+  function saveExtra(kind,id,value,expected=JSON.stringify(recordOf(kind,id))){
+    if(!unlocked()||!canWrite(kind,id))throw Error("This page is not available for writing yet.");
+    const journal=app.getState().journal,old=journal.threeYearV1,settings=obj(old),data=extras();
+    const group=kind==="day"?"days":kind==="favourite"?"favourites":"vision",records={...obj(data[group])};
+    const prior=records[id];
+    if(JSON.stringify(prior)!==expected)throw Error("This entry changed. Reopen the form before saving.");
+    if(value===null){if(prior===undefined)return false;delete records[id];}
+    else if(kind==="vision"){
+      if(typeof value!=="string"||!value.trim()||value.length>12000)throw Error("Write 1–12,000 characters.");
+      if(prior===value)return false;records[id]=value;
+    }else{
+      if(!value||typeof value.note!=="string"||value.note.length>12000)throw Error("Memory text must contain at most 12,000 characters.");
+      const photo=value.photo||"";
+      if(photo&&!safePhoto(photo))throw Error("Invalid or oversized photo.");
+      const sourceDate=kind==="favourite"&&value.sourceDate?value.sourceDate:"";
+      if(sourceDate&&(!validDate(sourceDate)||sourceDate.slice(0,4)!==String(id)||sourceDate>today()))throw Error("Choose a memory from this year.");
+      if(kind==="favourite"&&!value.note.trim()&&!photo&&!sourceDate)throw Error("Add a memory or photo first.");
+      if(prior&&prior.note===value.note&&(prior.photo||"")===photo&&(prior.sourceDate||"")===sourceDate)return false;
+      records[id]={...obj(prior),note:value.note,photo, ...(kind==="favourite"?{sourceDate}:{}),updatedAt:Date.now()};
+    }
+    const next={...data,[group]:records};
+    const bytes=[...Object.values(obj(next.days)),...Object.values(obj(next.favourites))].reduce((n,r)=>n+String(r?.photo||"").length,0);
+    const previousBytes=[...Object.values(memories()),...Object.values(favourites())].reduce((n,r)=>n+String(r?.photo||"").length,0);
+    if(bytes>PHOTO_BUDGET&&bytes>previousBytes)throw Error("Memory photo storage is full. Remove a photo or save just the text.");
+    journal.threeYearV1={...settings,schemaVersion:1,journeyV1:next};
+    try{if(app.saveState({source:"journal-three-year-journey",recoverOnFailure:false,suppressUiRefresh:true})===false)throw Error("Save failed; your previous entry is unchanged.");}
+    catch(error){if(old===undefined)delete journal.threeYearV1;else journal.threeYearV1=old;throw error;}
+    return true;
+  }
+  async function preparePhoto(file){
+    if(!file||!/^image\/(jpeg|png|webp)$/.test(file.type)||file.size>15000000)throw Error("Choose a JPEG, PNG or WebP under 15 MB.");
+    let bitmap;
+    try{
+      bitmap=await createImageBitmap(file);
+      if(!bitmap.width||!bitmap.height||bitmap.width*bitmap.height>40000000)throw Error("Invalid or oversized image.");
+      const canvas=document.createElement("canvas"),ctx=canvas.getContext("2d");
+      for(const size of [600,440,320,240,160]){
+        const scale=Math.min(1,size/Math.max(bitmap.width,bitmap.height));
+        canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+        ctx.fillStyle="#fcf8f2";ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
+        const src=canvas.toDataURL("image/jpeg",.65);if(safePhoto(src))return src;
+      }
+      throw Error("Photo is too large for the journal.");
+    }finally{bitmap?.close?.();}
+  }
+  const pages={daily:"Daily questions",journey:"My Three-Year Journey",days:"Days to Remember",favourites:"Favourite memories"};
+  let activePage="daily";
+  const nav=()=>'<nav class="bj-j3-subnav" aria-label="Three-Year Journal pages">'+Object.entries(pages).map(([id,label])=>'<button type="button" data-j3="page" data-page="'+id+'" '+(activePage===id?'aria-current="page"':'')+'>'+label+'</button>').join("")+'</nav>';
+  const photoHtml=(src,label)=>safePhoto(src)?'<img class="bj-j3-memory-photo" src="'+src+'" alt="'+esc(label)+'">':"";
+  const noteHtml=note=>text(note)?(window.LifeRPGJournalMarkdown?.render?.(note)||'<p>'+esc(note)+'</p>'):"";
+  const editButton=(kind,id,label)=>unlocked()&&canWrite(kind,id)?'<button type="button" data-j3="extra-edit" data-kind="'+kind+'" data-id="'+esc(id)+'">'+label+'</button>':"";
+  const dateLabel=date=>new Date(date+"T12:00:00").toLocaleDateString(undefined,{year:"numeric",month:"long",day:"numeric"});
+  function renderExtra(left,right){
+    const header=nav();
+    if(activePage==="journey"){
+      const section=(id,title,sub,empty)=>'<section class="bj-j3-memory-card"><h2>'+title+'</h2><p class="bj-j3-hint">'+sub+'</p><div class="bj-j3-answer-text">'+(noteHtml(vision()[id])||'<p class="bj-j3-hint">'+empty+'</p>')+'</div>'+editButton("vision",id,vision()[id]?"Edit reflection":"Write reflection")+'</section>';
+      left.innerHTML=header+section("start","Where do I see myself in three years?","January 2027 · Hopes, dreams & intentions","A little letter to your future self.")+
+        section("historical","My earlier vision","Optional · 2026","Keep your earlier vision if you would like to.");
+      right.innerHTML=section("end","Where am I now?","December 2029 · Looking back",today()<"2029-12-31"?"This page opens on December 31, 2029.":"Look back at the hopes you wrote at the start.");
+    }else if(activePage==="days"){
+      const rows=Object.entries(memories()).filter(([date])=>validDate(date)).sort(([a],[b])=>b.localeCompare(a));
+      const card=([date,m])=>'<article class="bj-j3-memory-card"><h3>'+esc(dateLabel(date))+'</h3>'+photoHtml(m?.photo,"Memory from "+date)+'<div class="bj-j3-answer-text">'+(noteHtml(m?.note)||'<p class="bj-j3-hint">A day worth remembering.</p>')+'</div><div class="bj-j3-actions"><button type="button" data-j3="memory-date" data-date="'+date+'">Open daily questions ↗</button>'+editButton("day",date,"Edit memory")+'</div></article>';
+      left.innerHTML=header+'<h2>Days to Remember</h2><p class="bj-j3-hint">Keep the little moments you want to rediscover.</p>'+editButton("day",activeDate,memories()[activeDate]?"Edit selected day":"A day to remember?")+(rows.length?rows.slice(0,Math.ceil(rows.length/2)).map(card).join(""):'<p class="bj-j3-hint">Your marked days will appear here.</p>');
+      right.innerHTML=rows.slice(Math.ceil(rows.length/2)).map(card).join("");
+    }else{
+      const card=year=>{
+        const m=favourites()[year];
+        return '<article class="bj-j3-memory-card"><h2>'+year+'</h2><p class="bj-j3-hint">My favourite memory of the year</p>'+photoHtml(m?.photo,"Favourite memory of "+year)+'<div class="bj-j3-answer-text">'+(noteHtml(m?.note)||'<p class="bj-j3-hint">'+(allowedFavourite(year)?"Choose a remembered moment or write something new.":"Opens December 25, "+year+".")+'</p>')+'</div>'+(m?.sourceDate?'<button type="button" data-j3="memory-date" data-date="'+esc(m.sourceDate)+'">Open original day ↗</button>':"")+editButton("favourite",String(year),m?"Edit favourite memory":"Choose favourite memory")+'</article>';
+      };
+      left.innerHTML=header+'<h2>Three Years of Memories</h2>'+card(2027);
+      right.innerHTML=card(2028)+card(2029);
+    }
+  }
+  function openPage(page){
+    if(!Object.prototype.hasOwnProperty.call(pages,page))return;
+    activePage=page;render();
+  }
   let activeDate="";
-  function setDate(date){if(!validDate(date)||date>lastDate())return false;activeDate=date;render(date);return true;}
+  function setDate(date){if(!validDate(date)||date>lastDate())return false;activeDate=date;activePage="daily";render(date);return true;}
   function render(date=activeDate||book()?.getDate?.()||today()){
     if(!validDate(date)||date>lastDate())date=today();
     activeDate=date;
     const left=$("bjThreeYearQuestion"),right=$("bjThreeYearAnswers");
     if(!left||!right)return;
+    if(activePage!=="daily"){renderExtra(left,right);return;}
     const day=date.slice(5),question=defaultQuestion(day),link=state().links?.[day],habit=link?.kind==="habit"?app.getState().habits?.items?.find(h=>h.id===link.id):null,quest=link?.kind==="quest"?app.getQuestById?.(link.id):null;
     const label=habit?.name||quest?.name||quest?.title;
-    left.innerHTML='<div class="bj-j3-date-nav"><button type="button" data-j3="prev" aria-label="Previous day">‹</button><input type="date" aria-label="Three-Year Journal date" id="bjThreeYearDate" max="'+lastDate()+'" value="'+date+'"><button type="button" data-j3="next" aria-label="Next day" '+(date===lastDate()?"disabled":"")+'>›</button><button type="button" data-j3="today">Today</button></div>'+
+    left.innerHTML=nav()+'<div class="bj-j3-date-nav"><button type="button" data-j3="prev" aria-label="Previous day">‹</button><input type="date" aria-label="Three-Year Journal date" id="bjThreeYearDate" max="'+lastDate()+'" value="'+date+'"><button type="button" data-j3="next" aria-label="Next day" '+(date===lastDate()?"disabled":"")+'>›</button><button type="button" data-j3="today">Today</button></div>'+
       '<h2>'+esc(new Date(date+"T12:00:00").toLocaleDateString(undefined,{month:"long",day:"numeric"}))+'</h2><p class="bj-j3-question">'+esc(question)+'</p>'+
       '<div class="bj-j3-actions"><button type="button" data-j3="question">Replace question</button><button type="button" data-j3="preset" '+(!text(state().questions?.[day])?"disabled":"")+'>Use preset</button><button type="button" data-j3="import-questions">Import questions</button><button type="button" data-j3="open-day" '+(date>today()?"disabled":"")+'>Open daily page ↗</button></div>'+
       '<p class="bj-j3-hint">2027–2029 · Earlier years appear only when an answer exists. The same calendar date keeps its question. Earlier answers retain their original wording. February 29 has its own page.</p>'+
+      '<div class="bj-j3-memory-shortcut">'+editButton("day",date,memories()[date]?"♥ Day to remember · edit":"♡ A day to remember?")+'</div>'+
+      duePages().map(item=>'<button class="bj-j3-due" type="button" data-j3="page" data-page="'+item.page+'">'+esc(item.label)+' ↗</button>').join("")+
       '<section class="bj-j3-link"><h3>Optional connection</h3><p>'+esc(label|| (link?"Linked item is no longer available.":"No linked Habit or Quest."))+'</p>'+
       '<button type="button" data-j3="link">Choose connection</button>'+(label?'<button type="button" data-j3="open-link">Open '+esc(link.kind)+' ↗</button>':"")+'</section>'+
       (!unlocked()?'<p class="bj-j3-hint">Writing uses your existing 365 Question Health Talent unlock. Saved answers remain readable.</p><button type="button" data-j3="unlock">See existing unlock ↗</button>':"");
@@ -270,6 +375,49 @@
         apply.disabled=!pending.some(p=>!p.same);status.textContent=pending.length+" answers previewed. Existing answers are not selected automatically.";
       }catch(e){fail(e);}}),preview,apply);
   }
+  function editExtra(kind,id){
+    if(!unlocked()||!canWrite(kind,id))return;
+    const ui=dialog(kind==="vision"?id==="end"?"Where am I now?":id==="historical"?"My earlier vision":"Where do I see myself in three years?":kind==="day"?"A day to remember · "+id:"Favourite memory · "+id);
+    if(!ui)return;
+    const {d,body,status,fail}=ui,root=app.getState(),uid=account(),old=recordOf(kind,id),expected=JSON.stringify(old);
+    const input=el("textarea",undefined,{rows:"8",maxlength:"12000",value:kind==="vision"?text(old):text(old?.note),"aria-label":kind==="vision"?"Vision reflection":"Memory text"});
+    let photo=safePhoto(old?.photo)?old.photo:"",sourceDate=old?.sourceDate||"",loading=false,serial=0;
+    const save=button("Save "+(kind==="vision"?"reflection":"memory"),()=>{try{
+      guarded(root,uid);saveExtra(kind,id,kind==="vision"?input.value:{note:input.value,photo,sourceDate},expected);d.close();render();
+    }catch(error){fail(error);}});
+    if(kind==="favourite"){
+      const pick=el("select",undefined,{"aria-label":"Choose a remembered day"});
+      pick.append(el("option","Write a new memory",{value:""}));
+      Object.entries(memories()).filter(([date])=>validDate(date)&&date.slice(0,4)===String(id)).sort(([a],[b])=>a.localeCompare(b)).forEach(([date,m])=>pick.append(el("option",date+" · "+(text(m?.note).slice(0,90)||"Remembered day"),{value:date})));
+      body.append(pick,button("Use selected memory",()=>{
+        if(!pick.value){sourceDate="";status.textContent="Writing a new memory.";return;}
+        const m=memories()[pick.value];if(!m)return;
+        if((input.value||photo)&&!window.confirm("Replace the current draft with this remembered day?"))return;
+        serial++;loading=false;save.disabled=false;sourceDate=pick.value;input.value=text(m.note);photo=safePhoto(m.photo)?m.photo:"";renderPhoto();status.textContent="Memory copied into this draft. The original day is unchanged.";
+      }));
+    }
+    body.append(input);
+    let renderPhoto=()=>{};
+    if(kind!=="vision"){
+      const file=el("input",undefined,{type:"file",accept:"image/jpeg,image/png,image/webp","aria-label":"Memory photo"}),preview=el("div",undefined,{class:"bj-j3-photo-preview"});
+      renderPhoto=()=>{
+        preview.replaceChildren();if(photo){const img=el("img",undefined,{src:photo,alt:"Selected memory photo",class:"bj-j3-memory-photo"});preview.append(img,button("Remove photo",()=>{serial++;loading=false;save.disabled=false;photo="";file.value="";renderPhoto();}));}
+      };
+      file.addEventListener("change",async()=>{
+        if(!file.files?.[0])return;
+        const token=++serial;loading=true;save.disabled=true;status.textContent="Preparing photo…";
+        try{const src=await preparePhoto(file.files[0]);if(token!==serial||!d.open)return;guarded(root,uid);photo=src;renderPhoto();status.textContent="Photo ready.";}
+        catch(error){if(token===serial&&d.open)fail(error);}
+        finally{if(token===serial){loading=false;save.disabled=false;file.value="";}}
+      });
+      body.append(el("p","Optional photo · resized for journal storage."),file,preview);renderPhoto();
+    }
+    body.append(save);
+    if(old!==undefined)body.append(button("Remove "+(kind==="vision"?"reflection":"memory"),()=>{try{
+      if(loading||!window.confirm("Remove this saved item? Other journal entries are unchanged."))return;
+      guarded(root,uid);saveExtra(kind,id,null,expected);d.close();render();
+    }catch(error){fail(error);}}));
+  }
   function editLink(){
     const ui=dialog("Optional connection");if(!ui)return;
     const {d,body,fail}=ui,day=activeDate.slice(5),root=app.getState(),uid=account(),select=el("select",undefined,{"aria-label":"Habit or Quest connection"}),old=state().links?.[day];
@@ -286,7 +434,10 @@
     view.addEventListener("click",e=>{
       const b=e.target.closest?.("[data-j3]");if(!b)return;
       const action=b.dataset.j3,day=activeDate.slice(5);
-      if(action==="prev"||action==="next"){const d=new Date(activeDate+"T12:00:00");d.setDate(d.getDate()+(action==="prev"?-1:1));setDate(key(d));}
+      if(action==="page")openPage(b.dataset.page);
+      else if(action==="extra-edit")editExtra(b.dataset.kind,b.dataset.id);
+      else if(action==="memory-date")setDate(b.dataset.date);
+      else if(action==="prev"||action==="next"){const d=new Date(activeDate+"T12:00:00");d.setDate(d.getDate()+(action==="prev"?-1:1));setDate(key(d));}
       else if(action==="today")setDate(today());
       else if(action==="question")editQuestion();
       else if(action==="preset"){try{applyQuestions([{day,question:null}]);render();}catch(err){app.showToast?.(err.message);}}
@@ -303,5 +454,5 @@
       }else if(action==="unlock"){app.showView?.("skills");window.LifeRPGSkills?.selectTalentRealm?.("Health");}
     });
   }
-  window.LifeRPGThreeYearJournal={preset,defaultQuestion,promptForDate,compare,parseAnswers,answerPlan,applyAnswers,parseQuestions,applyQuestions,setLink,render,setDate,bind,validDate};
+  window.LifeRPGThreeYearJournal={preset,defaultQuestion,promptForDate,compare,duePages,recordOf,saveExtra,canWrite,openPage,parseAnswers,answerPlan,applyAnswers,parseQuestions,applyQuestions,setLink,render,setDate,bind,validDate};
 })();
