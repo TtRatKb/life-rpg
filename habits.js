@@ -8,6 +8,9 @@
   }
 
   const HABIT_SCHEMA = 4;
+  const ACTIVITY_LABELS = {"three-year":"3-Year Journal","evening":"Evening Journal Entry","reading":"Reading session"};
+  const activityLinked = habit => Boolean(habit?.linkedQuestId || Object.hasOwn(ACTIVITY_LABELS,habit?.linkedActivity));
+  const nonemptyText = value => typeof value === "string" && Boolean(value.trim());
   const SHADOW_KEY = "life-rpg-habits-shadow-v1";
   const STREAK_GROWTH = 1.03;
   const STREAK_CAP = 2;
@@ -73,6 +76,8 @@
     scheduleCount: byId("habitScheduleCount"),
     daypart: byId("habitDaypart"),
     note: byId("habitNote"),
+    activity: byId("habitLinkedActivity"),
+    addJournalHabits: byId("addJournalHabits"),
     rewardPreview: byId("habitRewardPreview"),
     cadenceEditNote: byId("habitEditCadenceNote"),
     toast: byId("habitToast"),
@@ -145,6 +150,11 @@
 
   function bindEvents() {
     els.add?.addEventListener("click", () => openHabitDialog());
+    els.addJournalHabits?.addEventListener("click", addJournalHabits);
+    els.activity?.addEventListener("change",()=>{
+      if (!els.name.value.trim() && ACTIVITY_LABELS[els.activity.value]) els.name.value=ACTIVITY_LABELS[els.activity.value];
+      renderHabitRewardPreview();
+    });
     els.addSecondary?.addEventListener("click", () => openHabitDialog());
     els.emptyCreate?.addEventListener("click", () => openHabitDialog());
     els.close?.addEventListener("click", closeHabitDialog);
@@ -277,8 +287,7 @@
 
     window.addEventListener("life-rpg:view-changed", event=>{
       if(!initialized)return;
-      if(event.detail?.view==="basecamp"){render();}
-      if(event.detail?.view==="habits")renderMatrix();
+      if(event.detail?.view==="basecamp"||event.detail?.view==="habits")render();
     });
     window.addEventListener("life-rpg:time-change", () => { if (initialized) render(); });
     window.addEventListener("life-rpg:render", () => {
@@ -548,7 +557,7 @@
       <div class="habit-matrix-modes-ux4" role="group" aria-label="Tracker period">${["week","month"].map(mode=>`<button type="button" class="secondary-button" data-habit-matrix-mode="${mode}" aria-pressed="${mode===matrixMode}">${mode==="week"?"Week":"Month"}</button>`).join("")}</div></header>
       <div class="habit-matrix-toolbar-ux4"><div class="habit-matrix-nav-ux4"><button type="button" class="secondary-button" data-habit-matrix-nav="-1" aria-label="Previous ${matrixMode}">‹</button><strong>${escapeHtml(dateLabel)}</strong><button type="button" class="secondary-button" data-habit-matrix-nav="1" aria-label="Next ${matrixMode}" ${canNext?"":"disabled"}>›</button><button type="button" class="text-button" data-habit-matrix-nav="today">Today</button><label class="habit-matrix-jump-ux4">Jump to date <input type="date" data-habit-matrix-date value="${escapeHtml(date)}" max="${today}" aria-label="Jump to tracker date"></label></div>
       <div class="habit-matrix-modes-ux4" role="group" aria-label="Check-in action">${[["toggle","Toggle"],["incomplete","Not done"],["missing","No entry"]].map(([key,label])=>`<button type="button" class="secondary-button" data-habit-matrix-brush="${key}" aria-pressed="${matrixBrush===key}">${label}</button>`).join("")}</div></div>
-      ${data.habits.length?`<div class="habit-matrix-scroll-ux4" tabindex="0" role="region" aria-label="Habit check-in grid"><table class="habit-matrix-table-ux4" data-period="${matrixMode}"><thead><tr><th scope="col">Habit</th>${data.days.map(key=>`<th scope="col" ${key===today?'class="is-today"':""}><span>${parseDateKey(key).toLocaleDateString(undefined,{weekday:"short"})}</span><b>${parseDateKey(key).getDate()}</b></th>`).join("")}</tr></thead><tbody>${data.habits.map(row=>`<tr><th scope="row"><strong>${escapeHtml(row.name)}</strong><small>${escapeHtml(row.schedule)} · ${row.checkIns} check-ins${row.linked?" · Quest linked":""}</small></th>${data.days.map((key,i)=>{const status=row.cells[i],editable=row.editable[i];return `<td ${key===today?'class="is-today"':""}><button class="habit-matrix-cell-ux4 state-${status}" type="button" data-habit-matrix-cell="${escapeHtml(row.id)}" data-habit-date="${escapeHtml(key)}" data-habit-status="${status}" aria-label="${escapeHtml(row.name+" · "+friendlyDateLabel(key)+": "+labels[status]+(row.linked?" · Quest linked":""))}" title="${escapeHtml(labels[status]+(row.linked?" · Quest linked":""))}" ${editable?"":"disabled"}>${glyph[status]}</button></td>`;}).join("")}</tr>`).join("")}</tbody></table></div>`:"<p>No habits tracked in this period.</p>"}
+      ${data.habits.length?`<div class="habit-matrix-scroll-ux4" tabindex="0" role="region" aria-label="Habit check-in grid"><table class="habit-matrix-table-ux4" data-period="${matrixMode}"><thead><tr><th scope="col">Habit</th>${data.days.map(key=>`<th scope="col" ${key===today?'class="is-today"':""}><span>${parseDateKey(key).toLocaleDateString(undefined,{weekday:"short"})}</span><b>${parseDateKey(key).getDate()}</b></th>`).join("")}</tr></thead><tbody>${data.habits.map(row=>`<tr><th scope="row"><strong>${escapeHtml(row.name)}</strong><small>${escapeHtml(row.schedule)} · ${row.checkIns} check-ins${row.linked?" · Activity linked":""}</small></th>${data.days.map((key,i)=>{const status=row.cells[i],editable=row.editable[i];return `<td ${key===today?'class="is-today"':""}><button class="habit-matrix-cell-ux4 state-${status}" type="button" data-habit-matrix-cell="${escapeHtml(row.id)}" data-habit-date="${escapeHtml(key)}" data-habit-status="${status}" aria-label="${escapeHtml(row.name+" · "+friendlyDateLabel(key)+": "+labels[status]+(row.linked?" · Activity linked":""))}" title="${escapeHtml(labels[status]+(row.linked?" · Activity linked":""))}" ${editable?"":"disabled"}>${glyph[status]}</button></td>`;}).join("")}</tr>`).join("")}</tbody></table></div>`:"<p>No habits tracked in this period.</p>"}
       <p class="habit-matrix-legend-ux4"><span>✓ Done</span><span>○ No entry</span><span>× Not done</span><span>— Not available</span><span>Quest-linked entries follow their source.</span></p>`;
     repaintKeepingFocus(els.matrix,html,"[data-habit-matrix-cell],[data-habit-matrix-mode],[data-habit-matrix-nav],[data-habit-matrix-brush],[data-habit-matrix-date]");
   }
@@ -613,16 +622,16 @@
     const rows=data.habits;
     const items=new Map(habitState().items.map(h=>[h.id,h]));
     const cell=(row,key,i)=>{
-      const status=row.cells[i], habit=items.get(row.id);
-      const linked=key===today && row.linked && status==="open" && habit?.active!==false && snapshotForHabit(habit,today).canComplete;
-      const label=escapeHtml(row.name+" · "+friendlyDateLabel(key)+": "+labels[status]+(linked?" · Start linked quest":""));
-      return `<td class="${key===today?"is-today":""}"><button type="button" class="habit-matrix-cell-ux4 state-${status}" ${linked?'data-habit-run-quest="'+escapeHtml(row.id)+'"':'data-dashboard-cell="'+escapeHtml(row.id)+'"'} data-habit-date="${key}" data-habit-status="${status}" aria-pressed="${status==="done"}" aria-label="${label}" title="${label}" ${row.editable[i]||linked?"":"disabled"}>${linked?"↗":glyph[status]}</button></td>`;
+      const status=row.cells[i];
+      const label=escapeHtml(row.name+" · "+friendlyDateLabel(key)+": "+labels[status]);
+      return `<td class="${key===today?"is-today":""}"><button type="button" class="habit-matrix-cell-ux4 state-${status}" data-dashboard-cell="${escapeHtml(row.id)}" data-habit-date="${key}" data-habit-status="${status}" aria-pressed="${status==="done"}" aria-label="${label}" title="${label}" ${row.editable[i]?"":"disabled"}>${glyph[status]}</button></td>`;
     };
     const rowName=row=>{
       const habit=items.get(row.id), snapshot=habit?.active!==false?snapshotForHabit(habit,today):null;
       const reminder=habitState().reminders?.[reminderKey(row.id,today)];
       const later=snapshot?.canComplete&&data.start<=today&&data.end>=today? `<button type="button" class="today-habit-reminder ${reminder?.until&&reminder.until<=Date.now()?"is-due":""}" data-habit-remind="${escapeHtml(row.id)}" aria-label="Reminder for ${escapeHtml(row.name)}" title="${reminder?.until?"Change reminder":"Remind me later"}">${reminder?.until?"◷":"⏱"}</button>`:"";
-      return `<strong>${escapeHtml(row.name)}</strong><small>${escapeHtml(row.schedule)} · ${row.checkIns} check-ins ${later}</small>`;
+      const launch=habit?.linkedQuestId&&snapshot?.canComplete&&data.start<=today&&data.end>=today? `<button type="button" class="today-habit-reminder" data-habit-run-quest="${escapeHtml(row.id)}" aria-label="Open linked quest for ${escapeHtml(row.name)}" title="Open linked quest">↗</button>`:"";
+      return `<strong>${escapeHtml(row.name)}</strong><small>${escapeHtml(row.schedule)} · ${row.checkIns} check-ins ${later}${launch}</small>`;
     };
     let grid="";
     if(rows.length && mode==="year"){
@@ -670,7 +679,7 @@
   function dayStatusKey(id,date){return id+":"+date;}
   function dayOverride(store,id,date){
     const value=store.dayStatusV1?.[dayStatusKey(id,date)];
-    return value==="incomplete"||value==="missing"?value:null;
+    return ["incomplete","missing","done"].includes(value)?value:null;
   }
   function changeOverride(store,id,date,value){
     const marks={...(store.dayStatusV1||{})},key=dayStatusKey(id,date);
@@ -678,7 +687,7 @@
     store.dayStatusV1=marks;
   }
   function canEditDay(habit,date,store=habitState()){
-    if(!habit||habit.active===false||habit.linkedQuestId||!validLogDate(date)||!isTrackableOnDate(habit,date)||!isScheduledOnDate(habit,date))return false;
+    if(!habit||habit.active===false||!validLogDate(date)||!isTrackableOnDate(habit,date)||!isScheduledOnDate(habit,date))return false;
     const raw=store.completions.find(c=>c.habitId===habit.id&&c.date===date);
     return !raw||Number(raw.timestamp||0)>=Number(habit.trackingFrom||0);
   }
@@ -697,6 +706,14 @@
     const store=habitState(),habit=store.items.find(h=>h.id===id);
     if(!["done","incomplete","missing"].includes(status)||!canEditDay(habit,date,store))return false;
     const raw=store.completions.find(c=>c.habitId===id&&c.date===date),mark=dayOverride(store,id,date);
+    // Source-linked habits use a dated manual override, never a second reward.
+    // The source activity and reward receipt are never edited by a Habit correction.
+    if(activityLinked(habit)){
+      const automatic=sourceCompletionsForHabit(habit).some(c=>c.date===date);
+      const next=status==="done"?(automatic||raw?null:"done"):status==="missing"&&!(automatic||raw||mark==="done")?null:status;
+      if(next===mark)return true;
+      return saveDayOverride(store,id,date,next);
+    }
     if(status==="done"){
       if(raw)return mark?saveDayOverride(store,id,date,null):true;
       return completeHabit(id,date)===true;
@@ -729,12 +746,12 @@
     let actionHtml;
     if (archived) {
       actionHtml = `<button class="secondary-button" type="button" data-habit-archive="${escapeHtml(habit.id)}">Restore</button>`;
-    } else if (habit.linkedQuestId) {
+    } else if (habit.linkedQuestId && !historical) {
       const quest = app.getQuestById?.(habit.linkedQuestId);
       const canLaunch = !historical && Boolean(quest);
       actionHtml = `<button class="primary-button habit-linked-launch-v32" type="button" data-habit-run-quest="${escapeHtml(habit.id)}" ${canLaunch ? "" : "disabled"}>${completedOnDate ? "✓ Heute erfasst" : isMinuteQuest(quest) ? "▶ Quest-Timer starten" : "↗ Quest öffnen"}</button>`;
     } else if (canComplete) {
-      actionHtml = `<button class="primary-button habit-complete-button-v1" type="button" data-habit-complete="${escapeHtml(habit.id)}" data-habit-date="${escapeHtml(dateKey)}">✓ ${snapshot.restoring ? "Restore check-in (no new reward)" : (historical ? "Log for this date" : "Log done")+" · +"+formatEnergy(reward)+" 🔥"}</button>`;
+      actionHtml = `<button class="primary-button habit-complete-button-v1" type="button" data-habit-complete="${escapeHtml(habit.id)}" data-habit-date="${escapeHtml(dateKey)}">✓ ${snapshot.restoring ? "Restore check-in (no new reward)" : (historical ? "Log for this date" : "Log done")+(activityLinked(habit)?"":" · +"+formatEnergy(reward)+" 🔥")}</button>`;
     } else {
       actionHtml = `<button class="secondary-button" type="button" disabled>${completedOnDate ? `Logged ${dateWord} ✓` : escapeHtml(timingText)}</button>`;
     }
@@ -772,7 +789,7 @@
           </div>
         </div>
 
-        ${habit.linkedQuestId ? `<p class="habit-linked-info-v32">↔ Mit Quest & Zeiterfassung verbunden · kein zweiter Habit-Reward</p>` : `<div class="habit-reward-line-v1">
+        ${activityLinked(habit) ? `<p class="habit-linked-info-v32">↔ ${escapeHtml(habit.linkedQuestId?"Quest / time log":ACTIVITY_LABELS[habit.linkedActivity])} · no second Habit reward</p>` : `<div class="habit-reward-line-v1">
           <div><small>BASE</small><strong>${formatEnergy(baseReward)} 🔥</strong></div>
           <span>×</span>
           <div><small>STREAK</small><strong>${formatMultiplier(multiplier)}</strong></div>
@@ -783,7 +800,7 @@
         ${statusControl}
         ${log?.backfilled && log.loggedAt ? `<small>Backfilled on ${escapeHtml(new Date(log.loggedAt).toLocaleString())}</small>` : ""}
         <footer class="habit-card-footer-v1">
-          <span class="habit-no-penalty-v1">${habit.linkedQuestId ? "Dein Quest-/Zeitlog erfüllt das Habit automatisch." : historical ? "Backfills keep the original completion date and the actual logging timestamp." : streak ? "Keep going for a larger bonus." : "Fresh start. Nothing was lost."}</span>
+          <span class="habit-no-penalty-v1">${activityLinked(habit) ? "Linked activity counts automatically on its own date." : historical ? "Backfills keep the original completion date and the actual logging timestamp." : streak ? "Keep going for a larger bonus." : "Fresh start. Nothing was lost."}</span>
           <div class="habit-card-actions-v1">
             <button class="text-button" type="button" data-habit-archive="${escapeHtml(habit.id)}">${habit.linkedQuestId ? (archived ? "Restore as Habit" : "Return to Quest") : archived ? "Restore" : "Archive"}</button>
             ${actionHtml}
@@ -803,7 +820,7 @@
     const trackable = isTrackableOnDate(habit, dateKey);
     const canComplete = habit.active !== false && trackable && scheduleAllowsDate && !completedOnDate && (!historicalLog(habit,dateKey) || (Boolean(dayOverride(habitState(),habit.id,dateKey)) && canEditDay(habit,dateKey))); // Weekly/monthly extras allowed after goal.
     const streak = calculateStreak(habit, completions, dateKey);
-    const candidate = canComplete && !habit.linkedQuestId ? candidateCompletion(habit, period, dateKey) : null;
+    const candidate = canComplete && !activityLinked(habit) ? candidateCompletion(habit, period, dateKey) : null;
     const candidateCompletions = candidate ? [...completions, candidate] : completions;
     const candidateStreak = candidate ? calculateStreak(habit, candidateCompletions, dateKey) : streak;
     const rewardStreak = Math.max(streak, candidateStreak, 1);
@@ -824,7 +841,7 @@
       at: previewAt
     });
     const restoring=Boolean(historicalLog(habit,dateKey)&&dayOverride(habitState(),habit.id,dateKey));
-    const reward = habit.linkedQuestId || restoring ? 0 : (preview ? Number(preview.storyEnergy || 0) : rawReward);
+    const reward = activityLinked(habit) || restoring ? 0 : (preview ? Number(preview.storyEnergy || 0) : rawReward);
 
     return {
       habit,
@@ -843,7 +860,7 @@
       rawReward,
       baseReward,
       multiplier,
-      coinReward: restoring?0:Number(preview?.coins ?? coinReward),
+      coinReward: activityLinked(habit)||restoring?0:Number(preview?.coins ?? coinReward),
       coinMultiplier,
       nextSort: nextSortValue(habit, dateKey)
     };
@@ -864,7 +881,8 @@
     const state = app.getState();
     ensureHabitsState();
     const habit = state.habits.items.find(item => item.id === habitId);
-    if (!habit || habit.active === false || habit.linkedQuestId) return; // Never award a linked Quest twice.
+    if (!habit || habit.active === false) return false;
+    if (activityLinked(habit)) return setDayStatus(habitId,requestedDateKey,"done");
 
     const today = todayKey();
     if (!validLogDate(requestedDateKey)) return false;
@@ -1116,7 +1134,7 @@
       if (log?.questId !== habit.linkedQuestId || !log.at) continue;
       const stamp = new Date(log.at);
       if (!Number.isFinite(stamp.getTime())) continue;
-      const date = formatDateKey(stamp);
+      const date = validLogDate(log.date) ? log.date : formatDateKey(stamp);
       if (date < earliest || date > today) continue;
       questByDay.set(date, (questByDay.get(date) || 0) + Math.max(0, Number(log.units || 0)));
     }
@@ -1142,6 +1160,44 @@
         periodKey: currentPeriod(habit, date)?.key || `D:${date}`, timestamp: rewardDateForDateKey(date).getTime(), linkedSource: true }));
   }
 
+  function sourceCompletionsForHabit(habit) {
+    if(habit.linkedQuestId)return linkedCompletionsForHabit(habit);
+    const root=app.getState(), dates=new Set();
+    if(habit.linkedActivity==="reading"){
+      for(const log of root.bookLibrary?.logs||[]){
+        if(!(Number(log.pages)>0||Number(log.minutes)>0||Number(log.chapters)>0||Number(log.volumes)>0||log.chapter))continue;
+        dates.add(log.date||formatDateKey(new Date(log.at)));
+      }
+    }else if(habit.linkedActivity==="three-year"||habit.linkedActivity==="evening"){
+      for(const [date,entry] of Object.entries(root.journal?.entries||{})){
+        const personal=entry?.personalJournalV1;
+        if(habit.linkedActivity==="three-year"?nonemptyText(entry?.yearQuestion):
+          personal?.eveningCompletedV1===true || Object.values(personal?.evening||{}).some(v=>Number.isInteger(v)&&v>=1&&v<=5))dates.add(date);
+      }
+    }
+    return [...dates].filter(date=>validLogDate(date)&&isTrackableOnDate(habit,date)&&isScheduledOnDate(habit,date))
+      .map(date=>({id:`activitylink:${habit.id}:${date}`,habitId:habit.id,date,periodKey:currentPeriod(habit,date)?.key,timestamp:rewardDateForDateKey(date).getTime(),linkedSource:true}));
+  }
+
+  function addJournalHabits(){
+    const store=habitState(),before=store.items,now=Date.now(),date=todayKey();
+    const next=before.slice();let changed=false;
+    for(const [source,daypart] of [["three-year","anytime"],["evening","evening"]]){
+      if(next.some(h=>h.linkedActivity===source))continue;
+      const match=next.findIndex(h=>h.active!==false&&!activityLinked(h)&&String(h.name||"").trim().toLowerCase()===ACTIVITY_LABELS[source].toLowerCase());
+      if(match>=0){next[match]={...next[match],linkedActivity:source,updatedAt:now};changed=true;continue;}
+      next.push({id:makeId("H"),name:ACTIVITY_LABELS[source],realm:"Health",effort:"low",daypart,linkedActivity:source,
+        schedule:{type:"daily"},active:true,createdDate:date,createdAt:now,updatedAt:now,scheduleStartDate:date,trackingFrom:now});
+      changed=true;
+    }
+    if(!changed){app.showToast?.("Journal habits already exist.");return;}
+    store.items=next;
+    let saved=false;
+    try{saved=app.saveState({source:"journal-habits-create",recoverOnFailure:false,suppressUiRefresh:false})!==false;}catch{}
+    if(!saved){store.items=before;app.showToast?.("Could not save journal habits.");return;}
+    app.renderAll?.();render();app.showToast?.("Journal habits added.");
+  }
+
   function openHabitDialog(habitId = null, questId = null) {
     if (!els.dialog || !els.form) return;
     ensureHabitsState();
@@ -1150,6 +1206,7 @@
     pendingQuestId = habit?.linkedQuestId || questId || null;
     const linkedQuest = pendingQuestId ? app.getQuestById?.(pendingQuestId) : null;
     els.form.reset();
+    if(els.activity){els.activity.disabled=Boolean(pendingQuestId);els.activity.value=habit?.linkedActivity||"";}
     els.editId.value = habit?.id || "";
     els.title.textContent = habit ? "Edit habit" : "Create a habit";
     els.deleteButton?.classList.toggle("hidden", !habit);
@@ -1210,6 +1267,7 @@
       existing.daypart = DAYPARTS[els.daypart?.value] ? els.daypart.value : "anytime";
       existing.note = els.note.value.trim();
       existing.schedule = schedule;
+      if(!existing.linkedQuestId && els.activity)existing.linkedActivity=Object.hasOwn(ACTIVITY_LABELS,els.activity.value)?els.activity.value:null;
       existing.updatedAt = now;
       if (scheduleChanged) {
         existing.scheduleStartDate = today;
@@ -1224,6 +1282,7 @@
         daypart: DAYPARTS[els.daypart?.value] ? els.daypart.value : "anytime",
         note: els.note.value.trim(),
         linkedQuestId: pendingQuestId || null,
+        linkedActivity: !pendingQuestId&&Object.hasOwn(ACTIVITY_LABELS,els.activity?.value)?els.activity.value:null,
         schedule,
         active: true,
         createdDate: today,
@@ -1235,7 +1294,7 @@
     }
 
     const createdHabit = existing ? null : store.items[store.items.length - 1];
-    const stewardshipReward = createdHabit && !createdHabit.linkedQuestId ? window.LifeRPGStewardship?.rewardCreation?.({
+    const stewardshipReward = createdHabit && !activityLinked(createdHabit) ? window.LifeRPGStewardship?.rewardCreation?.({
       type: "habit",
       id: createdHabit.id,
       label: createdHabit.name,
@@ -1267,6 +1326,7 @@
   function resetHabitDialogForAnother(defaults = {}) {
     pendingQuestId = null;
     els.form?.reset();
+    if(els.activity){els.activity.disabled=false;els.activity.value="";}
     els.editId.value = "";
     els.title.textContent = "Create a habit";
     els.deleteButton?.classList.add("hidden");
@@ -1361,6 +1421,10 @@
     const cadence = scheduleLabel({ schedule });
     const daypart = DAYPARTS[els.daypart?.value] || DAYPARTS.anytime;
 
+    if(pendingQuestId || ACTIVITY_LABELS[els.activity?.value]){
+      els.rewardPreview.textContent="Tracks the linked activity on its own date. Manual corrections do not pay an additional reward.";
+      return;
+    }
     els.rewardPreview.innerHTML = `
       <div><span>Day plan</span><strong>${daypart.icon} ${escapeHtml(daypart.label)}</strong></div>
       <div><span>Cadence</span><strong>${escapeHtml(cadence)}</strong></div>
@@ -1414,10 +1478,18 @@
   function completionsForHabit(habit) {
     const trackingFrom = Number(habit.trackingFrom || 0);
     const store=habitState();
-    const manual = store.completions.filter(c => c.habitId === habit.id && Number(c.timestamp || 0) >= trackingFrom && !dayOverride(store,habit.id,c.date));
-    if (!habit.linkedQuestId) return manual;
+    const visible=c=>!["missing","incomplete"].includes(dayOverride(store,habit.id,c.date));
+    const manual = store.completions.filter(c => c.habitId === habit.id && Number(c.timestamp || 0) >= trackingFrom && visible(c));
+    if (!activityLinked(habit)) return manual;
     const merged = new Map();
-    [...manual, ...linkedCompletionsForHabit(habit)].forEach(c => { if (!merged.has(c.date)) merged.set(c.date, c); });
+    [...manual, ...sourceCompletionsForHabit(habit)].filter(visible).forEach(c => { if (!merged.has(c.date)) merged.set(c.date, c); });
+    const prefix=habit.id+":";
+    for(const [key,value] of Object.entries(store.dayStatusV1||{})){
+      if(value!=="done"||!key.startsWith(prefix))continue;
+      const date=key.slice(prefix.length);
+      if(!merged.has(date)&&validLogDate(date)&&isTrackableOnDate(habit,date)&&isScheduledOnDate(habit,date))
+        merged.set(date,{id:"manual-link:"+key,habitId:habit.id,date,periodKey:currentPeriod(habit,date)?.key,timestamp:rewardDateForDateKey(date).getTime(),linkedSource:true});
+    }
     return [...merged.values()];
   }
 
@@ -1825,7 +1897,7 @@
         return "open";
       });
       return {id:habit.id,name:String(habit.name||"Unnamed habit"),realm:habit.realm||"Health",
-        schedule:scheduleLabel(habit),linked:Boolean(habit.linkedQuestId),cells,
+        schedule:scheduleLabel(habit),linked:activityLinked(habit),cells,
         editable:days.map(key=>canEditDay(habit,key,store)),
         checkIns:cells.filter(cell=>cell==="done").length};
     }).filter(Boolean);
@@ -1853,11 +1925,6 @@
     if (!habit || habit.active === false) return false;
     if (!validLogDate(dateKey)) return false;
     if (!snapshotForHabit(habit,dateKey).canComplete) return false;
-    if (habit.linkedQuestId) {
-      if (dateKey !== todayKey()) return openFromJournal(habitId,dateKey);
-      runLinkedQuest(habitId); // Never grant a second direct Habit reward.
-      return true;
-    }
     return completeHabit(habitId,dateKey) === true;
   }
 
@@ -1880,3 +1947,4 @@
     complete: completeHabit
   };
 })();
+

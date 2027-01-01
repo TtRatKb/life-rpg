@@ -1,6 +1,6 @@
 (() => {
   "use strict";
-  const VERSION = "0.31.4-ty5";
+  const VERSION = "0.31.4-qol1";
   const FOCUS_VERSION = "0.31.4dz50c";
   const standalone = window.matchMedia?.("(display-mode: standalone)")?.matches || window.navigator.standalone === true;
   if (standalone) document.body.classList.add("is-standalone-v251");
@@ -94,3 +94,4 @@
       .catch(error => console.warn("Life RPG service worker could not register", error));
   });
 })();
+

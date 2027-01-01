@@ -25,7 +25,10 @@ class TodayHabitGridTest(unittest.TestCase):
             tracker=page.locator("#dashboardHabits")
             self.assertEqual(tracker.locator("tbody tr").count(),9)
             self.assertEqual(tracker.locator("thead th").count(),8)
-            self.assertEqual(tracker.locator('[data-habit-run-quest="h8"]').count(),1)
+            linked=tracker.locator('[data-dashboard-cell="h8"][data-habit-date="2026-04-02"]')
+            linked.click()
+            self.assertIn("state-done",linked.get_attribute("class"))
+            self.assertEqual(page.evaluate("state.rewardLedger.events.length"),0)
             cell=tracker.locator('[data-dashboard-cell="h0"][data-habit-date="2026-04-02"]')
             cell.click()
             self.assertIn("state-done",cell.get_attribute("class"))
@@ -57,3 +60,4 @@ class TodayHabitGridTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

@@ -355,6 +355,7 @@
               <p>Base Story Energy comes from effort. Every completed schedule period raises the reward by 3%, up to a ×2 bonus.</p>
             </div>
             <button class="primary-button" id="addHabitButton" type="button">＋ Create a Habit</button>
+            <button class="secondary-button" id="addJournalHabits" type="button">＋ Add journal habits</button>
           </aside>
         </section>
 
@@ -3086,6 +3087,17 @@ League of Legends — PC" required></textarea></label>
       </label>
 
       <label>
+        Automatically track
+        <select id="habitLinkedActivity">
+          <option value="">Manual habit</option>
+          <option value="three-year">3-Year Journal · daily answer</option>
+          <option value="evening">Evening Journal · save entry</option>
+          <option value="reading">Reading Journal · log reading</option>
+        </select>
+        <small>Linked activities use their own date; manual check-ins remain available without extra rewards.</small>
+      </label>
+
+      <label>
         Optional note
         <input id="habitNote" maxlength="120" placeholder="Why this matters / what counts" />
       </label>
@@ -3589,6 +3601,10 @@ League of Legends — PC" required></textarea></label>
         <input id="actualUnits" type="number" min="0.1" step="0.1" required />
       </label>
 
+      <label>
+        Activity date
+        <input type="date" id="completeActivityDate" required />
+      </label>
       <div id="completePreview" class="reward-preview"></div>
 
       <menu>
@@ -3824,12 +3840,12 @@ League of Legends — PC" required></textarea></label>
   <script src="coloring-storage-v2.js?v=0.31.4-refocus-data1"></script>
   <script src="pako.min.js?v=0.31.4dz30"></script>
   <script src="economy.js?v=3"></script>
-  <script src="app.js?v=0.31.4-todoist-effort-cloud1"></script>
+  <script src="app.js?v=0.31.4-qol1"></script>
   <script src="ui-chrome.js?v=0.31.4-ui12"></script>
   <script src="meal-planner.js?v=0.31.4dz12"></script>
   <script src="daily-streaks.js?v=0.31.4z"></script>
   <script src="stewardship.js?v=0.31.3a"></script>
-  <script src="habits.js?v=0.31.4-ny4c"></script>
+  <script src="habits.js?v=0.31.4-qol1"></script>
   <script src="adventures.js?v=0.31.4-refocus-library1"></script>
   <script src="adventure-workspace.js?v=0.31.4-refocus-library1"></script>
   <dialog id="shelfEditor" class="shelf-editor-dialog" aria-label="Bookshelf customization">
@@ -3866,13 +3882,13 @@ League of Legends — PC" required></textarea></label>
   <script src="smart-quests.js?v=0.31.4-daily-life2"></script>
   <script src="japanese-practice-library.js?v=0.31.4-refocus-economy1"></script>
   <script src="holiday-planner.js?v=0.31.4-refocus-week1"></script>
-  <script src="daily.js?v=0.31.4-daily-life4"></script>
+  <script src="daily.js?v=0.31.4-qol1"></script>
   <script src="data/year-journal-questions.js?v=0.31.4ar"></script>
   <script src="journal-three-year.js?v=5"></script>
   <script src="journal-feel-good.js?v=1"></script>
   <script src="journal-growth-challenge.js?v=1"></script>
   <script src="journal.js?v=0.31.4-j3"></script>
-  <script src="journal-personal-writing.js?v=0.31.4-ny4b"></script>
+  <script src="journal-personal-writing.js?v=0.31.4-qol1"></script>
   <script src="journal-cosmetics.js?v=1"></script>
   <script src="journal-page-design.js?v=0.31.4-s4a"></script>
   <script src="bullet-journal-book.js?v=0.31.4-ty5"></script>
@@ -3926,7 +3942,7 @@ League of Legends — PC" required></textarea></label>
   <script type="module" src="cloud-save.js?v=0.31.4-todoist-effort-cloud1"></script>
   <script src="health-import-core.js?v=0.31.4-healthbatch1"></script>
   <script type="module" src="health-bridge-dz44.js?v=0.31.4-j5"></script>
-  <script src="pwa.js?v=0.31.4-ty5"></script>
+  <script src="pwa.js?v=0.31.4-qol1"></script>
   <script src="life-hub-v314dk.js?v=0.31.4-renewal-chapter1"></script>
   <script src="creative-hub-v314dl.js?v=0.31.4-refocus-data1"></script>
   <script src="knowledge-workshop.js?v=0.31.4-daily-life3"></script>
@@ -3941,5 +3957,6 @@ League of Legends — PC" required></textarea></label>
   <script>window.addEventListener('DOMContentLoaded',()=>{requestAnimationFrame(()=>requestAnimationFrame(()=>document.documentElement.classList.remove('life-rpg-hydrating')));},{once:true});</script>
 </body>
 </html>
+
 
 

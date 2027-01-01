@@ -11,7 +11,7 @@ const document={getElementById:()=>null,addEventListener:()=>{},readyState:"load
 function boot(){
  const window={LifeRPGApp:app,LifeRPGBulletJournalBook:{getMonth:()=>"2024-02-01"},setInterval:()=>{},addEventListener:()=>{},dispatchEvent:()=>{}};
  const context={window,document,Date:TestDate,console,localStorage:{removeItem:()=>{}},CustomEvent:class{}};
- vm.runInNewContext(fs.readFileSync("habits.js","utf8"),context);
+ vm.runInNewContext(fs.readFileSync("habits.js","utf8").replace(/\}\)\(\);\s*$/, "window.addJournalHabitsTest=addJournalHabits;})();"),context);
  vm.runInNewContext(fs.readFileSync("bullet-journal-monthly.js","utf8"),context);
  return window;
 }
@@ -35,7 +35,7 @@ assert(h.setDayStatus("daily","2026-03-29","done"));
 assert.equal(JSON.stringify([state.habits.completions,state.rewardLedger.events,state.unlocks,state.journal]),before);
 assert(h.setDayStatus("daily","2026-03-26","missing"));assert.equal(cell("daily","2026-03-26"),"open");
 assert(h.setDayStatus("daily","2026-03-26","done"));assert.equal(state.habits.completions[0].id,"old");
-assert(!h.setDayStatus("linked","2026-03-31","incomplete"));assert(!h.setDayStatus("archive","2026-03-31","done"));
+assert(h.setDayStatus("linked","2026-03-31","incomplete"));assert.equal(cell("linked","2026-03-31"),"incomplete");assert(h.setDayStatus("linked","2026-03-31","done"));assert.equal(cell("linked","2026-03-31"),"done");assert(!h.setDayStatus("archive","2026-03-31","done"));
 assert(!h.setDayStatus("daily","2026-04-05","done"));assert(!h.setDayStatus("daily","2026-02-30","done"));
 const off=h.getJournalTrackerMonth("2026-03-01").habits.find(x=>x.id==="interval").cells.indexOf("off");
 assert(off>=0);assert(!h.setDayStatus("interval","2026-03-"+String(off+1).padStart(2,"0"),"done"));
@@ -56,7 +56,7 @@ assert(h.toggleDayStatus("daily",nowDate));assert.equal(cell("daily",nowDate),"o
 assert(h.toggleDayStatus("daily",nowDate));assert.equal(cell("daily",nowDate),"done");
 assert.equal(state.habits.completions.find(c=>c.habitId==="daily"&&c.date===nowDate).id,toggleReceipt);
 assert.equal(JSON.stringify(state.rewardLedger.events),toggleLedger);
-assert(!h.toggleDayStatus("linked","2026-03-31"));
+assert(h.toggleDayStatus("linked","2026-03-31"));assert.equal(cell("linked","2026-03-31"),"open");assert(h.toggleDayStatus("linked","2026-03-31"));assert.equal(cell("linked","2026-03-31"),"done");
 assert(!h.toggleDayStatus("archive",pastDate));assert(!h.toggleDayStatus("daily","2026-04-05"));
 assert(h.setDayStatus("weekly",pastDate,"incomplete"));assert.equal(cell("weekly",pastDate),"incomplete");
 assert(h.toggleDayStatus("weekly",pastDate));assert.equal(cell("weekly",pastDate),"done");
@@ -115,3 +115,29 @@ assert.equal(project(goalRoot,"monthly","2027-01-01",2027,"2027-01-06").evidence
 state=JSON.parse(JSON.stringify(goalRoot));w=boot();
 assert.equal(state.journal.personalGoalsV1[2027].evening,5);assert(w.LifeRPGBulletJournalMonthly.goalProjection(state,"monthly","2027-01-01",2027,"2027-01-06").paused);
 console.log("NY4d: opt-in, explicit source evidence, no future counts, cross-year weeks, pauses, stale edits, rollback and canonical state roundtrip.");
+
+
+// QOL1: dated source-derived habits and manually corrected linked check-ins.
+state.habits.items.push(habit("three",{type:"daily"},{linkedActivity:"three-year"}),habit("evening",{type:"daily"},{linkedActivity:"evening"}),habit("read",{type:"daily"},{linkedActivity:"reading"}));
+state.journal.entries["2026-04-03"]={yearQuestion:"A real answer",personalJournalV1:{eveningCompletedV1:true}};
+state.bookLibrary={logs:[{date:"2026-04-03",at:fixed,pages:12},{date:"2026-04-04",at:fixed,pages:0}]};
+const ledgerBefore=JSON.stringify(state.rewardLedger.events),questBefore=JSON.stringify(state.completionLog);
+for(const id of ["three","evening","read"]){assert.equal(cell(id,"2026-04-03"),"done");assert.equal(cell(id,"2026-04-04"),"open");}
+assert(h.toggleDayStatus("linked","2026-04-03"));assert.equal(cell("linked","2026-04-03"),"done");assert.equal(cell("linked","2026-04-04"),"open");
+assert(h.setDayStatus("evening","2026-04-03","incomplete"));assert.equal(cell("evening","2026-04-03"),"incomplete");
+assert(h.setDayStatus("evening","2026-04-03","done"));assert.equal(cell("evening","2026-04-03"),"done");
+assert(h.setDayStatus("read","2026-04-02","done"));assert.equal(cell("read","2026-04-02"),"done");
+assert.equal(JSON.stringify(state.rewardLedger.events),ledgerBefore);assert.equal(JSON.stringify(state.completionLog),questBefore);
+fail=true;const rollbackLinked=JSON.stringify(state);assert(!h.setDayStatus("linked","2026-04-02","done"));assert.equal(JSON.stringify(state),rollbackLinked);fail=false;
+state=JSON.parse(JSON.stringify(state));w=boot();h=w.LifeRPGHabits;
+assert.equal(cell("linked","2026-04-03"),"done");assert.equal(cell("read","2026-04-02"),"done");
+console.log("QOL1: dated journal/reading sources, linked manual backfill, correction and reload without duplicate rewards.");
+
+// Journal preset: link a matching manual habit without replacing its ID; add the other only once.
+state.habits.items=state.habits.items.filter(x=>!["three","evening"].includes(x.id));
+state.habits.items.push(habit("existing-journal",{type:"daily"},{name:"3-Year Journal"}));
+const beforePreset=JSON.stringify(state);fail=true;w.addJournalHabitsTest();assert.equal(JSON.stringify(state),beforePreset);fail=false;
+w.addJournalHabitsTest();assert.equal(state.habits.items.find(x=>x.id==="existing-journal").linkedActivity,"three-year");
+assert.equal(state.habits.items.filter(x=>x.linkedActivity==="evening").length,1);
+const preset=JSON.stringify(state);w.addJournalHabitsTest();assert.equal(JSON.stringify(state),preset);
+console.log("QOL1: journal presets preserve matching IDs, rollback and idempotence.");

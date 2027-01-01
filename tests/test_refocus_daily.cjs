@@ -282,3 +282,46 @@ shelf.updateItem(show.id,{rewatchTracking:true});shelf.activateCycle(show.id,fir
 assert(api.previewPicks(viewing('rewatch')).some(p=>p.seriesMode==='rewatch-start'&&!p.seriesCycleId));
 assert.equal(show.watchCycles.length,2,'planning must not create cycles');
 console.log('D5: paused and genre filtering, onboarding time, historical season/series receipts, rewatch and background intentions.');
+
+
+// QOL1: entry time today must never qualify a session dated yesterday.
+state.bookLibrary.logs=[{bookId:"dense",date:"2026-12-26",at:NOW,pages:20}];
+const datedPick={sourceType:"book",sourceId:"dense",pickedAt:NOW-1000,bookGoal:{type:"pages",amount:10}};
+assert(!api.getPickCompletion(datedPick).done);
+state.bookLibrary.logs.push({bookId:"dense",date:DAY,at:NOW,pages:10});assert(api.getPickCompletion(datedPick).done);
+state.completionLog=[{questId:"throw-away",date:"2026-12-26",at:NOW,units:1}];
+const datedQuest={sourceType:"quest",sourceId:"throw-away",pickedAt:NOW-1000,suggestedUnits:1};
+assert(!api.getPickCompletion(datedQuest).done);
+state.completionLog.push({questId:"throw-away",date:DAY,at:NOW,units:1});assert(api.getPickCompletion(datedQuest).done);
+console.log("QOL1: Daily pick uses activity date, not entry date.");
+
+// QOL1: exercise the canonical Quest logger/availability from app.js with synthetic state.
+const questSource=sourceFile("app.js");
+const extractFn=name=>{
+  const begin=questSource.indexOf("  function "+name+"(");
+  assert(begin>=0,name);
+  const end=questSource.indexOf("\n  function ",begin+1);
+  return questSource.slice(begin,end);
+};
+const qState={completionLog:[]},qRewards=[];
+const q={id:"throw-away",name:"Throw one thing away",realm:"Home",units:1,frequency:"Daily"};
+const qCtx=vm.createContext({Date:FixedDate,Intl,Math,Number,state:qState,window:{},getQuestById:id=>id===q.id?q:null,
+  showToast(){},calculateQuestReward:()=>({requestedXP:1,requestedStatXP:1,requestedCoins:1}),questStoryEnergyBase:()=>1,
+  dedupeFamilyForQuest:()=>null,awardActivity:spec=>{qRewards.push(spec);return {xp:1,statXP:1,storyEnergy:1,coins:1,eventId:"q"+qRewards.length};},
+  applyHiddenEngineChecks(){},saveState(){},renderAll(){},showQuestClear(){},formatEnergy:String});
+vm.runInContext(["questTarget","isVariableQuest","isBatchQuest","isUnitQuest","questUnitLabel","canDateQuest","questActivityDate","getQuestAvailability","isSameLocalDay","startOfLocalDay","localWeekKey","localDateKey","completeQuest"].map(extractFn).join("\n")+"\nthis.clear=completeQuest;this.availability=getQuestAvailability;",qCtx);
+assert(qCtx.clear(q.id,1,{activityDate:"2026-12-26",silent:true}));
+assert.equal(qState.completionLog[0].date,"2026-12-26");assert.equal(qState.completionLog[0].at,new FixedDate("2026-12-26T12:00:00").toISOString());
+assert.equal(qState.completionLog[0].loggedAt,new FixedDate().toISOString());
+assert.equal(qRewards[0].at,qState.completionLog[0].at);
+assert(!qCtx.clear(q.id,1,{activityDate:"2026-12-26",silent:true}));
+assert(!qCtx.clear(q.id,1,{activityDate:"2026-12-28",silent:true}));
+assert(!qCtx.clear(q.id,1,{activityDate:"2026-02-30",silent:true}));
+assert(qCtx.availability(q).available);
+q.cooldownDays=2;assert(!qCtx.availability(q).available);assert(!qCtx.availability(q,{activityDate:"2026-12-25"}).available);
+assert(qCtx.availability(q,{activityDate:"2026-12-24"}).available);
+assert.equal(qRewards.length,1);
+console.log("QOL1: canonical Quest reward/completion date, duplicate/future/invalid date and cooldown guards.");
+
+state.completionLog=[{questId:"throw-away",date:"2026-12-26",at:"2026-12-26T12:00:00",loggedAt:NOW,units:1}];
+assert(api.getPickCompletion({...datedQuest,pickedAt:Date.parse("2026-12-26T16:00:00")}).done,"A backfilled past plan uses the actual activity date and real entry timestamp");

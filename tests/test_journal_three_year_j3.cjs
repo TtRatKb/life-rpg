@@ -132,7 +132,7 @@ assert.equal(j.recordOf("annual","2027").focus,"Next year");assert.equal(j.recor
 assert.equal(j.recordOf("vision","start"),"Synthetic future letter");assert.equal(j.recordOf("favourite","2027").note,"The best day");
 assert.equal(root.rewardLedger.events.length,1);assert.equal(JSON.stringify(root.journal.entries),oldEntries);
 const index=fs.readFileSync("index.html","utf8"),sw=fs.readFileSync("service-worker.js","utf8");
-for(const asset of ["journal-three-year.js?v=5","journal-three-year.css?v=4","journal.js?v=0.31.4-j3","journal-personal-writing.js?v=0.31.4-ny4b","bullet-journal-book.js?v=0.31.4-ty5"]){assert(index.includes(asset));assert(sw.includes(asset));}
+for(const asset of ["journal-three-year.js?v=5","journal-three-year.css?v=4","journal.js?v=0.31.4-j3","journal-personal-writing.js?v=0.31.4-qol1","bullet-journal-book.js?v=0.31.4-ty5"]){assert(index.includes(asset));assert(sw.includes(asset));}
 console.log("J3: same calendar-date questions, leap-day isolation, original answers/IDs/rewards, exact import, conflict and rollback, reload and cache wiring.");
 
 // TY4: independent optional collection, no mutation of journal answers or rewards.
@@ -178,3 +178,4 @@ assert.equal(reloadedGrowth.runs()[r1].days[30].note,"Remember this");assert.equ
 assert.equal(JSON.stringify(root.journal.entries),answersBefore);assert.equal(JSON.stringify(root.journal.feelGoodV1),history);assert.equal(JSON.stringify(root.rewardLedger),rewardsBefore);
 for(const asset of ["journal-growth-challenge.js?v=1","journal-growth-challenge.css?v=1"]){assert(index.includes(asset));assert(sw.includes(asset));}
 console.log("TY5 Growth Challenge passed");
+
