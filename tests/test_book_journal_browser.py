@@ -900,6 +900,9 @@ class BookJournalBrowserTests(unittest.TestCase):
         p=self.page
         p.evaluate("""() => {
           const s=LifeRPGApp.getState();
+          // Keep the shared synthetic audiobook outside this fixed 2027 challenge,
+          // regardless of the actual date when CI runs.
+          s.bookLibrary.items.find(b=>b.id==="audio").finishedAt=new Date(2026,11,31,12).getTime();
           s.bookLibrary.items.push({id:"amber",title:"The Amber Book",author:"Test Writer",kind:"book",role:"fun",source:"physical",status:"finished",finishedAt:new Date(2027,0,3).getTime()});
           LifeRPGBookJournal.mergeCatalogTags(s,s.bookLibrary.items.at(-1),{tagGroups:{character:["Golden Retriever"]}});
           LifeRPGApp.saveState();LifeRPGBookJournal.open();
