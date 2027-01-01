@@ -7,7 +7,7 @@ let testNow="2027-05-01T12:00:00";
 class TestDate extends Date { constructor(...args){ super(...(args.length?args:[testNow])); } }
 function boot(){
  const window={LifeRPGApp:app,LifeRPGJournal:{isReflectionUnlocked:()=>true}};const ctx={window,console,Date:TestDate};
- for(const file of ["data/year-journal-questions.js","journal-three-year.js","journal-personal-writing.js","journal-feel-good.js"])vm.runInNewContext(fs.readFileSync(file,"utf8"),ctx);
+ for(const file of ["data/year-journal-questions.js","journal-three-year.js","journal-personal-writing.js","journal-feel-good.js","journal-growth-challenge.js"])vm.runInNewContext(fs.readFileSync(file,"utf8"),ctx);
  return window;
 }
 let w=boot(),j=w.LifeRPGThreeYearJournal,i=w.LifeRPGPersonalWriting;
@@ -132,7 +132,7 @@ assert.equal(j.recordOf("annual","2027").focus,"Next year");assert.equal(j.recor
 assert.equal(j.recordOf("vision","start"),"Synthetic future letter");assert.equal(j.recordOf("favourite","2027").note,"The best day");
 assert.equal(root.rewardLedger.events.length,1);assert.equal(JSON.stringify(root.journal.entries),oldEntries);
 const index=fs.readFileSync("index.html","utf8"),sw=fs.readFileSync("service-worker.js","utf8");
-for(const asset of ["journal-three-year.js?v=5","journal-three-year.css?v=4","journal.js?v=0.31.4-j3","journal-personal-writing.js?v=0.31.4-ny4b","bullet-journal-book.js?v=0.31.4-ty4"]){assert(index.includes(asset));assert(sw.includes(asset));}
+for(const asset of ["journal-three-year.js?v=5","journal-three-year.css?v=4","journal.js?v=0.31.4-j3","journal-personal-writing.js?v=0.31.4-ny4b","bullet-journal-book.js?v=0.31.4-ty5"]){assert(index.includes(asset));assert(sw.includes(asset));}
 console.log("J3: same calendar-date questions, leap-day isolation, original answers/IDs/rewards, exact import, conflict and rollback, reload and cache wiring.");
 
 // TY4: independent optional collection, no mutation of journal answers or rewards.
@@ -156,3 +156,25 @@ assert.equal(JSON.stringify(root.journal.entries),originalEntries);assert.equal(
 root=JSON.parse(JSON.stringify(root));assert.equal(boot().LifeRPGFeelGood.records().s.text,"Edited song");
 for(const asset of ["journal-feel-good.js?v=1","journal-feel-good.css?v=1"]){assert(index.includes(asset));assert(sw.includes(asset));}
 console.log("TY4 Feel-Good Pages passed");
+
+// TY5: 30 numbered activities, no time gate, independent repeat rounds and rollback.
+const g=boot().LifeRPGGrowthChallenge;
+assert.equal(g.prompts.length,30);assert.equal(new Set(g.prompts).size,30);
+const history=JSON.stringify(root.journal.feelGoodV1),answersBefore=JSON.stringify(root.journal.entries),rewardsBefore=JSON.stringify(root.rewardLedger),noStart=JSON.stringify(root);
+fail=true;assert.throws(()=>g.start());assert.equal(JSON.stringify(root),noStart);fail=false;
+const r1=g.start();assert.equal(g.count(g.runs()[r1]),0);assert.equal(g.nextDay(g.runs()[r1]),1);
+assert(g.update(r1,1,{completed:true}));assert.equal(g.nextDay(g.runs()[r1]),2);
+testNow="2027-07-14T12:00:00";
+assert(g.update(r1,30,{completed:true,note:"Remember this"}));assert.equal(g.count(g.runs()[r1]),2);
+assert.equal(g.runs()[r1].days[30].completedOn,"2027-07-14");
+assert(g.update(r1,1,{completed:false}));assert.equal(g.runs()[r1].days[1],undefined);
+assert.throws(()=>g.update(r1,0,{completed:true}));assert.throws(()=>g.update(r1,31,{completed:true}));assert.throws(()=>g.update(r1,30,{note:"Stale"},"bad"));
+const rollbackGrowth=JSON.stringify(root);fail=true;assert.throws(()=>g.update(r1,30,{completed:false}));assert.equal(JSON.stringify(root),rollbackGrowth);fail=false;
+for(let d=1;d<=30;d++)g.update(r1,d,{completed:true});assert.equal(g.count(g.runs()[r1]),30);
+const r2=g.start();assert.notEqual(r2,r1);assert.equal(g.count(g.runs()[r2]),0);assert.equal(g.count(g.runs()[r1]),30);
+assert(g.update(r2,4,{note:"A small thought"}));assert.equal(g.count(g.runs()[r2]),0);
+root=JSON.parse(JSON.stringify(root));const reloadedGrowth=boot().LifeRPGGrowthChallenge;
+assert.equal(reloadedGrowth.runs()[r1].days[30].note,"Remember this");assert.equal(reloadedGrowth.runs()[r2].days[4].note,"A small thought");
+assert.equal(JSON.stringify(root.journal.entries),answersBefore);assert.equal(JSON.stringify(root.journal.feelGoodV1),history);assert.equal(JSON.stringify(root.rewardLedger),rewardsBefore);
+for(const asset of ["journal-growth-challenge.js?v=1","journal-growth-challenge.css?v=1"]){assert(index.includes(asset));assert(sw.includes(asset));}
+console.log("TY5 Growth Challenge passed");
