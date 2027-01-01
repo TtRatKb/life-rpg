@@ -1043,7 +1043,7 @@ class JournalBookBrowserTests(unittest.TestCase):
         # TY3: open the ordinary date first, then its distinct reflection; optional scores and reload.
         p.clock.set_fixed_time(__import__("datetime").datetime(2027,6,29,12))
         p.locator(spread+' [data-page=daily]').click()
-        p.locator(spread+' [data-page=mid]').click()
+        p.locator(spread+' .bj-j3-subnav [data-page=mid]').click()
         self.assertEqual(0,p.locator(spread+' [data-kind=mid]').count())
         p.clock.set_fixed_time(__import__("datetime").datetime(2027,6,30,12))
         p.locator(spread+' [data-page=daily]').click()
@@ -1084,7 +1084,7 @@ class JournalBookBrowserTests(unittest.TestCase):
         self.assertEqual(before,p.evaluate("JSON.stringify(LifeRPGApp.getState().rewardLedger.events)"))
         p.reload(wait_until="domcontentloaded")
         p.evaluate("window.LifeRPGTalentV2={isContentUnlocked:(_realm,id)=>id==='year-question'}; LifeRPGBulletJournalBook.openThreeYear('2027-12-31')")
-        p.locator(spread+' [data-page=annual]').click()
+        p.locator(spread+' .bj-j3-subnav [data-page=annual]').click()
         self.assertIn("A synthetic highlight",p.locator(spread).inner_text())
         self.assertEqual([50,30,20],p.evaluate("LifeRPGApp.getState().journal.threeYearV1.journeyV1.annual['2027'].shares"))
         p.set_viewport_size({"width":390,"height":844})
