@@ -33,7 +33,7 @@ class JournalBookBrowserTests(unittest.TestCase):
         html = re.sub(r"<link\b[^>]*>", "", html)
         cls.html = html.replace("</body>",
             '<style>.hidden{display:none!important}.view:not(.active){display:none!important}</style>'
-            '<link rel="stylesheet" href="/book-journal.css"><link rel="stylesheet" href="/journal-paper-notebook.css">'
+            '<link rel="stylesheet" href="/bullet-journal-book.css"><link rel="stylesheet" href="/book-journal.css"><link rel="stylesheet" href="/journal-paper-notebook.css">'
             '<script src="/data/quests.js"></script>'
             '<script src="/pako.min.js"></script>'
             '<script src="/app.js"></script>'
@@ -413,6 +413,7 @@ class JournalBookBrowserTests(unittest.TestCase):
         self.assertEqual('2020-12-28',p.locator('#bjBookWeekArchive').input_value())
         p.locator('#bjBookWeeklySpread .bj-jb-options > summary').click()
         p.locator('#bjWeekDetail > summary').click()
+        p.locator('#bjBookWeekRecap .bj-recap-date').first.wait_for()
         game=p.locator('#bjBookWeekRecap [data-period-group=game]')
         self.assertIn('3 recorded items',game.inner_text())
         game.locator('summary').click()
@@ -1156,6 +1157,7 @@ class JournalBookBrowserTests(unittest.TestCase):
         p.locator(week).wait_for(state="visible")
         p.locator(week+" .bj-jb-options > summary").click()
         p.locator("#bjWeekDetail > summary").click()
+        p.locator(recap+" .bj-recap-date").first.wait_for()
         self.assertEqual(p.locator(recap+" .bj-recap-date").count(),7)
         self.assertIn("20",p.locator(recap+" [data-recap-feature=book]").inner_text())
         self.assertIn("Done",p.locator(recap+" [data-recap-feature=habit]").inner_text())
@@ -1185,6 +1187,7 @@ class JournalBookBrowserTests(unittest.TestCase):
         p.evaluate("LifeRPGBulletJournalBook.openWeekly('2020-02-29')")
         p.locator(week+" .bj-jb-options > summary").click()
         p.locator("#bjWeekDetail > summary").click()
+        p.locator(recap+" .bj-recap-date").first.wait_for()
         self.assertEqual(0,p.locator(recap+" [data-recap-feature=book]").count())
         p.locator(week+" .bj-jb-options > summary").click()
         p.locator("[data-bj-action=week-page-next]").click()
