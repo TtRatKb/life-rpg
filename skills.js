@@ -902,6 +902,11 @@
       return id ? nativeSkill(id, /boss/.test(effort) ? 12 : /low/.test(effort) ? 5 : 8, source) : null;
     }
     if (source === "todoist-completion") {
+      if (reward.metadata?.todoistRewardVersion === 2) {
+        const skill = SKILL_BY_ID[reward.metadata.skillId];
+        return skill && !skill.legacy && skill.realm === reward.realm
+          ? nativeSkill(skill.id, 3, source) : null;
+      }
       const text = `${label} ${reward.metadata?.type || ""}`.toLowerCase();
       const realm = reward.realm || "Home";
       const id = skillForActivityText(text, realm) || (!reward.metadata?.economyVersion?defaultSkillForRealm(realm):null);
