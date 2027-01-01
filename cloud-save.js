@@ -390,6 +390,7 @@ function queueCloudSave(delay = SAVE_DEBOUNCE_MS) {
     cloudChangedDuringUpload = true;
     return;
   }
+  if (navigator.onLine && delay > 0) setStatus("pending", "Local saved", "Your changes are saved in this browser and queued for cloud sync.");
   clearTimeout(saveTimer);
   const remaining = Math.max(0, SAVE_MAX_WAIT_MS - (Date.now() - saveQueuedAt));
   saveTimer = window.setTimeout(() => {
@@ -727,6 +728,7 @@ function setStatus(state, title, detail) {
       local: "Local",
       synced: "Synced",
       saving: "Cloud…",
+      pending: "Pending",
       conflict: "Choose",
       error: "Attention"
     };
