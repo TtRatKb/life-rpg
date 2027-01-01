@@ -78,14 +78,14 @@ class NY1(unittest.TestCase):
                 self.assertEqual(register.count(), 1)
                 self.assertEqual(register.locator("[aria-current=page]").get_attribute("data-bj-chapter"), chapter)
                 self.assertEqual(register.evaluate("e=>getComputedStyle(e.querySelector('button')).writingMode"), "vertical-rl")
-                paper = spread.locator("#bjPersonalReader .bj-reading-page" if chapter == "daily" else ":scope > .bj-book-page")
+                paper = spread.locator("#bjPersonalReader .bj-reading-page" if chapter == "daily" else "#bjWeeklyReader .bj-jb-paper" if chapter == "weekly" else ":scope > .bj-book-page")
                 self.assertEqual(paper.count(), 2)
                 left, right = [p.bounding_box() for p in paper.all()]
                 self.assertAlmostEqual(left["width"], right["width"], delta=2)
                 self.assertLessEqual(abs(left["x"]+left["width"]-right["x"]), 8)
                 register_box = register.bounding_box()
                 self.assertLessEqual(register_box["x"]+register_box["width"], 1441)
-                self.assertLessEqual(abs(register_box["y"]-left["y"]), 24)
+                self.assertLessEqual(abs(register_box["y"]-left["y"]), 90 if chapter=="weekly" else 24)
                 self.assertLessEqual(register_box["y"]+register_box["height"], left["y"]+left["height"]+8)
                 self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth+2"))
                 shot(chapter)
@@ -231,6 +231,7 @@ class NY1(unittest.TestCase):
             self.assertEqual(page.locator("#bjBookDate").input_value(),"2020-04-19")
             page.set_viewport_size({"width":1440,"height":900})
             page.evaluate("LifeRPGBulletJournalBook.openWeekly('2020-04-20')")
+            page.locator("#bjBookWeeklySpread .bj-jb-options > summary").click()
             page.locator("#bjBookWeekTrends > details > summary").click()
             self.assertIn("1 recorded",page.locator("#bjBookWeekTrends [data-ny4-metric=mood]").inner_text())
             if capture:page.locator("#bjBookWeekTrends").screenshot(path=str(out/"ny4c-week-trends.png"),animations="disabled")
@@ -264,6 +265,8 @@ class NY1(unittest.TestCase):
                 state.bookLibrary.logs.push({id:'goal-read',bookId:'ny1',date:'2027-01-04',pages:1},{id:'goal-read2',bookId:'ny1',date:'2027-01-04',pages:2});
                 LifeRPGBulletJournalBook.openWeekly('2027-01-04');
             }""")
+            if not page.locator("#bjBookWeeklySpread .bj-jb-options").evaluate("e=>e.open"):
+                page.locator("#bjBookWeeklySpread .bj-jb-options > summary").click()
             week_goals=page.locator("#bjBookWeekGoals")
             self.assertEqual(week_goals.locator("[data-bj-ny4d-goal=evening] .bj-ny4d-count strong").inner_text(),"2")
             self.assertEqual(week_goals.locator("[data-bj-ny4d-goal=life] .bj-ny4d-count strong").inner_text(),"1")

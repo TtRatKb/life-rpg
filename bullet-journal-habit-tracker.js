@@ -64,7 +64,20 @@
         '<div class="bj-habit-empty"><p>Nothing needs to be filled in. Your existing Habits will appear here when you choose to track them.</p></div>')+
       '<button type="button" class="bj-habit-link" data-bj-open-habits>Open Habits to manage or log ↗</button>';
   }
+  // The paginated book consumes the same canonical cell actions and brush.
+  // Never create a secondary habit ledger or impose a row limit here.
+  function weeklyParts(date){
+    const t=document.createElement("template");
+    t.innerHTML=markup(date,true);
+    const q=sel=>t.content.querySelector(sel)?.outerHTML||"";
+    return {rows:[...t.content.querySelectorAll(".bj-habit-row")].map(x=>x.outerHTML),
+      head:q(".bj-habit-grid-head"),brush:q(".bj-j2-brush"),
+      preview:previewMode?'<button type="button" data-bj-exit-preview>Exit layout preview</button>':"",
+      options:q(".bj-habit-link")+
+        (!owned()?'<button type="button" data-bj-unlock-info>Weekly layout unlock ↗</button>':"")};
+  }
   function render(date=book.getWeek()){
+    if(book.refreshWeekly?.()||$("bjWeeklyReader"))return;
     const target=$("bjBookHabitTracker");
     if(!target || !date)return;
     if(date!==currentDate){currentDate=date;expanded=false;}
@@ -144,5 +157,5 @@
   });
   if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",bind,{once:true});
   else bind();
-  window.LifeRPGBulletJournalHabitTracker={version:"0.31.4-journalux2b",render,isUnlocked:owned,openPreview,exitPreview,brush,cell};
+  window.LifeRPGBulletJournalHabitTracker={version:"0.31.4-jb1",render,isUnlocked:owned,openPreview,exitPreview,brush,cell,weeklyParts};
 })();
