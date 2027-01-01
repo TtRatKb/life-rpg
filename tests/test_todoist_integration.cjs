@@ -62,8 +62,29 @@ test('published OAuth callback, versioned PWA assets and settings wiring agree',
  assert.ok(read('todoist-oauth-callback.html').includes('location.replace'));
  assert.ok(index.includes('history.replaceState'));
  for(const file of ['todoist-read-core.js','todoist-reward-bridge.js','todoist-integration.js','skills.js','cloud-save.js','pwa.js']){
-  const asset=file+'?v=0.31.4-todoist3';assert.ok(index.includes(asset));assert.ok(sw.includes('./'+asset));
+  const asset=file+'?v=0.31.4-'+(['todoist-integration.js','pwa.js'].includes(file)?'todoist-quick1':'todoist3');assert.ok(index.includes(asset));assert.ok(sw.includes('./'+asset));
  }
  assert.ok(sw.includes('url.pathname.endsWith("/todoist-oauth-callback.html")'));
  assert.ok(index.includes('id="todoistRewardSettings"'));
+});
+test('header shortcut opens the same authorization flow and remembers Base Camp return',async()=>{
+ const nodes=new Map();
+ function node(id){if(!nodes.has(id))nodes.set(id,{textContent:'',disabled:false,dataset:{},handlers:{},setAttribute(k,v){this[k]=v;},addEventListener(k,fn){this.handlers[k]=fn;},replaceChildren(){}});return nodes.get(id);}
+ let stored,assigned,toast;
+ const state={};
+ const w={document:{getElementById:node,addEventListener(){}},addEventListener(){},
+  LifeRPGApp:{getState:()=>state,showToast:s=>toast=s},
+  LifeRPGTodoistRead:{beginAuthorization:async()=>({attempt:{state:'expected'},url:'https://app.todoist.com/oauth/authorize'})},
+  LifeRPGTodoistRewards:{},LifeRPGSkills:{registry:[]},
+  LifeRPGTodoistSyncGuard:{prepare:async()=>({uid:'uid',deviceId:'mac'})},
+  navigator:{locks:{request(){}}},location:{origin:'https://ttratkb.github.io',pathname:'/life-rpg/',assign:v=>assigned=v},
+  sessionStorage:{setItem:(k,v)=>stored=JSON.parse(v)}};
+ api.mount(w);
+ const quick=node('todoistQuickButton');
+ assert.equal(quick['aria-label'],'Connect Todoist');
+ await quick.handlers.click();
+ assert.equal(stored.returnTo,'basecamp');assert.equal(assigned,'https://app.todoist.com/oauth/authorize');assert.equal(quick.disabled,true);
+ const fs=require('node:fs'),path=require('node:path');
+ const html=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
+ assert.ok(html.indexOf('id="todoistQuickButton"')>html.indexOf('id="cloudStatusButton"'));
 });
