@@ -1,4 +1,4 @@
-const CACHE_NAME = "life-rpg-v0.31.4-todoist-effort-cloud1";
+const CACHE_NAME = "life-rpg-v0.31.4-ty1";
 const ASSET_CACHE_NAME = "life-rpg-assets-v6";
 const MAX_RUNTIME_ASSETS = 96;
 const CORE = [
@@ -227,8 +227,8 @@ const CORE = [
   "./book-journal.css?v=0.31.4-ny2",
   "./journal-paper-notebook.css?v=0.31.4-ny4b",
   "./journal-page-design.css?v=0.31.4-s4a",
-  "./journal-three-year.css?v=1",
-  "./journal-three-year.js?v=1",
+  "./journal-three-year.css?v=2",
+  "./journal-three-year.js?v=2",
   "./journal-cosmetics.js?v=1",
   "./journal-page-design.js?v=0.31.4-s4a",
   "./assets/journal/j1-heart.svg",

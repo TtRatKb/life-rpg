@@ -27,15 +27,66 @@
     // the old Feb 29 -> Feb 28 mapping. Never silently reinterpret these answers.
     return text(e.yearQuestionPrompt)||(text(e.yearQuestion)?preset(date.slice(5),true):defaultQuestion(date.slice(5)));
   }
+  // The journal is a fixed three-year journey, not a rolling comparison.
+  const JOURNEY_YEARS=[2027,2028,2029];
+  const lastDate=()=>today()>"2029-12-31"?today():"2029-12-31";
   function compare(date){
     if(!validDate(date))return [];
-    const year=Number(date.slice(0,4)),day=date.slice(5);
-    return [year-2,year-1,year].map(y=>{
-      const date=String(y).padStart(4,"0")+"-"+day;
-      if(!validDate(date))return {year:y,date:null,question:"",answer:"",future:false};
+    const day=date.slice(5);
+    const historical=Object.keys(entries()).filter(d=>validDate(d)&&d.slice(5)===day&&
+      !JOURNEY_YEARS.includes(Number(d.slice(0,4)))&&text(entries()[d]?.yearQuestion))
+      .map(d=>Number(d.slice(0,4)));
+    return [...new Set([...JOURNEY_YEARS,...historical])].sort((a,b)=>a-b).map(year=>{
+      const date=String(year).padStart(4,"0")+"-"+day,archived=!JOURNEY_YEARS.includes(year);
+      if(!validDate(date))return {year,date:null,question:"",answer:"",future:false,archived};
       const e=entries()[date]||{};
-      return {year:y,date,question:promptForDate(date),answer:text(e.yearQuestion),future:date>today()};
+      return {year,date,question:promptForDate(date),answer:text(e.yearQuestion),future:date>today(),archived};
     });
+  }
+  const answerSchema="life-rpg-three-year-answers-v1";
+  function validateAnswers(rows){
+    if(!Array.isArray(rows)||!rows.length||rows.length>366)throw Error("Select 1–366 dated answers per batch.");
+    const seen=new Set();
+    for(const row of rows){
+      if(!row||!validDate(row.date)||row.date>today()||seen.has(row.date))throw Error("Invalid, future or duplicate date: "+row?.date);
+      seen.add(row.date);
+      if(!text(row.answer)||row.answer.length>12000)throw Error("Each answer must contain 1–12,000 characters ("+row.date+").");
+      if(row.question!==undefined)checkQuestion(row.question);
+    }
+    return rows;
+  }
+  function parseAnswers(raw){
+    if(typeof raw!=="string"||!raw.trim()||raw.length>750000)throw Error("Paste answers (maximum 750,000 characters).");
+    let payload;try{payload=JSON.parse(raw);}catch{throw Error("Invalid JSON. Paste one complete object.");}
+    if(payload?.schema!==answerSchema||!Array.isArray(payload.answers))throw Error("Expected "+answerSchema+" with an answers array.");
+    return validateAnswers(payload.answers);
+  }
+  function answerPlan(row){
+    const old=entries()[row.date];
+    const question=row.question??(text(old?.yearQuestion)?promptForDate(row.date):defaultQuestion(row.date.slice(5)));
+    const same=text(old?.yearQuestion)===row.answer&&promptForDate(row.date)===question;
+    return {row,question,old,expected:JSON.stringify(old),conflict:!!text(old?.yearQuestion)&&!same,same};
+  }
+  // Same canonical entry format as the existing personal journal import.
+  // Import intentionally awards no XP, and commits the whole batch once.
+  function applyAnswers(plans){
+    if(!unlocked())throw Error("The existing 365 Question unlock is required.");
+    validateAnswers(plans.map(p=>p.row));
+    const journal=app.getState().journal;
+    if(!journal?.entries)throw Error("Journal is still loading.");
+    const changes=new Map();
+    for(const p of plans){
+      const current=answerPlan(p.row);
+      if(p.expected!==current.expected||p.question!==current.question)throw Error("This day changed. Preview the import again: "+p.row.date);
+      if(current.same)continue;
+      if(current.conflict&&!p.replace)throw Error("Explicit replacement required: "+p.row.date);
+      changes.set(p.row.date,{prior:current.old,next:{...current.old,date:p.row.date,createdAt:current.old?.createdAt??Date.now(),updatedAt:Date.now(),yearQuestion:p.row.answer,yearQuestionPrompt:current.question}});
+    }
+    if(!changes.size)return 0;
+    for(const [date,{next}] of changes)journal.entries[date]=next;
+    try{if(app.saveState({source:"journal-three-year-answer-import",recoverOnFailure:false,suppressUiRefresh:true})===false)throw Error("Save failed; nothing was imported.");}
+    catch(error){for(const [date,{prior}] of changes)if(prior===undefined)delete journal.entries[date];else journal.entries[date]=prior;throw error;}
+    return changes.size;
   }
   function checkQuestion(value){
     if(!text(value)||value.length>2000)throw Error("A question must contain 1–2,000 characters.");
@@ -108,27 +159,27 @@
   const $=id=>document.getElementById(id);
   const account=()=>window.LifeRPGCloudStatus?.snapshot()?.uid||null;
   let activeDate="";
-  function setDate(date){if(!validDate(date)||date>today())return false;activeDate=date;render(date);return true;}
+  function setDate(date){if(!validDate(date)||date>lastDate())return false;activeDate=date;render(date);return true;}
   function render(date=activeDate||book()?.getDate?.()||today()){
-    if(!validDate(date)||date>today())date=today();
+    if(!validDate(date)||date>lastDate())date=today();
     activeDate=date;
     const left=$("bjThreeYearQuestion"),right=$("bjThreeYearAnswers");
     if(!left||!right)return;
     const day=date.slice(5),question=defaultQuestion(day),link=state().links?.[day],habit=link?.kind==="habit"?app.getState().habits?.items?.find(h=>h.id===link.id):null,quest=link?.kind==="quest"?app.getQuestById?.(link.id):null;
     const label=habit?.name||quest?.name||quest?.title;
-    left.innerHTML='<div class="bj-j3-date-nav"><button type="button" data-j3="prev" aria-label="Previous day">‹</button><input type="date" aria-label="Three-Year Journal date" id="bjThreeYearDate" max="'+today()+'" value="'+date+'"><button type="button" data-j3="next" aria-label="Next day" '+(date===today()?"disabled":"")+'>›</button><button type="button" data-j3="today">Today</button></div>'+
+    left.innerHTML='<div class="bj-j3-date-nav"><button type="button" data-j3="prev" aria-label="Previous day">‹</button><input type="date" aria-label="Three-Year Journal date" id="bjThreeYearDate" max="'+lastDate()+'" value="'+date+'"><button type="button" data-j3="next" aria-label="Next day" '+(date===lastDate()?"disabled":"")+'>›</button><button type="button" data-j3="today">Today</button></div>'+
       '<h2>'+esc(new Date(date+"T12:00:00").toLocaleDateString(undefined,{month:"long",day:"numeric"}))+'</h2><p class="bj-j3-question">'+esc(question)+'</p>'+
-      '<div class="bj-j3-actions"><button type="button" data-j3="question">Replace question</button><button type="button" data-j3="preset" '+(!text(state().questions?.[day])?"disabled":"")+'>Use preset</button><button type="button" data-j3="import-questions">Import questions</button><button type="button" data-j3="open-day">Open daily page ↗</button></div>'+
-      '<p class="bj-j3-hint">The same calendar date keeps its question. Earlier answers retain their original wording. February 29 has its own page.</p>'+
+      '<div class="bj-j3-actions"><button type="button" data-j3="question">Replace question</button><button type="button" data-j3="preset" '+(!text(state().questions?.[day])?"disabled":"")+'>Use preset</button><button type="button" data-j3="import-questions">Import questions</button><button type="button" data-j3="open-day" '+(date>today()?"disabled":"")+'>Open daily page ↗</button></div>'+
+      '<p class="bj-j3-hint">2027–2029 · Earlier years appear only when an answer exists. The same calendar date keeps its question. Earlier answers retain their original wording. February 29 has its own page.</p>'+
       '<section class="bj-j3-link"><h3>Optional connection</h3><p>'+esc(label|| (link?"Linked item is no longer available.":"No linked Habit or Quest."))+'</p>'+
       '<button type="button" data-j3="link">Choose connection</button>'+(label?'<button type="button" data-j3="open-link">Open '+esc(link.kind)+' ↗</button>':"")+'</section>'+
       (!unlocked()?'<p class="bj-j3-hint">Writing uses your existing 365 Question Health Talent unlock. Saved answers remain readable.</p><button type="button" data-j3="unlock">See existing unlock ↗</button>':"");
     const rows=compare(date);
-    right.innerHTML='<div class="bj-j3-answer-head"><h2>Three little snapshots</h2><button type="button" data-j3="import-answer" '+(!unlocked()?"disabled":"")+'>ChatGPT import</button></div>'+
+    right.innerHTML='<div class="bj-j3-answer-head"><h2>Three little snapshots</h2><button type="button" data-j3="import-answer" '+(!unlocked()||date>today()?"disabled":"")+'>ChatGPT import</button><button type="button" data-j3="import-history" '+(!unlocked()?"disabled":"")+'>Import past answers</button></div>'+
       rows.map(row=>{
         if(!row.date)return '<section class="bj-j3-answer"><h3>'+row.year+'</h3><p class="bj-j3-hint">No February 29 this year.</p></section>';
         const content=row.answer?(window.LifeRPGJournalMarkdown?.render?.(row.answer)||'<p>'+esc(row.answer)+'</p>'):'<p class="bj-j3-hint">'+(row.future?"This date is still ahead.":"No answer yet. Whenever you feel like it.")+'</p>';
-        return '<section class="bj-j3-answer" data-j3-year="'+row.year+'"><header><h3>'+row.year+'</h3>'+(row.date===date?'<small>Selected date</small>':"")+'</header>'+
+        return '<section class="bj-j3-answer'+(row.archived?' bj-j3-archived':'')+'" data-j3-year="'+row.year+'"><header><h3>'+row.year+'</h3>'+(row.archived?'<small>Historical entry</small>':row.date===date?'<small>Selected date</small>':"")+'</header>'+
           (row.question!==question?'<p class="bj-j3-original">Original question: '+esc(row.question)+'</p>':"")+
           '<div class="bj-j3-answer-text">'+content+'</div>'+
           (!row.future&&unlocked()?'<button type="button" data-j3="answer" data-date="'+row.date+'">'+(row.answer?"Edit answer":"Write answer")+'</button>':"")+
@@ -189,6 +240,36 @@
         }catch(e){fail(e);}
       }),preview,apply);
   }
+  function importAnswers(){
+    const ui=dialog("Import past answers");if(!ui)return;
+    const {d,body,status,fail}=ui,root=app.getState(),uid=account();
+    const instructions='Ich diktiere meine echten Antworten aus meinem Drei-Jahres-Tagebuch, standardmäßig aus 2026. Übernimm ausschließlich meine Antworten möglichst wortgetreu in der ursprünglichen Sprache. Ordne jede Antwort dem ausdrücklich genannten Kalendertag zu. Verwende das Jahr 2026, sofern ich kein anderes angebe. Leere/übersprungene Tage weglassen, niemals Ergänzungen erfinden. Wenn ich nur eine Tagesnummer angebe, ist Tag 1 der 1. Januar; rechne nach dem Kalender des genannten Jahres. Wenn ein Datum unklar ist, frage nach. Bei einer ausdrücklich diktierten Originalfrage füge optional "question" hinzu, sonst nicht. Gib ausschließlich gültiges JSON zurück: {"schema":"life-rpg-three-year-answers-v1","answers":[{"date":"2026-01-03","answer":"Meine tatsächliche Antwort"}]}.';
+    const prompt=el("textarea",undefined,{rows:"5",readonly:"",value:instructions,"aria-label":"ChatGPT answer extraction prompt"});
+    const raw=el("textarea",undefined,{rows:"8","aria-label":"Dated answers JSON"}),preview=el("div",undefined,{class:"bj-j3-import-preview"});
+    let pending=[];
+    const apply=button("Import selected answers",()=>{try{
+      guarded(root,uid);
+      const selected=pending.filter(p=>p.check.checked).map(p=>({...p,replace:p.conflict}));
+      if(!selected.length)throw Error("Select answers to import.");
+      if(selected.some(p=>p.conflict)&&!window.confirm("Replace the selected existing answers? Unselected answers stay unchanged."))return;
+      const count=applyAnswers(selected);d.close();render();app.showToast?.(count+" answers imported.");
+    }catch(e){fail(e);}});
+    apply.disabled=true;
+    const invalidate=()=>{pending=[];preview.replaceChildren();apply.disabled=true;};raw.addEventListener("input",invalidate);
+    body.append(el("p","Dictate several days in ChatGPT, then paste its JSON here. Empty days stay hidden; importing does not award XP."),prompt,
+      button("Copy dictation prompt",async()=>{try{await navigator.clipboard.writeText(instructions);status.textContent="Copied.";}catch{prompt.select();status.textContent="Copy the selected prompt manually.";}}),
+      raw,button("Preview answers",()=>{invalidate();try{
+        guarded(root,uid);
+        for(const row of parseAnswers(raw.value)){
+          const plan=answerPlan(row),check=el("input",undefined,{type:"checkbox"}),label=el("label");
+          check.checked=!plan.conflict&&!plan.same;check.disabled=plan.same;
+          label.append(check,el("strong",row.date+(plan.same?" · Already imported":plan.conflict?" · Existing answer":" · New answer")),el("span","Question: "+plan.question));
+          if(plan.conflict)label.append(el("span","Current: "+promptForDate(row.date)+" — "+plan.old.yearQuestion));
+          label.append(el("span","Incoming: "+row.answer));preview.append(label);pending.push({...plan,check});
+        }
+        apply.disabled=!pending.some(p=>!p.same);status.textContent=pending.length+" answers previewed. Existing answers are not selected automatically.";
+      }catch(e){fail(e);}}),preview,apply);
+  }
   function editLink(){
     const ui=dialog("Optional connection");if(!ui)return;
     const {d,body,fail}=ui,day=activeDate.slice(5),root=app.getState(),uid=account(),select=el("select",undefined,{"aria-label":"Habit or Quest connection"}),old=state().links?.[day];
@@ -211,8 +292,9 @@
       else if(action==="preset"){try{applyQuestions([{day,question:null}]);render();}catch(err){app.showToast?.(err.message);}}
       else if(action==="answer")editAnswer(b.dataset.date);
       else if(action==="import-questions")importQuestions();
-      else if(action==="open-day")book()?.open?.(activeDate);
-      else if(action==="import-answer")window.LifeRPGPersonalWriting?.openImport?.(activeDate,date=>{if(validDate(date)&&date<=today())setDate(date);else render();});
+      else if(action==="open-day"&&activeDate<=today())book()?.open?.(activeDate);
+      else if(action==="import-history"&&unlocked())importAnswers();
+      else if(action==="import-answer"&&activeDate<=today())window.LifeRPGPersonalWriting?.openImport?.(activeDate,date=>{if(validDate(date)&&date<=today())setDate(date);else render();});
       else if(action==="link")editLink();
       else if(action==="open-link"){
         const link=state().links?.[day];
@@ -221,5 +303,5 @@
       }else if(action==="unlock"){app.showView?.("skills");window.LifeRPGSkills?.selectTalentRealm?.("Health");}
     });
   }
-  window.LifeRPGThreeYearJournal={preset,defaultQuestion,promptForDate,compare,parseQuestions,applyQuestions,setLink,render,setDate,bind,validDate};
+  window.LifeRPGThreeYearJournal={preset,defaultQuestion,promptForDate,compare,parseAnswers,answerPlan,applyAnswers,parseQuestions,applyQuestions,setLink,render,setDate,bind,validDate};
 })();

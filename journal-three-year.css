@@ -29,3 +29,5 @@
 .bj-j3-import-preview label{display:grid;grid-template-columns:auto minmax(0,1fr);gap:5px 8px;padding:9px;border-bottom:1px solid #e4d8ce;overflow-wrap:anywhere}
 .bj-j3-import-preview label span{grid-column:2;white-space:pre-wrap;font-size:.84rem}
 @media(max-width:780px){#view-bullet-journal .bj-j3-spread{grid-template-columns:minmax(0,1fr);padding:4px;max-width:100%}#view-bullet-journal .bj-j3-spread .bj-book-page-inner{padding:15px}#view-bullet-journal .bj-j3-spread .bj-book-chapter-tabs{display:flex;flex-wrap:wrap;gap:4px}}
+
+#view-bullet-journal .bj-j3-archived{background:#f1e8e2;border-radius:7px;padding:12px;margin:6px 0}

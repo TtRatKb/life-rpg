@@ -926,6 +926,7 @@ class JournalBookBrowserTests(unittest.TestCase):
         self.html=self.html.replace('<script src="/journal.js"></script>',
             '<script src="/data/year-journal-questions.js"></script><script src="/journal-three-year.js"></script><script src="/journal.js"></script>')
         p.set_viewport_size({"width":1440,"height":950})
+        p.clock.set_fixed_time(__import__("datetime").datetime(2027,5,1,12))
         p.reload(wait_until="domcontentloaded")
         p.add_style_tag(content="#mobileCloudGate{display:none!important}.life-rpg-hydrating body{visibility:visible!important}")
         p.evaluate("""()=>{
@@ -933,11 +934,11 @@ class JournalBookBrowserTests(unittest.TestCase):
           const s=LifeRPGApp.getState();
           s.journal.entries['2018-04-17']={date:'2018-04-17',yearQuestion:'**First old answer**',bookNote:'Keep note'};
           s.journal.entries['2019-04-17']={date:'2019-04-17',yearQuestion:'Second old answer',yearQuestionPrompt:'Original alternative?'};
-          LifeRPGApp.saveState();LifeRPGBulletJournalBook.openThreeYear('2020-04-17');
+          LifeRPGApp.saveState();LifeRPGBulletJournalBook.openThreeYear('2027-04-17');
         }""")
         spread="#bjBookThreeYearSpread"
         p.locator(spread).wait_for(state="visible")
-        self.assertEqual(p.locator(spread+" .bj-j3-answer").count(),3)
+        self.assertEqual(p.locator(spread+" .bj-j3-answer").count(),5)
         self.assertEqual(p.locator('[data-j3-year="2018"] strong').inner_text(),"First old answer")
         old_question=p.evaluate("LifeRPGThreeYearJournal.promptForDate('2018-04-17')")
         p.locator(spread+' [data-j3="question"]').click()
@@ -948,13 +949,13 @@ class JournalBookBrowserTests(unittest.TestCase):
         self.assertIn(old_question,p.locator('[data-j3-year="2018"] .bj-j3-original').inner_text())
         self.assertIn("Original alternative?",p.locator('[data-j3-year="2019"] .bj-j3-original').inner_text())
         before=p.evaluate("JSON.stringify(LifeRPGApp.getState().rewardLedger.events)")
-        p.locator('[data-j3-year="2020"] [data-j3=answer]').click()
+        p.locator('[data-j3-year="2027"] [data-j3=answer]').click()
         d=p.locator("#bjThreeYearDialog")
         long="**A long answer**\n\n"+("Synthetic reflection. "*220)
         d.get_by_label("Three-Year Journal answer").fill(long)
         d.get_by_role("button",name="Save answer").click()
-        self.assertEqual(long.strip(),p.evaluate("LifeRPGApp.getState().journal.entries['2020-04-17'].yearQuestion"))
-        self.assertEqual("A long answer",p.locator('[data-j3-year="2020"] .bj-j3-answer-text strong').inner_text())
+        self.assertEqual(long.strip(),p.evaluate("LifeRPGApp.getState().journal.entries['2027-04-17'].yearQuestion"))
+        self.assertEqual("A long answer",p.locator('[data-j3-year="2027"] .bj-j3-answer-text strong').inner_text())
         p.locator(spread+' [data-j3="import-questions"]').click()
         d=p.locator("#bjThreeYearDialog")
         d.get_by_label("Questions to import").fill("04-17 | New imported wording?\n02-29 | Leap day question?")
@@ -964,7 +965,17 @@ class JournalBookBrowserTests(unittest.TestCase):
         self.assertFalse(check.is_checked());check.check()
         d.get_by_role("button",name="Apply selected questions").click()
         self.assertIn("New imported wording?",p.locator(spread+" .bj-j3-question").inner_text())
-        self.assertIn("My own recurring question?",p.locator('[data-j3-year="2020"] .bj-j3-original').inner_text())
+        self.assertIn("My own recurring question?",p.locator('[data-j3-year="2027"] .bj-j3-original').inner_text())
+        p.locator(spread+' [data-j3="import-history"]').click()
+        d=p.locator("#bjThreeYearDialog")
+        past={"schema":"life-rpg-three-year-answers-v1","answers":[{"date":"2026-04-17","answer":"Historical memory"},{"date":"2018-04-17","answer":"Do not overwrite"}]}
+        d.get_by_label("Dated answers JSON").fill(json.dumps(past))
+        d.get_by_role("button",name="Preview answers").click()
+        self.assertFalse(d.locator(".bj-j3-import-preview label").filter(has_text="2018-04-17").locator("input").is_checked())
+        self.assertIsNone(p.evaluate("LifeRPGApp.getState().journal.entries['2026-04-17']?.yearQuestion||null"))
+        d.get_by_role("button",name="Import selected answers").click()
+        self.assertIn("Historical memory",p.locator('[data-j3-year="2026"]').inner_text())
+        self.assertIn("First old answer",p.locator('[data-j3-year="2018"]').inner_text())
         p.locator("#bjThreeYearDate").fill("2020-02-29")
         self.assertEqual(p.locator(spread+" .bj-j3-answer").filter(has_text="No February 29").count(),2)
         self.assertIn("Leap day question?",p.locator(spread+" .bj-j3-question").inner_text())
@@ -983,10 +994,12 @@ class JournalBookBrowserTests(unittest.TestCase):
         p.set_viewport_size({"width":390,"height":844})
         self.assertTrue(p.locator(spread).evaluate("el=>el.getBoundingClientRect().width<=innerWidth+2"))
         p.reload(wait_until="domcontentloaded")
-        p.evaluate("window.LifeRPGTalentV2={isContentUnlocked:(_realm,id)=>id==='year-question'}; LifeRPGBulletJournalBook.openThreeYear('2020-04-17')")
+        p.evaluate("window.LifeRPGTalentV2={isContentUnlocked:(_realm,id)=>id==='year-question'}; LifeRPGBulletJournalBook.openThreeYear('2027-04-17')")
         self.assertIn("New imported wording?",p.locator(spread+" .bj-j3-question").inner_text())
-        self.assertEqual(long.strip(),p.evaluate("LifeRPGApp.getState().journal.entries['2020-04-17'].yearQuestion"))
+        self.assertEqual(long.strip(),p.evaluate("LifeRPGApp.getState().journal.entries['2027-04-17'].yearQuestion"))
         self.assertEqual("Keep note",p.evaluate("LifeRPGApp.getState().journal.entries['2018-04-17'].bookNote"))
+        self.assertIn("Historical memory",p.locator('[data-j3-year="2026"]').inner_text())
+        self.assertEqual(p.locator('[data-j3-year="2025"]').count(),0)
         self.assertEqual("**Leap answer**",p.evaluate("LifeRPGApp.getState().journal.entries['2020-02-29'].yearQuestion"))
 
     def test_j4_recap_modules_historical_corrections_and_reflections(self):
