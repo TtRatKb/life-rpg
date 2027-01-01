@@ -62,7 +62,7 @@ test('published OAuth callback, versioned PWA assets and settings wiring agree',
  assert.ok(read('todoist-oauth-callback.html').includes('location.replace'));
  assert.ok(index.includes('history.replaceState'));
  for(const file of ['todoist-read-core.js','todoist-reward-bridge.js','todoist-integration.js','skills.js','cloud-save.js','pwa.js']){
-  const asset=file+'?v=0.31.4-'+(['todoist-integration.js','pwa.js'].includes(file)?'todoist-quick1':'todoist3');assert.ok(index.includes(asset));assert.ok(sw.includes('./'+asset));
+  const asset=index.match(new RegExp('src="('+file.replace(".","\\.")+'\\?v=[^"]+)"'))?.[1];assert.ok(asset,file);assert.ok(sw.includes('"./'+asset+'"'),asset);
  }
  assert.ok(sw.includes('url.pathname.endsWith("/todoist-oauth-callback.html")'));
  assert.ok(index.includes('id="todoistRewardSettings"'));
