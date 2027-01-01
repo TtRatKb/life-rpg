@@ -250,7 +250,7 @@ for(const name of ["book-journal.js","book-journal.css","skills.js","library.js"
   assert.ok(asset,name+" versioned reference missing");
   assert.ok(sw.includes('"./'+asset+'"'),asset+" precache mismatch");
 }
-assert.ok(html.indexOf("book-journal.js?v=0.31.4-ny4c")<html.indexOf("skills.js?v="));
+assert.ok(html.indexOf("book-journal.js?v=0.31.4-qol2")<html.indexOf("skills.js?v="));
 assert.ok(read("skills.js").includes("bookJournalRewardIds.has(reward.id)"));
 assert.ok(read("bullet-journal-collections.js").includes("data-open-book-journal"));
 console.log("Book Journal: 12 milestones, 75 XP/coins, 31 distinct Skill XP, receipt recovery, no repeat awards, no quote rewards, Wrapped and PWA wiring passed.");
@@ -411,3 +411,4 @@ assert.equal(md.blocks("old plain text\nsecond line")[0].chars.join(""),"old pla
   assert.equal(input.slice(blocks[6].sourceStart,blocks[6].sourceEnd),"**Paragraph**\n\n");
   assert.ok(md.render(input).includes("<h6"));
 }
+
