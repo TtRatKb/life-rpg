@@ -85,11 +85,13 @@
     const app=w.LifeRPGApp, read=w.LifeRPGTodoistRead, rewards=w.LifeRPGTodoistRewards, skills=w.LifeRPGSkills;
     if(!app||!read||!rewards||!skills)return;
     const byId=id=>doc.getElementById(id);
+    const quick=byId('todoistQuickButton'),quickLabel=byId('todoistQuickLabel');
     const status=byId('todoistRewardStatus'),connectButton=byId('todoistRewardConnect'),syncButton=byId('todoistRewardSync'),
       disconnectButton=byId('todoistRewardDisconnect'),pendingBox=byId('todoistRewardPending'),projectsBox=byId('todoistRewardProjects');
     let client=null,busy=false,lastAttempt=0,detailCache=Object.create(null),projects=[];
     const guard=()=>w.LifeRPGTodoistSyncGuard;
     const say=message=>{status.textContent=message;};
+    const notifyQuick=message=>app.showToast?.(message);
     const m=()=>app.getState()[KEY];
     function option(value,label){const o=doc.createElement('option');o.value=value;o.textContent=label;return o;}
     function chooser(value){
@@ -102,6 +104,12 @@
       connectButton.disabled=busy||!!client;
       syncButton.disabled=busy||!client;
       disconnectButton.disabled=busy||!client;
+      if(quick){
+        const action=busy?'Syncing Todoist…':client?'Sync Todoist rewards':'Connect Todoist';
+        quick.disabled=busy;quick.dataset.state=busy?'busy':client?'connected':'disconnected';
+        quick.setAttribute('aria-label',action);quick.title=action;
+        if(quickLabel)quickLabel.textContent=busy?'Sync…':'Todoist';
+      }
       pendingBox.replaceChildren();projectsBox.replaceChildren();
       if(!model||!client)return;
       const taskIds=[...new Set(Object.values(model.pending||{}).map(e=>e.taskId))];
@@ -143,7 +151,7 @@
       }catch(err){say(String(err.message||'Mapping failed.'));}
       finally{busy=false;render();}
     }
-    async function sync(connect=false){
+    async function sync(connect=false,fromQuick=false){
       if(busy||!client)return;
       busy=true;lastAttempt=Date.now();render();say('Checking Todoist and cloud save…');
       try{
@@ -154,22 +162,24 @@
       }catch(err){
         if(err.status===401){client=null;projects=[];detailCache=Object.create(null);say('Todoist authorization expired. Connect again.');}
         else say(String(err.message||'Todoist sync failed.'));
-      }finally{busy=false;render();}
+      }finally{busy=false;render();if(fromQuick)notifyQuick(status.textContent);}
     }
-    connectButton.addEventListener('click',async()=>{
+    async function authorize(fromQuick=false){
       if(busy)return;
-      if(w.location.origin!==new URL(SITE).origin||!w.location.pathname.startsWith(new URL(SITE).pathname)){say('Connect from the published Life RPG app.');return;}
-      if(!w.navigator.locks?.request){say('Use a current browser with safe import locking.');return;}
+      if(w.location.origin!==new URL(SITE).origin||!w.location.pathname.startsWith(new URL(SITE).pathname)){say('Connect from the published Life RPG app.');if(fromQuick)notifyQuick(status.textContent);return;}
+      if(!w.navigator.locks?.request){say('Use a current browser with safe import locking.');if(fromQuick)notifyQuick(status.textContent);return;}
       busy=true;render();
       try{
         if(!guard())throw Error('Wait for your cloud save to finish loading.');
         const ctx=await guard().prepare();
         if(m()&&(m().uid!==ctx.uid||m().deviceId!==ctx.deviceId))throw Error('Todoist imports are assigned to another device.');
         const auth=await read.beginAuthorization({clientId:CLIENT,redirectUri:CALLBACK});
-        w.sessionStorage.setItem(ATTEMPT,JSON.stringify(auth.attempt));
+        w.sessionStorage.setItem(ATTEMPT,JSON.stringify({...auth.attempt,returnTo:fromQuick?'basecamp':'settings'}));
         w.location.assign(auth.url);
-      }catch(err){say(String(err.message||'Could not connect.'));busy=false;render();}
-    });
+      }catch(err){say(String(err.message||'Could not connect.'));busy=false;render();if(fromQuick)notifyQuick(status.textContent);}
+    }
+    connectButton.addEventListener('click',()=>authorize(false));
+    quick?.addEventListener('click',()=>client?sync(!m(),true):authorize(true));
     syncButton.addEventListener('click',()=>sync(!m()));
     disconnectButton.addEventListener('click',()=>{client=null;projects=[];detailCache=Object.create(null);say('Disconnected on this device. Existing progress and receipts are kept.');render();});
     function auto(){if(!doc.hidden&&client&&Date.now()-lastAttempt>300000)sync(false);}
@@ -179,16 +189,18 @@
     if(returned){
       busy=true;render();say('Checking Todoist authorization…');
       (async()=>{
+        let fromQuick=false;
         try{
           const attempt=JSON.parse(w.sessionStorage.getItem(ATTEMPT)||'null');
           w.sessionStorage.removeItem(ATTEMPT);
           if(!attempt)throw Error('Authorization session expired. Connect again.');
+          fromQuick=attempt.returnTo==='basecamp';
           const auth=await read.finishAuthorization({attempt,callbackUrl:returned});
           client=read.createClient({authorization:auth});
           // Wait briefly for Firebase's existing reconciliation; never bypass it.
           for(let i=0;i<30&&!w.LifeRPGCloudStatus?.snapshot?.().ready;i++)await new Promise(r=>w.setTimeout(r,500));
-          busy=false;app.showView?.('settings');await sync(!m());
-        }catch{client=null;busy=false;say('Read-only OAuth could not be completed. Retry; no rewards or tokens were saved.');app.showView?.('settings');render();}
+          busy=false;app.showView?.(fromQuick?'basecamp':'settings');await sync(!m(),fromQuick);
+        }catch{client=null;busy=false;say('Read-only OAuth could not be completed. Retry; no rewards or tokens were saved.');app.showView?.(fromQuick?'basecamp':'settings');render();if(fromQuick)notifyQuick(status.textContent);}
       })();
     }else if(m())say('Reconnect Todoist for this session. Previous rewards and import history are preserved.');
   }

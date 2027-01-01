@@ -12,6 +12,7 @@
   <meta name="application-name" content="Life RPG" />
   <meta name="format-detection" content="telephone=no" />
   <title>Life RPG — Base Camp</title>
+  <style>.top-resources .todoist-quick-button{min-width:0;cursor:pointer;gap:4px}.todoist-quick-button[data-state="connected"] span{color:#20815c}.todoist-quick-button[data-state="busy"]{opacity:.68}.todoist-quick-button:focus-visible{outline:2px solid #b77fa5;outline-offset:2px}@media(max-width:700px){.top-resources .todoist-quick-button{padding-inline:7px;min-width:38px;justify-content:center}.todoist-quick-button strong{display:none}.top-resources .todoist-quick-button span{font-size:1rem}}</style>
   <script>try{const scale=localStorage.getItem('lifeRpgUiScaleV1');if(['100','110','120','130','150'].includes(scale))document.documentElement.dataset.uiScale=scale;}catch{}</script>
   <script>document.documentElement.classList.add('life-rpg-hydrating');window.setTimeout(()=>document.documentElement.classList.remove('life-rpg-hydrating'),7000);</script>
   <style>html.life-rpg-hydrating .bottom-nav,html.life-rpg-hydrating #view-basecamp{visibility:hidden}html.life-rpg-hydrating #lifeRpgStartupStatus{display:grid}html:not(.life-rpg-hydrating) #lifeRpgStartupStatus{display:none}</style>
@@ -128,6 +129,10 @@
         <button class="resource-pill cloud-resource-button" id="cloudStatusButton" data-view-target="settings" type="button" aria-label="Open cloud save settings">
           <span>☁️</span>
           <strong id="cloudStatusShort">Local</strong>
+        </button>
+        <button class="resource-pill todoist-quick-button" id="todoistQuickButton" data-state="disconnected" type="button" aria-label="Connect Todoist" title="Connect Todoist">
+          <span aria-hidden="true">☑</span>
+          <strong id="todoistQuickLabel">Todoist</strong>
         </button>
       </div>
     </header>
@@ -3916,14 +3921,14 @@ League of Legends — PC" required></textarea></label>
   <script type="module" src="cloud-save.js?v=0.31.4-todoist3"></script>
   <script src="health-import-core.js?v=0.31.4-healthbatch1"></script>
   <script type="module" src="health-bridge-dz44.js?v=0.31.4-j5"></script>
-  <script src="pwa.js?v=0.31.4-todoist3"></script>
+  <script src="pwa.js?v=0.31.4-todoist-quick1"></script>
   <script src="life-hub-v314dk.js?v=0.31.4-renewal-chapter1"></script>
   <script src="creative-hub-v314dl.js?v=0.31.4-refocus-data1"></script>
   <script src="knowledge-workshop.js?v=0.31.4-daily-life3"></script>
   <script src="knowledge-practice.js?v=0.31.4dz22"></script>
   <script src="todoist-read-core.js?v=0.31.4-todoist3"></script>
   <script src="todoist-reward-bridge.js?v=0.31.4-todoist3"></script>
-  <script src="todoist-integration.js?v=0.31.4-todoist3"></script>
+  <script src="todoist-integration.js?v=0.31.4-todoist-quick1"></script>
   <script src="work-event-bridge.js?v=0.31.4dz49"></script>
   <script type="module" src="work-event-cloud.js?v=0.31.4dz49"></script>
   <script src="dashboard-v2.js?v=0.31.4-daily-life1"></script>
