@@ -37,6 +37,12 @@
     return (state.rewardLedger?.events||[]).some(r=>r.source===SOURCE&&!r.duplicate&&
       [key,key+':'+day(e.at)].includes(r.sourceId));
   }
+  const effortRewards=Object.freeze({quick:{xp:3,coins:2},normal:{xp:6,coins:4},large:{xp:12,coins:8},boss:{xp:20,coins:14}});
+  function effortOf(labels){
+    const normalized=new Set(labels.map(s=>String(s).trim().toLowerCase().replace(/^@/,'')));
+    // In case of conflicting labels, use the smaller reward, never stack.
+    return ['quick','large','boss'].find(t=>normalized.has(t))||'normal';
+  }
   function classify(e,detail,registry,projectSkills){
     const byId=new Map(registry.filter(s=>!s.legacy).map(s=>[s.id,s]));
     const labels=detail.labels.map(s=>String(s).toLowerCase().replace(/^@/,''));
@@ -110,11 +116,11 @@
       const mapped=classify(e,d,skills.registry,projectSkills);
       if(mapped?.blocked){t.completed=true;m.tasks[taskKey]=t;receipt(e,'excluded');blocked++;continue;}
       if(!mapped?.skill){defer(e);continue;}
-      const skill=mapped.skill;
+      const skill=mapped.skill,effort=effortOf(d.labels),base=effortRewards[effort];
       const result=app.awardActivity({source:SOURCE,sourceId:e.eventId,label:'Todoist · '+skill.label,
-        realm:skill.realm,xp:3,realmXP:3,statXP:0,coins:2,storyEnergyBase:.1,
+        realm:skill.realm,xp:base.xp,realmXP:base.xp,statXP:0,coins:base.coins,storyEnergyBase:.1,
         at:e.at,skipAddOnRewards:true,progressionRelevant:true,
-        metadata:{bridge:'todoist',todoistRewardVersion:2,taskId:e.taskId,skillId:skill.id,skillXP:3}});
+        metadata:{bridge:'todoist',todoistRewardVersion:2,taskId:e.taskId,skillId:skill.id,skillXP:base.xp,todoistEffort:effort}});
       if(!result?.eventId)throw Error('Todoist reward receipt missing');
       t.completed=true;m.tasks[taskKey]=t;receipt(e,'rewarded',result.eventId);
       if(!result.deduped)paid++;
