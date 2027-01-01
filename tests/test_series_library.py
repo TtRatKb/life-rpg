@@ -896,10 +896,10 @@ class SeriesLibraryTests(unittest.TestCase):
         self.assertFalse(self.page.locator('#bjBookWeeklySpread').evaluate('(x)=>x.hidden'))
         self.assertTrue(self.page.locator('#bjBookDailySpread').evaluate('(x)=>x.hidden'))
         self.assertEqual(self.page.locator('#bjBookWeekDays [data-bj-week-day]').count(),7)
-        self.assertIn('Preview with your own Habits',self.page.locator('#bjBookHabitTracker').inner_text())
+        self.assertEqual(self.page.locator('#bjWeekHabitOptions [data-bj-unlock-info]').count(),1)
         self.assertEqual(self.page.locator('#bjBookHabitTracker .bj-habit-row').count(),2)
         self.assertIn('My personal reading',self.page.locator('#bjBookHabitTracker').inner_text())
-        self.assertIn('Preview with your own Habits',self.page.locator('#bjBookHabitTracker').inner_text())
+        self.assertEqual(self.page.locator('#bjWeekHabitOptions [data-bj-unlock-info]').count(),1)
         before=self.page.evaluate("""() => ({
           points:LifeRPGSkills.getRealmPoints('Health').available,
           completions:LifeRPGApp.getState().habits.completions.length,
@@ -911,11 +911,11 @@ class SeriesLibraryTests(unittest.TestCase):
           LifeRPGTalentTreeGraph.purchaseContent('Health','journal-weekly-habit-tracker')"""))
         self.assertTrue(self.page.evaluate(
             "LifeRPGBulletJournalHabitTracker.isUnlocked()"))
-        self.assertNotIn('Preview with your own Habits',self.page.locator('#bjBookHabitTracker').inner_text())
+        self.assertEqual(self.page.locator('#bjWeekHabitOptions [data-bj-unlock-info]').count(),0)
         self.assertIn('My personal reading',self.page.locator('#bjBookHabitTracker').inner_text())
         self.assertEqual(self.page.locator('#bjBookHabitTracker .bj-habit-row').count(),2)
         self.assertEqual(self.page.locator('#bjBookHabitTracker .bj-habit-cell.state-done').count(),2)
-        self.assertIn('2 recorded check-ins',self.page.locator('#bjBookHabitTracker').inner_text())
+        self.assertNotIn('recorded check-ins',self.page.locator('#bjBookHabitTracker').inner_text())
         self.page.locator('#bjBookWeekDays [data-bj-week-day="2026-10-14"]').click()
         self.assertEqual(self.page.evaluate("LifeRPGBulletJournalBook.getChapter()"),'daily')
         self.assertEqual(self.page.locator('#bjBookPrompt-gratitude').input_value(),'A calm day')
@@ -1857,7 +1857,14 @@ class SeriesLibraryTests(unittest.TestCase):
         weekly_button.click()
         self.assertEqual(self.page.evaluate(
             "LifeRPGBulletJournalBook.getChapter()"),'weekly')
-        self.assertEqual(self.page.locator('#bjBookHabitTracker .bj-habit-row').count(),8)
+        self.assertGreater(self.page.locator('#bjBookHabitTracker .bj-habit-row').count(),0)
+        seen=set()
+        for _ in range(20):
+            seen.update(self.page.locator('#bjWeeklyReader .bj-habit-name-link').evaluate_all('(xs)=>xs.map(x=>x.dataset.bjHabitOpen)'))
+            nxt=self.page.locator('[data-bj-action=week-page-next]')
+            if nxt.is_disabled():break
+            nxt.click()
+        self.assertEqual(len(seen),8)
         self.assertEqual(self.page.locator('[data-bj-exit-preview]').count(),1)
         self.page.locator('[data-bj-exit-preview]').click()
         after=self.page.evaluate("""() => {
@@ -2016,22 +2023,21 @@ class SeriesLibraryTests(unittest.TestCase):
         self.assertFalse(self.page.locator('#bjBookWeeklySpread').evaluate('(x)=>x.hidden'))
         self.assertEqual(self.page.locator('#bjBookWeekDays [data-bj-week-day]').count(),7)
         self.assertEqual(self.page.locator('#bjBookTrackerTabs').count(),0)
-        self.assertIn('Preview with your own Habits',self.page.locator('#bjBookHabitTracker').inner_text())
+        self.assertEqual(self.page.locator('#bjWeekHabitOptions [data-bj-unlock-info]').count(),1)
         layout=self.page.evaluate("""() => {
-          const pages=[...document.querySelectorAll('#bjBookWeeklySpread .bj-book-page')];
-          const pageRects=pages.map(x=>x.getBoundingClientRect());
+          const pages=[...document.querySelectorAll('#bjWeeklyReader .bj-jb-paper')];
           return {
             noDialog:!document.querySelector('#bulletJournalBookDialog'),
-            left:pageRects[0].left,
-            right:pageRects[1].left,
-            stacked:pageRects[1].top>=pageRects[0].bottom-1,
-            widths:pageRects.map(x=>x.width),
-            viewport:document.documentElement.clientWidth
+            pageCount:pages.length,
+            widths:pages.map(x=>x.getBoundingClientRect().width),
+            viewport:document.documentElement.clientWidth,
+            overflow:pages.some(x=>{const c=x.querySelector('.bj-jb-content');return c.scrollHeight>c.clientHeight+2;})
           };
         }""")
         self.assertTrue(layout['noDialog'])
-        self.assertTrue(layout['stacked'])
-        self.assertLess(abs(layout['left']-layout['right']),2)
+        self.assertEqual(layout['pageCount'],1)
+        self.assertFalse(layout['overflow'])
+        self.assertFalse(self.page.locator('[data-bj-action=week-page-next]').is_disabled())
         self.assertTrue(all(w<=layout['viewport'] for w in layout['widths']))
         self.page.locator('#bjBookWeekDays [data-bj-week-day="2026-10-14"]').click()
         self.assertEqual(self.page.evaluate("LifeRPGBulletJournalBook.getChapter()"),'daily')
