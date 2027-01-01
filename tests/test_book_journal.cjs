@@ -243,7 +243,13 @@ assert.equal(api.readingStats(historical,2026,6).completedReads,1);
 assert.equal(api.awardCandidates(historical,2026,"book").length,1);
 assert.equal(api.wrap(historical,2025).finished.length,1);
 const html=read("index.html"),sw=read("service-worker.js");
-for(const asset of ["book-journal.js?v=0.31.4-ny4c","book-journal.css?v=0.31.4-ny2","skills.js?v=0.31.4-ux5","library.js?v=0.31.4-ny3","cloud-save.js?v=0.31.4-reading-duplicates1","activity-log.js?v=0.31.4-reading-duplicates1"]) {assert.ok(html.includes(asset),asset);assert.ok(sw.includes(asset),asset);}
+// Verify current versioned references and exact matching precache entries, not old release tags.
+for(const name of ["book-journal.js","book-journal.css","skills.js","library.js","cloud-save.js","activity-log.js"]) {
+  const pattern=new RegExp('(?:src|href)="('+name.replace(".","\\.")+'\\?v=[^"]+)"');
+  const asset=html.match(pattern)?.[1];
+  assert.ok(asset,name+" versioned reference missing");
+  assert.ok(sw.includes('"./'+asset+'"'),asset+" precache mismatch");
+}
 assert.ok(html.indexOf("book-journal.js?v=0.31.4-ny4c")<html.indexOf("skills.js?v="));
 assert.ok(read("skills.js").includes("bookJournalRewardIds.has(reward.id)"));
 assert.ok(read("bullet-journal-collections.js").includes("data-open-book-journal"));
