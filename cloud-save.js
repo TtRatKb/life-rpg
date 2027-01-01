@@ -30,7 +30,8 @@ const firebaseConfig = {
 const CLOUD_META_KEY = "lifeRpgCloudMetaV01";
 const LOCAL_ROLLBACK_KEY = "lifeRpgLocalRollbackV01";
 const SAVE_SCHEMA_VERSION = 7;
-const SAVE_DEBOUNCE_MS = 1700; // Debounce cloud uploads only; local saving remains immediate.
+const SAVE_DEBOUNCE_MS = 12000; // Batch cloud uploads; local saving remains immediate.
+const SAVE_MAX_WAIT_MS = 45000;
 const CLOUD_STATE_FORMAT_GZIP = "gzip-base64-chunks-v1";
 const CLOUD_STATE_FORMAT_PLAIN = "json-base64-chunks-v1";
 const CLOUD_CHUNK_BYTE_LIMIT = 450000;
@@ -48,6 +49,9 @@ let cloudAuthSettled = false;
 let cloudReady = false;
 let knownRemoteRevision = null;
 let saveTimer = null;
+let saveQueuedAt = null;
+let cloudDirty = false;
+let lastStatusSignature = null;
 // A cloud transaction can take seconds on Safari/mobile. Never race two writes of
 // the same save revision. Queue one trailing sync for all edits made in flight.
 let cloudSaveInFlight = null;
@@ -173,6 +177,8 @@ async function initCloudSave() {
 
   onAuthStateChanged(auth, async user => {
     cloudAuthSettled = true;
+    cancelQueuedSave();
+    cloudDirty = false;
     currentUser = user || null;
     cloudReady = false;
     knownRemoteRevision = null;
@@ -198,12 +204,20 @@ async function initCloudSave() {
     }
   });
 
-  window.addEventListener("life-rpg:state-persisted", () => {
+  window.addEventListener("life-rpg:state-persisted", event => {
     if (isLocalOnly() || applyingRemote || !currentUser || !cloudReady || conflictOpen) return;
+    // Identical local snapshots still notify UI consumers, but are not cloud work.
+    if (event.detail?.contentChanged === false) return;
+    cloudDirty = true;
     queueCloudSave();
   });
+  // Flush pending real edits when leaving the visible page, or reconnecting.
+  // No polling, and no new upload just because the page becomes visible.
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && cloudDirty && navigator.onLine && !cloudSaveInFlight && !app.hasPendingLocalSave?.()) queueCloudSave(0);
+  });
   window.addEventListener("life-rpg:local-save-error", () => {
-    clearTimeout(saveTimer);
+    cancelQueuedSave();
     setStatus("error", "Local save failed", "Latest changes are not permanently saved. Export them before closing this tab.");
   });
 }
@@ -232,7 +246,10 @@ function bindUI() {
   });
 
   window.addEventListener("online", () => {
-    if (!isLocalOnly() && currentUser && cloudReady && !conflictOpen) queueCloudSave(150);
+    if (!isLocalOnly() && currentUser && cloudReady && !conflictOpen && !app.hasPendingLocalSave?.()) {
+      if (cloudDirty) queueCloudSave(0);
+      else setStatus("synced", "Synced", "Local and cloud save are already up to date.");
+    }
   });
 
   window.addEventListener("offline", () => {
@@ -257,7 +274,8 @@ async function signIn() {
 }
 
 function renderSignedOut() {
-  clearTimeout(saveTimer);
+  cancelQueuedSave();
+  cloudDirty = false;
   cloudReady = false;
   conflictOpen = false;
   lastCloudSavedAtClient = null;
@@ -358,20 +376,30 @@ async function reconcileWithCloud() {
   showConflict(remote);
 }
 
+function cancelQueuedSave() {
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  saveQueuedAt = null;
+}
+
 function queueCloudSave(delay = SAVE_DEBOUNCE_MS) {
-  // Local persistence has already succeeded. Do not launch a second Firestore
-  // transaction while an earlier one is pending: batch into one trailing sync.
+  if (isLocalOnly() || !currentUser || !cloudReady || conflictOpen) return;
+  if (saveQueuedAt === null) saveQueuedAt = Date.now();
+  // Local persistence has already succeeded. One trailing sync for actual edits.
   if (cloudSaveInFlight) {
     cloudChangedDuringUpload = true;
     return;
   }
+  if (navigator.onLine && delay > 0) setStatus("pending", "Local saved", "Your changes are saved in this browser and queued for cloud sync.");
   clearTimeout(saveTimer);
+  const remaining = Math.max(0, SAVE_MAX_WAIT_MS - (Date.now() - saveQueuedAt));
   saveTimer = window.setTimeout(() => {
+    saveTimer = null;
     saveToCloud().catch(error => {
       console.error("Cloud autosave failed", error);
       setStatus("error", app.hasPendingLocalSave?.() ? "Local save failed" : "Local safe · cloud pending", friendlyError(error));
     });
-  }, delay);
+  }, Math.min(delay, remaining));
 }
 
 async function saveToCloud({ force = false, backupRemote = false, reason = "autosave" } = {}) {
@@ -389,21 +417,22 @@ async function saveToCloud({ force = false, backupRemote = false, reason = "auto
       return saveToCloud({ force, backupRemote, reason });
     }
     cloudChangedDuringUpload = true;
+    cloudDirty = true;
     return cloudSaveInFlight;
   }
-  clearTimeout(saveTimer);
-  saveTimer = null;
+  cancelQueuedSave();
 
   const operation = performCloudSave({ force, backupRemote, reason });
   cloudSaveInFlight = operation;
   try {
-    return await operation;
+    const confirmed = await operation;
+    if (confirmed && !cloudChangedDuringUpload && !app.hasPendingLocalSave?.()) cloudDirty = false;
+    return confirmed;
   } finally {
     cloudSaveInFlight = null;
     if (cloudChangedDuringUpload && currentUser && cloudReady && !conflictOpen) {
       cloudChangedDuringUpload = false;
-      setStatus("saving", "Local safe · cloud pending", "A newer change is saved locally and will sync next.");
-      queueCloudSave(150);
+      if (cloudDirty) queueCloudSave(document.hidden ? 0 : SAVE_DEBOUNCE_MS);
     } else {
       cloudChangedDuringUpload = false;
     }
@@ -420,7 +449,7 @@ async function performCloudSave({ force = false, backupRemote = false, reason = 
       meta.lastSyncedRevision === knownRemoteRevision &&
       meta.lastSyncedFingerprint === candidateFingerprint) {
     setStatus("synced", "Synced", "Local and cloud save are already up to date.");
-    return;
+    return true;
   }
   setStatus("saving", "Local saved · cloud syncing", "Your progress is already saved in this browser. Updating your private cloud copy in the background.");
   const candidatePacked = await encodeCloudState(candidate);
@@ -559,6 +588,7 @@ async function performCloudSave({ force = false, backupRemote = false, reason = 
     } else {
       setStatus("synced", "Synced", "Local autosave and cloud save are up to date.");
     }
+    return true;
   } catch (error) {
     if (error?.code === "life-rpg/remote-revision-changed" || error?.code === "life-rpg/empty-overwrite-blocked") {
       const remote = await readRemoteSave(ref);
@@ -591,6 +621,7 @@ async function manualSync() {
 }
 
 function showConflict(remote) {
+  cancelQueuedSave();
   pendingConflict = remote;
   conflictOpen = true;
   cloudReady = false;
@@ -671,6 +702,8 @@ function requireLocalPersistence() {
 }
 
 function acceptSyncedRevision(remote, syncedFingerprint) {
+  cloudDirty = false;
+  cancelQueuedSave();
   knownRemoteRevision = remote.revision;
   lastCloudSavedAtClient = remote.savedAtClient || new Date().toISOString();
   setCloudMeta({
@@ -681,6 +714,10 @@ function acceptSyncedRevision(remote, syncedFingerprint) {
 }
 
 function setStatus(state, title, detail) {
+  const ready = Boolean(currentUser && cloudReady && !conflictOpen && !app.hasPendingLocalSave?.());
+  const signature = JSON.stringify([state,title,detail,cloudAuthSettled,currentUser?.uid||null,ready,conflictOpen,lastCloudSavedAtClient]);
+  if (signature === lastStatusSignature) return;
+  lastStatusSignature = signature;
   if (els.statusBadge) {
     els.statusBadge.dataset.state = state;
     els.statusBadge.textContent = title;
@@ -691,6 +728,7 @@ function setStatus(state, title, detail) {
       local: "Local",
       synced: "Synced",
       saving: "Cloud…",
+      pending: "Pending",
       conflict: "Choose",
       error: "Attention"
     };
@@ -703,7 +741,7 @@ function setStatus(state, title, detail) {
   if (els.cloudLastSync) els.cloudLastSync.textContent = lastCloudSavedAtClient ? formatDateTime(lastCloudSavedAtClient) : "—";
   document.dispatchEvent(new CustomEvent("life-rpg:cloud-status", { detail: {
     state, title, detail, authSettled: cloudAuthSettled, uid: currentUser?.uid || null,
-    ready: Boolean(currentUser && cloudReady && !conflictOpen && !app.hasPendingLocalSave?.()), conflict: conflictOpen
+    ready, conflict: conflictOpen
   } }));
 }
 

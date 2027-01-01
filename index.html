@@ -1911,7 +1911,8 @@
               <h2>Todoist Rewards</h2>
               <p class="muted">Read-only · Earn Life RPG rewards for new completed Todoist tasks. Tasks stay in Todoist. Only your connected import device awards rewards; Firebase shares the progress.</p>
               <p class="muted">Connect for each new app session. Authorization is kept in memory, never in your saved progress.</p>
-              <p id="todoistRewardStatus" role="status" aria-live="polite">Not connected.</p>
+              <p class="muted">Reward labels: @quick (3 XP / 2 Gold), no label (6 / 4), @large (12 / 8), @boss (20 / 14), @no-reward (none). Skill XP equals base XP; existing bonuses may increase rewards.</p>
+               <p id="todoistRewardStatus" role="status" aria-live="polite">Not connected.</p>
               <div class="save-actions">
                 <button id="todoistRewardConnect" class="primary-button" type="button">Connect Todoist</button>
                 <button id="todoistRewardSync" class="secondary-button" type="button" disabled>Sync rewards</button>
@@ -3821,7 +3822,7 @@ League of Legends — PC" required></textarea></label>
   <script src="coloring-storage-v2.js?v=0.31.4-refocus-data1"></script>
   <script src="pako.min.js?v=0.31.4dz30"></script>
   <script src="economy.js?v=3"></script>
-  <script src="app.js?v=0.31.4-s3"></script>
+  <script src="app.js?v=0.31.4-todoist-effort-cloud1"></script>
   <script src="ui-chrome.js?v=0.31.4-ui12"></script>
   <script src="meal-planner.js?v=0.31.4dz12"></script>
   <script src="daily-streaks.js?v=0.31.4z"></script>
@@ -3892,7 +3893,7 @@ League of Legends — PC" required></textarea></label>
 
   <!-- Progression modules are loaded statically and in dependency order.
        This avoids the dynamic-loader races that caused intermittent dead UI. -->
-  <script src="skills.js?v=0.31.4-todoist3"></script>
+  <script src="skills.js?v=0.31.4-todoist-effort-cloud1"></script>
   <script src="skillpoint-exchange.js?v=0.31.4-ux5"></script>
   <script src="talent-v2.js?v=0.31.4-s3"></script>
   <script src="world-outings.js?v=1"></script>
@@ -3918,16 +3919,16 @@ League of Legends — PC" required></textarea></label>
   <script src="sound-garden.js?v=0.31.4-sg-mini-flow1"></script>
   <script src="sound-garden-library.js?v=0.31.4-refocus-economy1"></script>
   <script src="mobile-cloud-gate-dz45.js?v=0.31.4dz45"></script>
-  <script type="module" src="cloud-save.js?v=0.31.4-todoist3"></script>
+  <script type="module" src="cloud-save.js?v=0.31.4-todoist-effort-cloud1"></script>
   <script src="health-import-core.js?v=0.31.4-healthbatch1"></script>
   <script type="module" src="health-bridge-dz44.js?v=0.31.4-j5"></script>
-  <script src="pwa.js?v=0.31.4-todoist-apply1"></script>
+  <script src="pwa.js?v=0.31.4-todoist-effort-cloud1"></script>
   <script src="life-hub-v314dk.js?v=0.31.4-renewal-chapter1"></script>
   <script src="creative-hub-v314dl.js?v=0.31.4-refocus-data1"></script>
   <script src="knowledge-workshop.js?v=0.31.4-daily-life3"></script>
   <script src="knowledge-practice.js?v=0.31.4dz22"></script>
   <script src="todoist-read-core.js?v=0.31.4-todoist-id1"></script>
-  <script src="todoist-reward-bridge.js?v=0.31.4-todoist3"></script>
+  <script src="todoist-reward-bridge.js?v=0.31.4-todoist-effort-cloud1"></script>
   <script src="todoist-integration.js?v=0.31.4-todoist-apply1"></script>
   <script src="work-event-bridge.js?v=0.31.4dz49"></script>
   <script type="module" src="work-event-cloud.js?v=0.31.4dz49"></script>
