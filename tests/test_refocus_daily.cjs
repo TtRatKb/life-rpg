@@ -311,7 +311,7 @@ const qCtx=vm.createContext({Date:FixedDate,Intl,Math,Number,state:qState,window
   applyHiddenEngineChecks(){},saveState(){},renderAll(){},showQuestClear(){},formatEnergy:String});
 vm.runInContext(["questTarget","isVariableQuest","isBatchQuest","isUnitQuest","questUnitLabel","canDateQuest","questActivityDate","getQuestAvailability","isSameLocalDay","startOfLocalDay","localWeekKey","localDateKey","completeQuest"].map(extractFn).join("\n")+"\nthis.clear=completeQuest;this.availability=getQuestAvailability;",qCtx);
 assert(qCtx.clear(q.id,1,{activityDate:"2026-12-26",silent:true}));
-assert.equal(qState.completionLog[0].date,"2026-12-26");assert.equal(qState.completionLog[0].at,"2026-12-26T11:00:00.000Z");
+assert.equal(qState.completionLog[0].date,"2026-12-26");assert.equal(qState.completionLog[0].at,new FixedDate("2026-12-26T12:00:00").toISOString());
 assert.equal(qState.completionLog[0].loggedAt,new FixedDate().toISOString());
 assert.equal(qRewards[0].at,qState.completionLog[0].at);
 assert(!qCtx.clear(q.id,1,{activityDate:"2026-12-26",silent:true}));
