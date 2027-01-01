@@ -1852,6 +1852,7 @@
       return false;
     }
     const source = options.source || "app";
+    const previousRaw = lastPersistedRaw, wasPending = localSavePending;
     let persisted = false;
     let lastError = null;
     let raw = null;
@@ -1909,7 +1910,7 @@
     }
 
     if (!options.suppressCloud) {
-      const detail = { source, background: Boolean(options.suppressUiRefresh) };
+      const detail = { source, background: Boolean(options.suppressUiRefresh), contentChanged: wasPending || raw !== previousRaw };
       // Cloud persistence must still hear about quiet/background saves, but most UI
       // modules should not rebuild themselves for metadata-only background syncs.
       window.dispatchEvent(new CustomEvent("life-rpg:state-persisted", { detail }));
