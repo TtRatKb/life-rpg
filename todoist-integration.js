@@ -27,7 +27,7 @@
     }
     if(missing.length){
       const ids=new Set(missing),times=events.filter(e=>ids.has(e.taskId)&&e.kind==='completed').map(e=>Date.parse(e.at));
-      const from=Math.max(Math.min(...times),Date.parse(now)-88*86400000);
+      const from=Math.max(Math.min(...times)-86400000,Date.parse(now)-88*86400000);
       if(from<Date.parse(now)){
         try{
           const archived=await client.completedTasks({since:new Date(from).toISOString(),until:now});
@@ -43,10 +43,12 @@
     if(!m||m.uid!==context.uid||m.deviceId!==context.deviceId||m.accountId!==accountId)
       throw Error('This Todoist connection belongs to another account or import device.');
   }
-  async function runSync({app,skills,rewards,guard,client,locks,connect=false,onDetails=()=>{}}){
+  async function runSync({app,skills,rewards,guard,client,locks,connect=false,mapping=null,onDetails=()=>{}}){
     if(!locks?.request)throw Error('This browser does not support safe import locking; use an updated browser.');
     return locks.request('life-rpg:todoist:import', {ifAvailable:true},async lock=>{
       if(!lock)throw Error('Another tab is importing Todoist rewards.');
+      if(mapping&&(!['taskSkills','projectSkills'].includes(mapping.key)||!validId(mapping.id)||
+        (mapping.skill&&!skills.registry.some(s=>!s.legacy&&s.id===mapping.skill))))throw Error('Invalid Todoist skill mapping.');
       const before=await guard.prepare(), info=await client.account();
       if(info.activityLog===false)throw Error('Todoist Activity Log is unavailable for this account.');
       const fresh=await guard.prepare();
@@ -67,12 +69,21 @@
       if(since>=until)return {paid:0,blocked:0,pending:Object.keys(m.pending||{}).length};
       const batch=await client.activities({since,until,expectedAccountId:m.accountId});
       const events=[...Object.values(m.pending||{}),...batch.events.filter(e=>!Object.hasOwn(m.receipts,e.eventId))];
-      const details=await collectDetails(client,events,until,m.taskSkills||{});
+      const taskSkills={...m.taskSkills},projectSkills={...m.projectSkills};
+      if(mapping){
+        const target=mapping.key==='taskSkills'?taskSkills:projectSkills;
+        if(mapping.skill)Object.defineProperty(target,mapping.id,{value:mapping.skill,enumerable:true,writable:true,configurable:true});
+        else delete target[mapping.id];
+      }
+      const details=await collectDetails(client,events,until,taskSkills);
       const after=await guard.prepare();
       if(!sameOwner(context,after)||app.getState()[KEY]!==m)throw Error('Save changed during Todoist import.');
       checkBinding(m,after,batch.accountId);
-      const result=rewards.ingest({app,skills,batch,context,details,projectSkills:m.projectSkills||{}});
-      if(result.changed)await guard.commit(context);
+      if(mapping)m[mapping.key]=mapping.key==='taskSkills'?taskSkills:projectSkills;
+      const result=rewards.ingest({app,skills,batch,context,details,projectSkills});
+      if(mapping&&!result.changed&&app.saveState({source:'todoist-skill-mapping',suppressUiRefresh:true})===false)throw Error('Save failed.');
+      if(result.changed||mapping)await guard.commit(context);
+      if(result.paid)app.renderAll?.();
       onDetails(details);
       return result;
     });
@@ -96,7 +107,7 @@
     function option(value,label){const o=doc.createElement('option');o.value=value;o.textContent=label;return o;}
     function chooser(value){
       const s=doc.createElement('select');s.append(option('','Choose skill…'));
-      for(const skill of skills.registry)s.append(option(skill.id,skill.realm+' · '+skill.label));
+      for(const skill of skills.registry.filter(s=>!s.legacy))s.append(option(skill.id,skill.realm+' · '+skill.label));
       s.value=value||'';return s;
     }
     function render(){
@@ -115,7 +126,9 @@
       const taskIds=[...new Set(Object.values(model.pending||{}).map(e=>e.taskId))];
       for(const taskId of taskIds){
         const row=doc.createElement('p'),label=doc.createElement('span');
-        label.textContent=detailCache[taskId]?.content||'Todoist task '+taskId;row.append(label);
+        label.textContent=detailCache[taskId]?.content||'Todoist task '+taskId;
+        if(!detailCache[taskId])label.textContent+=' · task details unavailable';
+        row.append(label);
         const select=chooser(model.taskSkills?.[taskId]);select.setAttribute('aria-label','Skill for '+label.textContent);
         const button=doc.createElement('button');button.type='button';button.className='secondary-button';button.textContent='Apply';
         button.addEventListener('click',()=>setMapping('taskSkills',taskId,select.value));
@@ -132,32 +145,16 @@
       }
     }
     async function setMapping(key,id,skill){
-      if(busy||!client||!validId(id)||skill&&!skills.registry.some(s=>s.id===skill))return;
-      busy=true;render();
-      try{
-        await w.navigator.locks.request('life-rpg:todoist:import',{ifAvailable:true},async lock=>{
-          if(!lock)throw Error('Another tab is importing.');
-          const ctx=await guard().prepare(),model=m(),info=await client.account();
-          const fresh=await guard().prepare();
-          if(!sameOwner(ctx,fresh)||m()!==model)throw Error('Save changed.');
-          checkBinding(model,ctx,info.accountId);
-          model[key]||={};
-          if(skill)Object.defineProperty(model[key],id,{value:skill,enumerable:true,writable:true,configurable:true});
-          else delete model[key][id];
-          if(app.saveState({source:'todoist-skill-mapping',suppressUiRefresh:true})===false)throw Error('Save failed.');
-          await guard().commit(ctx);
-        });
-        say('Skill mapping saved. Sync to apply it.');
-      }catch(err){say(String(err.message||'Mapping failed.'));}
-      finally{busy=false;render();}
+      if(busy||!client||!validId(id)||skill&&!skills.registry.some(s=>!s.legacy&&s.id===skill))return;
+      return sync(false,true,{key,id,skill});
     }
-    async function sync(connect=false,fromQuick=false){
+    async function sync(connect=false,fromQuick=false,mapping=null){
       if(busy||!client)return;
       busy=true;lastAttempt=Date.now();render();say('Checking Todoist and cloud save…');
       try{
         if(!guard())throw Error('Wait for your Life RPG cloud save to finish loading.');
-        const result=await runSync({app,skills,rewards,guard:guard(),client,locks:w.navigator.locks,connect,onDetails:d=>{detailCache=d;}});
-        say(result.connected?'Connected. New completions count from now on.':`Synced · ${result.paid} new rewards · ${result.blocked} excluded · ${result.pending} pending.`);
+        const result=await runSync({app,skills,rewards,guard:guard(),client,locks:w.navigator.locks,connect,mapping,onDetails:d=>{detailCache=d;}});
+        say(result.connected?'Connected. New completions count from now on.':`${mapping?'Mapping applied · ':''}${result.paid} new rewards · ${result.blocked} excluded · ${result.pending} pending.${mapping&&result.pending&&!result.paid?' Check pending task details.':''}`);
         try{projects=await client.projects();}catch{projects=[];}
       }catch(err){
         if(err.status===401){client=null;projects=[];detailCache=Object.create(null);say('Todoist authorization expired. Connect again.');}

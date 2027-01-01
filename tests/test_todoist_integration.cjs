@@ -88,3 +88,32 @@ test('header shortcut opens the same authorization flow and remembers Base Camp 
  const html=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
  assert.ok(html.indexOf('id="todoistQuickButton"')>html.indexOf('id="cloudStatusButton"'));
 });
+
+test('Apply imports an existing pending completion immediately, saves mapping and never pays twice',async()=>{
+ const x=fixture();x.body.client.task=async()=>({id:'a',labels:[],due:null,content:'Krankmeldung abholen'});
+ assert.equal((await api.runSync(x.body)).pending,1);
+ x.body.client.activities=async({since,until})=>({accountId:'42',since,until,events:[]});
+ let refreshed=0;x.body.app.renderAll=()=>refreshed++;
+ const r=await api.runSync({...x.body,mapping:{key:'taskSkills',id:'a',skill:'home-tidying'}});
+ assert.equal(r.paid,1);assert.equal(r.pending,0);assert.equal(refreshed,1);
+ assert.equal(x.state.todoistRewardBridgeV2.taskSkills.a,'home-tidying');
+ assert.equal(x.trace.at(-1),'commit');
+ assert.equal((await api.runSync(x.body)).paid,0);
+});
+test('project mapping immediately resolves pending tasks and applies to subsequent tasks',async()=>{
+ const x=fixture();x.body.client.task=async(id)=>({id,labels:[],due:null,content:'Unknown',project_id:'p'});
+ assert.equal((await api.runSync(x.body)).pending,1);
+ x.body.client.activities=async({since,until})=>({accountId:'42',since,until,events:[]});
+ const r=await api.runSync({...x.body,mapping:{key:'projectSkills',id:'p',skill:'home-tidying'}});
+ assert.equal(r.paid,1);assert.equal(r.pending,0);
+ x.body.client.activities=async({since,until})=>({accountId:'42',since,until,events:[{eventId:'todoist:42:activity:2',taskId:'b',kind:'completed',at:new Date(Date.now()-1000).toISOString(),projectId:'p'}]});
+ assert.equal((await api.runSync(x.body)).paid,1);
+});
+test('Apply never awards a pending event without verified task metadata',async()=>{
+ const x=fixture();x.body.client.task=async()=>({id:'a',labels:[]});
+ assert.equal((await api.runSync(x.body)).pending,1);
+ x.body.client.activities=async({since,until})=>({accountId:'42',since,until,events:[]});
+ const r=await api.runSync({...x.body,mapping:{key:'taskSkills',id:'a',skill:'home-tidying'}});
+ assert.equal(r.paid,0);assert.equal(r.pending,1);
+ assert.equal(x.state.todoistRewardBridgeV2.taskSkills.a,'home-tidying');
+});
