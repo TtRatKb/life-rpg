@@ -945,6 +945,8 @@ class SeriesLibraryTests(unittest.TestCase):
         self.page.wait_for_function('window.LifeRPGSkills && window.saveSafetyTest')
         self.page.add_script_tag(url='/habits.js')
         self.page.add_script_tag(url='/journal.js')
+        self.page.add_style_tag(url='/bullet-journal-book.css')
+        self.page.add_style_tag(url='/bullet-journal-habit-tracker.css')
         self.page.add_script_tag(url='/bullet-journal-book.js')
         self.page.add_script_tag(url='/skills.js')
         self.page.add_script_tag(url='/talent-v2.js')
