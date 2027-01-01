@@ -1,0 +1,14 @@
+{
+  "client_id": "https://ttratkb.github.io/life-rpg/todoist-oauth-client.json",
+  "client_name": "Life RPG · Read-only Rewards",
+  "redirect_uris": [
+    "https://ttratkb.github.io/life-rpg/todoist-oauth-callback.html"
+  ],
+  "grant_types": [
+    "authorization_code"
+  ],
+  "response_types": [
+    "code"
+  ],
+  "token_endpoint_auth_method": "none"
+}
