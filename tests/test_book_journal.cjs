@@ -250,7 +250,7 @@ for(const name of ["book-journal.js","book-journal.css","skills.js","library.js"
   assert.ok(asset,name+" versioned reference missing");
   assert.ok(sw.includes('"./'+asset+'"'),asset+" precache mismatch");
 }
-assert.ok(html.indexOf("book-journal.js?v=0.31.4-qol2")<html.indexOf("skills.js?v="));
+assert.ok(html.indexOf("book-journal.js?v=0.31.4-qol3")<html.indexOf("skills.js?v="));
 assert.ok(read("skills.js").includes("bookJournalRewardIds.has(reward.id)"));
 assert.ok(read("bullet-journal-collections.js").includes("data-open-book-journal"));
 console.log("Book Journal: 12 milestones, 75 XP/coins, 31 distinct Skill XP, receipt recovery, no repeat awards, no quote rewards, Wrapped and PWA wiring passed.");
@@ -305,6 +305,21 @@ assert.deepEqual(Array.from(api.challengeBooks(annual,"alphabet",letter),b=>b.id
 assert.equal(api.challengeProgress(challengeState,"alphabet").total,26);
 for(const key of ["dragon","cover","heart","short"])challengeState.completed["bingo:"+key]={title:"Read"};
 assert.equal(api.bingoLines(challengeState),1);
+// The corrected 4x4 board preserves the old across-spread arrangement.
+const bingoRows=[
+  ["dragon","cover","heart","short"],
+  ["friend","reread","surprise","manga"],
+  ["magic","newauthor","winter","series"],
+  ["shelf","laugh","quote","world"]
+];
+const bingoPatterns=[...bingoRows,...bingoRows[0].map((_,c)=>bingoRows.map(r=>r[c])),bingoRows.map((r,i)=>r[i]),bingoRows.map((r,i)=>r[3-i])];
+const bingoState=keys=>({completed:Object.fromEntries(keys.map(k=>["bingo:"+k,{title:"Read"}]))});
+for(const pattern of bingoPatterns){
+  assert.equal(api.bingoLines(bingoState(pattern)),1);
+  assert.equal(api.bingoLines(bingoState(pattern.slice(0,3))),0);
+}
+assert.equal(api.bingoLines(bingoState(bingoRows.flat())),10);
+
 
 const favoritesFixture={bookLibrary:{items:[
   {id:"a",title:"A book",author:"Writer A",status:"finished"},
