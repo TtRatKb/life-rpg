@@ -81,13 +81,13 @@
       }
       return res.json();
     }
-    async function pages(path, query) {
+    async function pages(path, query, field = 'results') {
       const rows = [], seen = new Set();
       let cursor = null;
       for (let i = 0; i < maxPages; i++) {
         const page = await request(path, { ...query, limit: '100', ...(cursor ? { cursor } : {}) });
-        if (!Array.isArray(page?.results) || !Object.hasOwn(page, 'next_cursor')) throw new Error('Invalid Todoist page');
-        rows.push(...page.results);
+        if (!Array.isArray(page?.[field]) || !Object.hasOwn(page, 'next_cursor')) throw new Error('Invalid Todoist page');
+        rows.push(...page[field]);
         if (page.next_cursor === null) return rows;
         if (typeof page.next_cursor !== 'string' || !page.next_cursor || seen.has(page.next_cursor)) throw new Error('Invalid Todoist cursor');
         cursor = page.next_cursor; seen.add(cursor);
@@ -125,7 +125,12 @@
       if (!valid) throw new Error('Invalid Todoist task id');
       return request('/tasks/' + encodeURIComponent(valid));
     }
-    return Object.freeze({ account, activities, task, projects: () => pages('/projects', {}) });
+    function completedTasks({since,until}) {
+      const from=stamp(since),to=stamp(until);
+      if(!from||!to||from>=to||Date.parse(to)-Date.parse(from)>89*86400000)throw new Error('Invalid completed-task range');
+      return pages('/tasks/completed/by_completion_date',{since:from,until:to},'items');
+    }
+    return Object.freeze({ account, activities, task, completedTasks, projects: () => pages('/projects', {}) });
   }
   return Object.freeze({ beginAuthorization, finishAuthorization, createClient, normalizeActivity });
 });
