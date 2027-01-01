@@ -60,6 +60,8 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install playwright
           python -m playwright install --with-deps chromium
+      - name: JB1 measured Weekly book regression
+        run: python -m unittest discover -s tests -p test_jb1_weekly_browser.py -v
       - name: Today Habit Tracker regressions
         run: |
           node tests/test_journal_habit_j2.cjs
