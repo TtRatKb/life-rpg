@@ -29,9 +29,10 @@ const request=(url,destination)=>new Promise(resolve=>workerListeners.fetch({req
  assert.equal(lastOptions.cache,'default');
  await request('https://example.test/index.html','document');assert.equal(lastOptions.cache,'no-store');
  const index=read('index.html'),worker=read('service-worker.js');
- for(const f of ['ui-chrome.css','ui-chrome.js','visual-performance.js','nonogram.js','games.js']){
+ for(const f of ['ui-chrome.css','ui-chrome.js','visual-performance.js','games.js']){
    assert(index.includes(f+'?v=0.31.4-ui12'));assert(worker.includes(f+'?v=0.31.4-ui12'));
  }
+ for(const f of ['nonogram.js','data/nonogram-levels-chapter3.js']){assert(index.includes(f+'?v=0.31.4-qol4'));assert(worker.includes(f+'?v=0.31.4-qol4'));}
  const version=read('pwa.js').match(/const VERSION = "([^"]+)"/)?.[1];
  assert.ok(version);
  assert(index.includes('pwa.js?v='+version));assert(worker.includes('pwa.js?v='+version));assert(worker.includes('life-rpg-v'+version));

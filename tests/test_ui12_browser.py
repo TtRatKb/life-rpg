@@ -18,7 +18,7 @@ HTML=html.replace("</body>", """
 <script src="/data/quests.js"></script><script src="/pako.min.js"></script><script src="/economy.js"></script>
 <script src="/app.js"></script><script src="/ui-chrome.js"></script><script src="/visual-performance.js"></script>
 <script src="/training-focus.js"></script><script src="/data/nonogram-levels.js"></script>
-<script src="/data/nonogram-levels-chapter2.js"></script><script src="/nonogram.js"></script>
+<script src="/data/nonogram-levels-chapter2.js"></script><script src="/data/nonogram-levels-chapter3.js"></script><script src="/nonogram.js"></script>
 <script src="/refocus-navigation.js"></script></body>""")
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -73,6 +73,29 @@ class UI12(unittest.TestCase):
             self.assertEqual(p.locator("[data-nonogram-cell]").count(),225)
             self.assertTrue(p.locator("#nonogramBoard").evaluate("e=>e.scrollWidth>e.clientWidth"))
             self.assertTrue(p.locator("#nonogramBoard").evaluate("e=>{e.scrollLeft=0;return e.querySelector('.nonogram-row-clues-v314k').getBoundingClientRect().left>=e.getBoundingClientRect().left-1}"))
+            # The next chapter extends the same journey; old completion IDs stay.
+            p.evaluate("""() => {const j=LifeRPGApp.getState().nonogram.journey;
+                j.completedLevels=Array.from({length:80},(_,i)=>i+1);
+                j.active=null;LifeRPGNonogram.startNext();}""")
+            self.assertEqual(p.evaluate("LifeRPGNonogram.getProgress()"),{"completed":80,"total":110,"next":81,"active":81})
+            self.assertEqual(p.locator("[data-nonogram-cell]").count(),225)
+            p.evaluate("""() => {const a=LifeRPGApp.getState().nonogram.journey.active;
+                a.marks=Array.from(a.solution,v=>v==='1'?1:2);}""")
+            p.locator("#nonogramCheckButton").click()
+            self.assertEqual(p.evaluate("LifeRPGNonogram.getProgress().next"),82)
+            self.assertEqual(p.evaluate("LifeRPGApp.getState().rewardLedger.events.filter(e=>e.source==='nonogram-complete'&&e.sourceId==='journey-l81').length"),1)
+            p.evaluate("""() => {const j=LifeRPGApp.getState().nonogram.journey;
+                j.completedLevels=Array.from({length:90},(_,i)=>i+1);
+                j.active=null;LifeRPGNonogram.startNext();}""")
+            self.assertEqual(p.locator("[data-nonogram-cell]").count(),400)
+            self.assertTrue(p.locator("#nonogramBoard").evaluate("e=>e.scrollWidth>e.clientWidth"))
+            p.locator('[data-nonogram-cell="0"]').click()
+            p.locator("#nonogramCheckpointButton").click()
+            p.reload();p.wait_for_function("window.LifeRPGNonogram")
+            p.evaluate("LifeRPGNonogram.startNext()")
+            self.assertEqual(p.evaluate("LifeRPGNonogram.getProgress().active"),91)
+            self.assertTrue(p.locator('[data-nonogram-cell="0"]').evaluate("e=>e.classList.contains('filled')"))
+            self.assertTrue(p.evaluate("LifeRPGApp.getState().nonogram.journey.active.checkpoint.marks[0]===1"))
             p.locator("#trainingFocusBack").click()
             self.assertTrue(p.locator("#nonogramDialog").is_visible())
             p.locator("#nonogramClose").click()
