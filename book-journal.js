@@ -774,19 +774,22 @@
     return safePortrait(c)?'<figure class="bj-character-portrait"><img loading="lazy" alt="'+esc(c.name||"Character portrait")+'" src="'+esc(c.portrait.src)+'" style="object-position:'+clamp(c.portrait.x,0,100,50)+'% '+clamp(c.portrait.y,0,100,50)+'%"></figure>':"";
   }
   function portraitControls(c,i){
-    return '<div class="bj-portrait-controls">'+portraitMarkup(c)+'<label>'+ (safePortrait(c)?"Replace portrait":"Optional portrait") +'<input type="file" accept="image/png,image/jpeg,image/webp" data-bj-portrait-file="'+i+'"></label>'+
+    return '<div class="bj-portrait-controls">'+portraitMarkup(c)+'<label class="bj-portrait-drop" data-bj-portrait-drop><strong>'+ (safePortrait(c)?"Replace portrait":"Upload portrait (optional)") +'</strong><small>Choose an image or drop it here · PNG, JPEG, WebP</small><input type="file" accept="image/png,image/jpeg,image/webp" data-bj-portrait-file="'+i+'"></label>'+
       (safePortrait(c)?'<label>Horizontal position<input type="range" min="0" max="100" value="'+clamp(c.portrait.x,0,100,50)+'" data-bj-portrait-position="'+i+':x"></label><label>Vertical position<input type="range" min="0" max="100" value="'+clamp(c.portrait.y,0,100,50)+'" data-bj-portrait-position="'+i+':y"></label><button type="button" data-bj-portrait-remove="'+i+'">Remove portrait</button>':"")+
       '<small role="status" data-bj-portrait-status></small></div>';
   }
-  async function uploadPortrait(input){
-    const file=input.files?.[0],initial=draft,root=app.getState(),c=initial?.characters[Number(input.dataset.bjPortraitFile)],status=input.closest(".bj-portrait-controls").querySelector("[data-bj-portrait-status]");
+  let portraitRequest=0;
+  async function uploadPortrait(input,file=input.files?.[0]){
+    const request=++portraitRequest,initial=draft,root=app.getState(),c=initial?.characters[Number(input.dataset.bjPortraitFile)],status=input.closest(".bj-portrait-controls").querySelector("[data-bj-portrait-status]");
     if(!file||!c)return;
-    const valid=()=>dialog.open&&draft===initial&&root===app.getState()&&tab==="characters"&&input.isConnected&&initial.characters.includes(c);
-    let bitmap;
+    const valid=()=>request===portraitRequest&&dialog.open&&draft===initial&&root===app.getState()&&tab==="characters"&&input.isConnected&&initial.characters.includes(c);
+    let bitmap,url;
     try{
       if(!/^image\/(png|jpeg|webp)$/.test(file.type)||file.size>15000000)throw Error("Choose a PNG, JPEG or WebP under 15 MB.");
       status.textContent="Preparing portrait…";
-      bitmap=await createImageBitmap(file);
+      try{bitmap=await createImageBitmap(file);}catch{
+        url=URL.createObjectURL(file);bitmap=new Image();bitmap.src=url;await bitmap.decode();
+      }
       if(!bitmap.width||!bitmap.height||bitmap.width*bitmap.height>40000000)throw Error("Invalid or oversized image.");
       const canvas=document.createElement("canvas"),ctx=canvas.getContext("2d");let src="";
       for(const size of [600,440,320,240,160]){
@@ -799,7 +802,7 @@
       const total=[...records(root).filter(r=>r.bookId!==initial.bookId),initial].flatMap(r=>arr(r.characters)).reduce((n,row)=>n+(row===c?0:String(row.portrait?.src||"").length),0);
       if(src.length>36000||total+src.length>320000)throw Error("Portrait storage is full. Remove an existing portrait first.");
       c.portrait={src,x:50,y:50};touch();render(false);
-    }catch(error){if(valid())status.textContent=error.message||"Unable to read the portrait.";}finally{bitmap?.close?.();}
+    }catch(error){if(valid())status.textContent=error.message||"Unable to read the portrait.";}finally{bitmap?.close?.();if(url)URL.revokeObjectURL(url);}
   }
   function characterEditor() {
     return `<div class="bj-section-heading"><h3>Characters</h3><div>
@@ -839,28 +842,93 @@
     const next=key&&dialog.querySelector("["+key+"]");if(next){next.focus({preventScroll:true});if(next.type==="search"&&start!==null)next.setSelectionRange(start,end);}
   }
 
-  let characterQuery = "";
-  function characterCards() {
-    const search = characterQuery.trim().toLowerCase();
-    const profiles = bookList().flatMap(({book, bookId, record}) =>
-      arr(record?.characters).filter(character => character?.name?.trim()).map(character => ({book, bookId, character}))
-    ).filter(({book, character}) =>
-      [book.title, book.author, character.name, ...arr(character.tags)].some(value => String(value || "").toLowerCase().includes(search))
-    ).sort((a,b) => Number(Boolean(b.character.favorite)) - Number(Boolean(a.character.favorite))
-      || a.character.name.localeCompare(b.character.name));
-
-    return profiles.map(({book, bookId, character}) => `<article class="bj-entry">
-      <h3>${character.favorite ? "♥ " : ""}${esc(character.name)}</h3>${portraitMarkup(character)}
-      ${val(character.rating)!==null ? `<p>★ ${val(character.rating)} / 5</p>` : ""}
-      <button type="button" data-bj-open-characters="${esc(bookId)}">${esc(book.title)} ↗</button>
-      ${arr(character.tags).length ? `<p>${esc(character.tags.join(" · "))}</p>` : ""}
-      ${Object.entries(CHARACTER_FIELDS).map(([field, label]) => character[field] ?
-        `<h4>${label}</h4><p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(character[field])}</p>` : "").join("")}
-    </article>`);
+  // QOL2: use real measured paper capacity, not a fixed number of cards.
+  // Source text stays untouched; only the displayed fragments are split.
+  let collectionEntries=[],collectionPages=[],collectionSize=2,collectionGeometry="";
+  const collectionText=(text,cls,label="")=>({text:String(text),cls,label});
+  const collectionBlock=(html)=>({html});
+  const collectionMobile=()=>window.matchMedia("(max-width:700px)").matches;
+  function collectionReader(title,controls,entries,attr,empty,kind){
+    collectionEntries=entries;collectionPages=[];collectionGeometry="";collectionSize=collectionMobile()?1:2;
+    const page=(first)=>`<section class="bj-reading-page"><div class="bj-reading-paper-content" ${first?attr:""}></div><span class="bj-reading-number"></span></section>`;
+    return `<div class="bj-reading-shell bj-ny2-shell bj-collection-reader" data-ny2-chapter="${kind}"><div class="bj-collection-toolbar"><h2>${title}</h2>${controls}<small>${entries.length} matching entries</small></div><div class="bj-reading-book">${page(true)}${page(false)}</div><div class="bj-reading-turn"><button type="button" data-bj-ny2-step="-1">‹ Previous</button><span data-bj-collection-count aria-live="polite"></span><button type="button" data-bj-ny2-step="1">Next ›</button></div><template data-bj-collection-empty><p>${empty}</p></template></div>`;
+  }
+  function drawCollectionBook(){
+    const shell=content().querySelector(".bj-collection-reader");if(!shell)return;
+    const pages=shell.querySelectorAll(".bj-reading-page"),count=Math.max(1,Math.ceil(collectionPages.length/collectionSize));
+    chapterSpreadIndex=Math.max(0,Math.min(count-1,chapterSpreadIndex));
+    pages.forEach((page,i)=>{
+      const n=chapterSpreadIndex*collectionSize+i,shown=i<collectionSize;
+      page.hidden=!shown;page.classList.toggle("bj-reading-blank",!collectionPages[n]);
+      page.querySelector(".bj-reading-paper-content").innerHTML=shown?(collectionPages[n]||""):"";
+      page.querySelector(".bj-reading-number").textContent=shown&&collectionPages[n]?n+1:"";
+    });
+    shell.querySelector('[data-bj-ny2-step="-1"]').disabled=chapterSpreadIndex===0;
+    shell.querySelector('[data-bj-ny2-step="1"]').disabled=chapterSpreadIndex===count-1;
+    shell.querySelector("[data-bj-collection-count]").textContent=`${chapterSpreadIndex+1} / ${count}`;
+  }
+  function layoutCollectionBook(force=false){
+    const shell=content().querySelector(".bj-collection-reader"),probe=shell?.querySelector(".bj-reading-paper-content");
+    if(!probe||!probe.clientHeight)return;
+    const size=collectionMobile()?1:2,geometry=[probe.clientWidth,probe.clientHeight,size].join(":");
+    if(!force&&collectionGeometry===geometry&&collectionPages.length)return;
+    const oldPage=chapterSpreadIndex*collectionSize;collectionSize=size;collectionGeometry=geometry;
+    const pages=[],list=html=>`<div class="bj-collection-list">${html}</div>`;
+    const fits=html=>{probe.innerHTML=list(html);return probe.scrollHeight<=probe.clientHeight+1;};
+    const fragment=(b,text,first)=>`${first&&b.label?`<h4>${esc(b.label)}</h4>`:""}<div class="${b.cls}" data-bj-collection-fragment="${b.cls}">${esc(text)}</div>`;
+    let page="";
+    const turn=()=>{if(page)pages.push(list(page));page="";};
+    for(const entry of collectionEntries){
+      let first=true,body="";
+      const wrap=(html,initial=first)=>`<article class="bj-collection-entry ${entry.cls}" ${entry.color?`data-highlight-color="${entry.color}"`:""}>${initial?entry.head:entry.continued}${html}</article>`;
+      const full=entry.blocks.map(b=>b.html??fragment(b,b.text,true)).join("");
+      if(page&&fits(wrap(full))&&!fits(page+wrap(full)))turn();
+      const commit=()=>{if(body||first){page+=wrap(body);body="";first=false;}};
+      const next=()=>{if(body)commit();turn();};
+      for(const b of entry.blocks){
+        if(b.html!==undefined){
+          if(!fits(page+wrap(body+b.html))&&(page||body))next();
+          body+=b.html;continue;
+        }
+        const chars=Array.from(b.text);let at=0;
+        while(at<chars.length){
+          const remaining=chars.slice(at).join(""),whole=fragment(b,remaining,at===0);
+          if(fits(page+wrap(body+whole))){body+=whole;break;}
+          let lo=0,hi=chars.length-at;
+          while(lo<hi){
+            const mid=Math.ceil((lo+hi)/2);
+            if(fits(page+wrap(body+fragment(b,chars.slice(at,at+mid).join(""),at===0))))lo=mid;else hi=mid-1;
+          }
+          if(!lo&&(page||body)){next();continue;}
+          // Prefer a natural boundary without discarding any spaces or newlines.
+          let n=Math.max(1,lo);
+          if(n<chars.length-at){for(let j=n;j>n*.65;j--)if(/\s/.test(chars[at+j-1])){n=j;break;}}
+          body+=fragment(b,chars.slice(at,at+n).join(""),at===0);at+=n;next();
+        }
+      }
+      if(body||first)commit();
+    }
+    turn();
+    collectionPages=pages.length?pages:[shell.querySelector("[data-bj-collection-empty]").innerHTML];
+    chapterSpreadIndex=Math.floor(oldPage/size);drawCollectionBook();
   }
 
-  function characterCollection() {
-    return collectionSpread("Character Collection",`<label class="bj-prompt">Find a character<input type="search" data-bj-character-search value="${esc(characterQuery)}" placeholder="Name, book, author or tag…"></label>`,characterCards(),"data-bj-character-cards",characterQuery?"No matching characters.":"Open a book and use its Characters tab to start your collection.","characters");
+  let characterQuery = "";
+  function characterCards() {
+    const search=characterQuery.trim().toLowerCase();
+    const profiles=bookList().flatMap(({book,bookId,record})=>arr(record?.characters).map((character,i)=>({book,bookId,character,i})).filter(({character})=>character?.name?.trim()))
+      .filter(({book,character})=>[book.title,book.author,character.name,...arr(character.tags)].some(value=>String(value||"").toLowerCase().includes(search)))
+      .sort((a,b)=>Number(Boolean(b.character.favorite))-Number(Boolean(a.character.favorite))||a.character.name.localeCompare(b.character.name));
+    return profiles.map(({book,bookId,character,i})=>{
+      const name=esc(character.name),portrait=safePortrait(character);
+      return {cls:"bj-collection-character",head:`<h3>${character.favorite?"♥ ":""}${name}</h3>`,continued:`<small class="bj-collection-continuation">${name} · continued</small>`,
+        blocks:[collectionBlock(`<div class="bj-collection-profile">${portraitMarkup(character)}<div class="bj-collection-meta"><button type="button" class="bj-collection-link" data-bj-open-characters="${esc(bookId)}" data-bj-character-index="${i}">${esc(book.title)} ↗</button>${val(character.rating)!==null?`<small>★ ${val(character.rating)} / 5</small>`:""}<button type="button" class="bj-collection-link" data-bj-edit-portrait="${esc(bookId)}" data-bj-character-index="${i}">${portrait?"Edit portrait":"Add portrait"}</button></div></div>`),
+        ...(arr(character.tags).length?[collectionText(character.tags.join(" · "),"bj-collection-tags")]:[]),
+        ...Object.entries(CHARACTER_FIELDS).filter(([field])=>character[field]).map(([field,label])=>collectionText(character[field],"bj-collection-character-text",label))]};
+    });
+  }
+  function characterCollection(){
+    return collectionReader("Character Collection",`<label>Find a character<input type="search" data-bj-character-search value="${esc(characterQuery)}" placeholder="Name, book, author or tag…"></label>`,characterCards(),"data-bj-character-cards",characterQuery?"No matching characters.":"Open a book and use its Characters tab to start your collection.","characters");
   }
 
   const IMPORT_MAX=200000;
@@ -1167,10 +1235,13 @@
   function quoteCards(){
     const keyword=quoteQuery.trim().toLowerCase();
     const rows=bookList().flatMap(({book,bookId,record})=>arr(record?.quotes).filter(q=>typeof q?.text==="string"&&q.text.trim()).map(q=>({book,bookId,q}))).filter(({book,q})=>(!quoteFavorites||q.favorite)&&[book.title,book.author,q.text,q.comment,q.position].join(" ").toLowerCase().includes(keyword)).sort((a,b)=>String(b.q.date||"").localeCompare(String(a.q.date||"")));
-    return rows.map(({book,bookId,q})=>`<article class="bj-highlight-card" data-highlight-color="${own(HIGHLIGHT_COLORS,q.color)?q.color:"yellow"}"><blockquote>${esc(q.text)}</blockquote>${q.comment?`<p class="bj-margin-preview">${esc(q.comment)}</p>`:""}<div class="bj-highlight-glyphs">${q.favorite?"★ ":""}${arr(q.stickers).filter(k=>own(HIGHLIGHT_STICKERS,k)).map(k=>HIGHLIGHT_STICKERS[k]).join(" ")}</div><button type="button" data-bj-open-quotes="${esc(bookId)}">${esc(book.title)} ↗</button><small>${esc([q.position,q.date,q.source==="kindle"?"Kindle":""].filter(Boolean).join(" · "))}</small></article>`);
+    return rows.map(({book,bookId,q})=>({cls:"bj-collection-quote",color:own(HIGHLIGHT_COLORS,q.color)?q.color:"yellow",head:"",continued:'<small class="bj-collection-continuation">Continued</small>',blocks:[
+      collectionText(q.text,"bj-collection-passage"),
+      ...(q.comment?[collectionText(q.comment,"bj-collection-comment","Margin note")]:[]),
+      collectionBlock(`<div class="bj-collection-meta"><button type="button" class="bj-collection-link" data-bj-open-quotes="${esc(bookId)}">${esc(book.title)} ↗</button><small>${esc([book.author,q.position,q.date,q.source==="kindle"?"Kindle":""].filter(Boolean).join(" · "))}</small><small>${q.favorite?"★ ":""}${arr(q.stickers).filter(k=>own(HIGHLIGHT_STICKERS,k)).map(k=>HIGHLIGHT_STICKERS[k]).join(" ")}</small></div>`)]}));
   }
   function quoteCollection(){
-    return collectionSpread("Quote Collection",`<label>Search highlights<input type="search" data-bj-quote-query value="${esc(quoteQuery)}" placeholder="Book, passage or margin note…"></label><label class="bj-highlight-favorite"><input type="checkbox" data-bj-quote-favorites ${quoteFavorites?"checked":""}> Favourites only</label>`,quoteCards(),"data-bj-quote-cards","No matching highlights. Add passages in any book's journal.","collection",1,"bj-quote-list");
+    return collectionReader("Quote Collection",`<label>Search highlights<input type="search" data-bj-quote-query value="${esc(quoteQuery)}" placeholder="Book, passage or margin note…"></label><label class="bj-highlight-favorite"><input type="checkbox" data-bj-quote-favorites ${quoteFavorites?"checked":""}> Favourites only</label>`,quoteCards(),"data-bj-quote-cards","No matching highlights. Add passages in any book's journal.","collection");
   }
   // Personal selections store references, not duplicate reviews or cover files.
   // Highlights retain their existing canonical favorite flag.
@@ -1931,6 +2002,7 @@
     dialog.querySelector("[data-bj-footer]").hidden=mode!=="detail";
     dialog.querySelector("[data-bj-cancel-edit]").hidden=tab==="memory";dialog.querySelector("[data-bj-save-read]").hidden=tab==="memory";
     if(mode==="detail"&&tab==="memory")layoutReadingBook();
+    if(mode==="collection"||mode==="characters")layoutCollectionBook(true);
     updateFeedback();
     main.scrollTop=resetScroll?0:prevScroll;
   }
@@ -2039,6 +2111,7 @@
     const b=e.target.closest("button");if(!b)return;
     const d=b.dataset;
     if(dialog.querySelector(".bj-inline-editor")&&!b.closest(".bj-inline-editor")){dialog.querySelector("[data-bj-inline-source]").focus();return;}
+    if(d.bjNy2Step!==undefined&&(mode==="collection"||mode==="characters")){chapterSpreadIndex+=Number(d.bjNy2Step);drawCollectionBook();return;}
     if(d.bjNy2Step!==undefined){for(const el of dialog.querySelectorAll("[data-bj-award-choice]"))chapterAwardChoices.set(el.dataset.bjAwardChoice,el.value);chapterSpreadIndex+=Number(d.bjNy2Step);render();return;}
     if(d.bjInlineUndo!==undefined)return undoLocalEdit();
     if(d.bjMoodBook!==undefined)return moodEnter(d.bjMoodBook);
@@ -2078,8 +2151,11 @@
     if(d.bjClose!==undefined)return close();
     if(d.bjOpen!==undefined)return open(d.bjOpen,"memory");
     if(d.bjOpenQuotes!==undefined){if(open(d.bjOpenQuotes)){tab="quotes";render();}return;}
-    if(d.bjOpenCharacters!==undefined){
-      if(open(d.bjOpenCharacters)){tab="characters";render();}
+    if(d.bjOpenCharacters!==undefined||d.bjEditPortrait!==undefined){
+      if(open(d.bjOpenCharacters??d.bjEditPortrait,"characters")&&d.bjCharacterIndex!==undefined){
+        const selector=d.bjEditPortrait!==undefined?`[data-bj-portrait-file="${Number(d.bjCharacterIndex)}"]`:`[data-bj-character="${Number(d.bjCharacterIndex)}:name"]`;
+        const field=dialog.querySelector(selector);field?.scrollIntoView({block:"center"});field?.focus({preventScroll:true});
+      }
       return;
     }
     if(d.bjMode!==undefined)return changeMode(d.bjMode);
@@ -2227,10 +2303,13 @@
       }catch(error){if(draft!==target||tab!=="quotes"||!dialog.open)return;clippingPreview=null;clippingGroup="";clippingMessage=error.message||"Unable to read text file.";}
       render(false);
     });
+    dialog.addEventListener("dragover",e=>{const drop=e.target.closest("[data-bj-portrait-drop]");if(drop&&tab==="characters"&&draft){e.preventDefault();drop.classList.add("is-dragover");}});
+    dialog.addEventListener("dragleave",e=>{const drop=e.target.closest("[data-bj-portrait-drop]");if(drop&&!drop.contains(e.relatedTarget))drop.classList.remove("is-dragover");});
+    dialog.addEventListener("drop",e=>{const drop=e.target.closest("[data-bj-portrait-drop]");if(drop&&tab==="characters"&&draft){e.preventDefault();drop.classList.remove("is-dragover");uploadPortrait(drop.querySelector("[data-bj-portrait-file]"),e.dataTransfer?.files?.[0]);}});
     dialog.addEventListener("cancel",e=>{e.preventDefault();const inline=dialog.querySelector("[data-bj-inline-cancel]");if(inline)inline.click();else close();});
     dialog.addEventListener("pointerdown",pointerDown);dialog.addEventListener("pointermove",pointerMove);dialog.addEventListener("pointerup",pointerEnd);dialog.addEventListener("pointercancel",pointerEnd);dialog.addEventListener("keydown",e=>{if(["Enter"," "].includes(e.key)&&e.target.dataset.bjInlineEdit!==undefined){e.preventDefault();openInlineEdit(e.target);return;}if(e.key==="Enter"&&e.target.dataset.bjTagSearch!==undefined){e.preventDefault();createTag(e.target.dataset.bjTagSearch);return;}keyboard(e);});
     let readingFrame=0;
-    const relayout=()=>{if(!dialog.open||mode!=="detail"||tab!=="memory")return;cancelAnimationFrame(readingFrame);readingFrame=requestAnimationFrame(()=>{readingAnchor=anchorVisible();layoutReadingBook();});};
+    const relayout=()=>{if(!dialog.open||!(mode==="detail"&&tab==="memory"||mode==="collection"||mode==="characters"))return;cancelAnimationFrame(readingFrame);readingFrame=requestAnimationFrame(()=>{if(mode==="detail"&&tab==="memory"){readingAnchor=anchorVisible();layoutReadingBook();}else if(mode==="collection"||mode==="characters")layoutCollectionBook(true);});};
     window.addEventListener("resize",relayout);
     if(typeof ResizeObserver==="function")new ResizeObserver(relayout).observe(content());
     if(typeof MutationObserver==="function")new MutationObserver(relayout).observe(document.documentElement,{attributes:true,attributeFilter:["data-ui-scale"]});
@@ -2242,3 +2321,4 @@
   window.LifeRPGBookJournal={open,openTracker,effort,milestones,skillReceipts,wrap,summary,allTags,prepareImport,mergeCatalogTags,seriesGroups,readingStats,awardCandidates,awardsForBook,parseClippings,mergeClippings,completedReads,tagPool,reviewIndexRows,readingActivity,pageTone,challengeReadRows,challengeLetter,challengeBooks,challengeTasks,challengeProgress,bingoLines,personalFavorites,favoriteRows,authorKey,characterKey,moodBoard,moodGeometry,canonicalTag,tagVocabulary,journalVisible,journalRows,filteredReviews};
   if (typeof window.dispatchEvent === "function" && typeof CustomEvent === "function") window.dispatchEvent(new CustomEvent("life-rpg:book-journal-ready"));
 })();
+

@@ -279,9 +279,16 @@ class BookJournalBrowserTests(unittest.TestCase):
                 self.assertIn("A cosy story",p.locator("[data-bj-mood-stage]").inner_text())
                 self.assertTrue(p.locator("[data-bj-mood-picker=note]").is_visible())
             elif mode=="collection":
-                p.locator("[data-bj-ny2-step='1']").click()
-                p.locator("[data-bj-ny2-step='1']").click()
-                self.assertIn("Memory 4",p.locator("[data-bj-content]").inner_text())
+                # Short quotes now share actual paper space; the final spread
+                # is no longer necessarily the third spread.
+                seen=[]
+                self.assertGreater(p.locator(".bj-collection-entry").count(),2)
+                while True:
+                    seen.append(p.locator("[data-bj-content]").inner_text())
+                    step=p.locator("[data-bj-ny2-step='1']")
+                    if step.is_disabled():break
+                    step.click()
+                self.assertIn("Memory 4","".join(seen))
                 p.locator("[data-bj-quote-query]").fill("Memory 1")
                 self.assertIn("Memory 1",p.locator("[data-bj-quote-cards]").inner_text())
             elif mode=="series":
@@ -815,6 +822,48 @@ class BookJournalBrowserTests(unittest.TestCase):
         else:
             self.fail("Page turns did not finish")
         self.assertEqual("".join(fields[k] for k in ("first","thoughts","characters","moments","theories","loved","disliked","impact","review","final")),"".join(chunks))
+
+    def test_qol2_collection_pagination_and_portrait_entry(self):
+        import base64
+        p=self.page
+        p.locator("[data-bj-close]").click()
+        passage=("A long passage with a quiet evening. "*140)+"last quote!"
+        profile=("A complex character with a memorable personality. "*110)+"last detail!"
+        p.evaluate("""([passage,profile])=>{
+          const s=LifeRPGApp.getState();s.bookJournalV1={entries:[{bookId:'m',quotes:[{id:'q',text:passage,color:'rose',favorite:true,comment:'My margin note'}],characters:[{id:'other',name:'Zed'},{id:'hero',name:'Mira',personality:profile}]}]};
+          LifeRPGApp.saveState();LifeRPGBookJournal.open();
+        }""",[passage,profile])
+        for width,height,scale in [(1366,768,"100"),(390,844,"100"),(1366,768,"120")]:
+            p.set_viewport_size({"width":width,"height":height})
+            p.evaluate("scale=>document.documentElement.dataset.uiScale=scale",scale)
+            for chapter,search,query,cls,expected in [
+                ("collection","[data-bj-quote-query]","quiet evening","bj-collection-passage",passage),
+                ("characters","[data-bj-character-search]","Mira","bj-collection-character-text",profile)]:
+                p.locator(f"[data-bj-mode={chapter}]").click()
+                p.locator(search).fill(query)
+                chunks=[]
+                for _ in range(100):
+                    papers=p.locator(".bj-collection-reader .bj-reading-page:visible .bj-reading-paper-content")
+                    self.assertEqual(1 if width==390 else 2,papers.count())
+                    for paper in papers.all():
+                        self.assertLessEqual(paper.evaluate("e=>e.scrollHeight-e.clientHeight"),2)
+                        chunks.extend(paper.locator(f".{cls}").all_text_contents())
+                    step=p.locator("[data-bj-ny2-step='1']")
+                    if step.is_disabled():break
+                    step.click()
+                self.assertEqual(expected,"".join(chunks))
+        p.locator("[data-bj-character-search]").fill("Mira")
+        p.locator("[data-bj-character-search]").fill("")
+        p.locator("[data-bj-character-search]").fill("Mira")
+        p.locator("[data-bj-edit-portrait=m]").click()
+        self.assertEqual("1",p.locator("[data-bj-portrait-file]:focus").get_attribute("data-bj-portrait-file"))
+        self.assertTrue(p.locator("[data-bj-portrait-drop]").nth(1).is_visible())
+        png=base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGP4P3NmecdMBggFADdfB5MvIYz6AAAAAElFTkSuQmCC")
+        p.locator('[data-bj-portrait-file="1"]').set_input_files({"name":"portrait.png","mimeType":"image/png","buffer":png})
+        p.locator('[data-bj-portrait-remove="1"]').wait_for()
+        p.locator("[data-bj-save]").click()
+        self.assertTrue(p.evaluate("Boolean(LifeRPGApp.getState().bookJournalV1.entries[0].characters[1].portrait)"))
+        self.assertFalse(p.evaluate("Boolean(LifeRPGApp.getState().bookJournalV1.entries[0].characters[0].portrait)"))
 
     def test_character_collection_import_and_reload(self):
         p=self.page
@@ -1365,3 +1414,4 @@ class BookJournalBrowserTests(unittest.TestCase):
 
 if __name__=="__main__":
     unittest.main()
+
