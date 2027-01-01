@@ -53,12 +53,18 @@
     checkedToken(payload);
     return payload; // caller keeps token in memory; no persistence here
   }
+  // Activity IDs are 128-bit integers in some API responses. Parse from the
+  // raw JSON before JSON.parse can round them; leave quoted content untouched.
+  function parseActivityJSON(raw) {
+    return JSON.parse(raw.replace(/"(?:[^"\\]|\\[\s\S])*"|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/g, token =>
+      /^-?\d+$/.test(token) && !Number.isSafeInteger(Number(token)) ? JSON.stringify(token) : token));
+  }
   function normalizeActivity(row, accountId) {
     if (row?.object_type !== 'item' || !['completed', 'uncompleted'].includes(row.event_type)) return null;
     // Todoist documents null initiator as own activity. Missing identity is not proof.
     if (!Object.hasOwn(row, 'initiator_id') || (row.initiator_id !== null && id(row.initiator_id) !== accountId)) return null;
     const eventId = id(row.id), taskId = id(row.object_id), at = stamp(row.event_date);
-    if (!eventId || !taskId || !at || !id(accountId)) throw new Error('Invalid Todoist activity identity');
+    if (!eventId || !taskId || !at || !id(accountId)) throw new Error('Invalid Todoist activity identity (' + [!eventId && 'event id', !taskId && 'task id', !at && 'timestamp', !id(accountId) && 'account id'].filter(Boolean).join(', ') + ')');
     const extra = row.extra_data || {};
     return { eventId: 'todoist:' + accountId + ':activity:' + eventId, taskId, at,
       kind: row.event_type, projectId: id(row.parent_project_id),
@@ -79,7 +85,7 @@
         err.retryAfter = res.headers?.get('Retry-After') || null;
         throw err;
       }
-      return res.json();
+      return path === '/activities' ? parseActivityJSON(await res.text()) : res.json();
     }
     async function pages(path, query, field = 'results') {
       const rows = [], seen = new Set();
