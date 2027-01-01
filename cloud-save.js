@@ -95,6 +95,19 @@ window.LifeRPGCoinResetSync = {
   }
 };
 
+// T2: read-only preflight for the single bound Todoist import device.
+window.LifeRPGTodoistSyncGuard = {
+  async prepare() {
+    // Reuse the local stale-tab check and the existing server revision preflight.
+    app.coinResetContext();
+    const checked = await window.LifeRPGCoinResetSync.prepare();
+    const local = app.coinResetContext();
+    if (!checked.uid || local.uid !== checked.uid || !window.LifeRPGCloudStatus.snapshot().ready)
+      throw new Error("Todoist rewards require a reconciled signed-in cloud save.");
+    return { uid: checked.uid, deviceId: getDeviceId(), ready: true };
+  }
+};
+
 const els = {
   statusButton: byId("cloudStatusButton"),
   statusShort: byId("cloudStatusShort"),
