@@ -3,7 +3,8 @@ const assert=require("node:assert/strict"),fs=require("node:fs"),vm=require("nod
 let root={journal:{entries:{"2020-04-17":{id:"old-id",date:"2020-04-17",yearQuestion:"**Keep my answer**",bookNote:"Keep my note",gratitude:"Old reward"},"2021-04-17":{date:"2021-04-17",yearQuestion:"Alternative answer",yearQuestionPrompt:"Original alternative?"},"2022-04-17":{date:"2022-04-17",yearQuestionPrompt:"Unanswered old choice"},"2020-02-29":{date:"2020-02-29",yearQuestion:"Leap memory"}}},habits:{items:[{id:"habit-id",name:"Read"}]},rewardLedger:{events:[{id:"reward"}]},unlocks:["year-question"]};
 let saves=0,fail=false;
 const app={getState:()=>root,saveState:opts=>{assert.equal(opts.recoverOnFailure,false);saves++;return !fail;},getQuestById:id=>id==="quest-id"?{id,name:"Quest"}:null};
-class TestDate extends Date { constructor(...args){ super(...(args.length?args:["2027-05-01T12:00:00"])); } }
+let testNow="2027-05-01T12:00:00";
+class TestDate extends Date { constructor(...args){ super(...(args.length?args:[testNow])); } }
 function boot(){
  const window={LifeRPGApp:app,LifeRPGJournal:{isReflectionUnlocked:()=>true}};const ctx={window,console,Date:TestDate};
  for(const file of ["data/year-journal-questions.js","journal-three-year.js","journal-personal-writing.js"])vm.runInNewContext(fs.readFileSync(file,"utf8"),ctx);
@@ -75,6 +76,35 @@ assert.throws(()=>j.parseAnswers(JSON.stringify({schema:"life-rpg-three-year-ans
 assert.throws(()=>j.parseAnswers(JSON.stringify({schema:"life-rpg-three-year-answers-v1",answers:[{date:"9999-01-01",answer:"Future"}]})));
 assert.throws(()=>j.parseAnswers(JSON.stringify({schema:"life-rpg-three-year-answers-v1",answers:[answers[0],answers[0]]})));
 assert.equal(root.rewardLedger.events.length,1);
+// TY2: no migration, no rewards, save/reload and dated access.
+assert(j.duePages().some(p=>p.page==="journey"));
+assert(j.canWrite("vision","start"));assert(!j.canWrite("vision","end"));assert(!j.canWrite("favourite","2027"));
+assert.throws(()=>j.saveExtra("vision","end","Too early"));
+assert.throws(()=>j.saveExtra("day","2029-01-01",{note:"Future"}));
+const oldSettings=JSON.stringify(root.journal.threeYearV1.questions),oldEntries=JSON.stringify(root.journal.entries);
+assert(j.saveExtra("vision","start","Synthetic future letter"));
+assert(!j.duePages().some(p=>p.page==="journey"));
+assert(j.saveExtra("vision","historical","Earlier vision"));
+assert(j.saveExtra("day","2027-04-17",{note:"Memorable afternoon",photo:"data:image/jpeg;base64,AAAA"}));
+assert(j.saveExtra("day","2027-04-18",{note:""}));
+assert(!j.saveExtra("day","2027-04-18",{note:""}));
+assert.throws(()=>j.saveExtra("day","2027-04-19",{note:"",photo:"https://example.test/a.jpg"}));
+assert.throws(()=>j.saveExtra("day","2027-04-17",{note:"Stale"},"old"));
+assert.equal(JSON.stringify(root.journal.threeYearV1.questions),oldSettings);assert.equal(JSON.stringify(root.journal.entries),oldEntries);
+const beforeExtra=JSON.stringify(root);fail=true;
+assert.throws(()=>j.saveExtra("day","2027-04-17",null));assert.equal(JSON.stringify(root),beforeExtra);fail=false;
+root=JSON.parse(JSON.stringify(root));w=boot();j=w.LifeRPGThreeYearJournal;
+assert.equal(j.recordOf("vision","start"),"Synthetic future letter");assert.equal(j.recordOf("day","2027-04-17").note,"Memorable afternoon");
+assert(j.saveExtra("day","2027-04-18",null));assert.equal(j.recordOf("day","2027-04-18"),undefined);
+assert.equal(root.rewardLedger.events.length,1);
+testNow="2027-12-24T12:00:00";assert(!j.canWrite("favourite","2027"));
+testNow="2027-12-25T12:00:00";assert(j.canWrite("favourite","2027"));assert(j.duePages().some(p=>p.page==="favourites"));
+assert(j.saveExtra("favourite","2027",{note:"The best day",sourceDate:"2027-04-17",photo:"data:image/jpeg;base64,AAAA"}));
+assert(!j.duePages().some(p=>p.page==="favourites"));
+assert.throws(()=>j.saveExtra("favourite","2027",{note:"Wrong year",sourceDate:"2026-04-17"}));
+assert(j.saveExtra("day","2027-04-17",null));assert.equal(j.recordOf("favourite","2027").note,"The best day");
+testNow="2029-12-31T12:00:00";assert(j.canWrite("vision","end"));assert(j.duePages().some(p=>p.label==="Where am I now?"));
+assert(j.saveExtra("vision","end","Three years later"));assert.equal(j.recordOf("vision","start"),"Synthetic future letter");
 const index=fs.readFileSync("index.html","utf8"),sw=fs.readFileSync("service-worker.js","utf8");
-for(const asset of ["journal-three-year.js?v=2","journal-three-year.css?v=2","journal.js?v=0.31.4-j3","journal-personal-writing.js?v=0.31.4-ny4b","bullet-journal-book.js?v=0.31.4-ny4d"]){assert(index.includes(asset));assert(sw.includes(asset));}
+for(const asset of ["journal-three-year.js?v=3","journal-three-year.css?v=3","journal.js?v=0.31.4-j3","journal-personal-writing.js?v=0.31.4-ny4b","bullet-journal-book.js?v=0.31.4-ny4d"]){assert(index.includes(asset));assert(sw.includes(asset));}
 console.log("J3: same calendar-date questions, leap-day isolation, original answers/IDs/rewards, exact import, conflict and rollback, reload and cache wiring.");
