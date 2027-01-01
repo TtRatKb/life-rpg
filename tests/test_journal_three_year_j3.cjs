@@ -105,6 +105,32 @@ assert.throws(()=>j.saveExtra("favourite","2027",{note:"Wrong year",sourceDate:"
 assert(j.saveExtra("day","2027-04-17",null));assert.equal(j.recordOf("favourite","2027").note,"The best day");
 testNow="2029-12-31T12:00:00";assert(j.canWrite("vision","end"));assert(j.duePages().some(p=>p.label==="Where am I now?"));
 assert(j.saveExtra("vision","end","Three years later"));assert.equal(j.recordOf("vision","start"),"Synthetic future letter");
+// TY3: exact local calendar dates, optional scores, distinct annual records and safe rollback.
+testNow="2027-06-29T12:00:00";assert(!j.canWrite("mid","2027"));assert(!j.duePages().some(p=>p.page==="mid"));
+testNow="2027-06-30T12:00:00";assert(j.canWrite("mid","2027"));assert(!j.canWrite("annual","2027"));
+assert(j.duePages().some(p=>p.page==="mid"&&p.year===2027));assert(!j.canWrite("mid","2028"));
+assert.throws(()=>j.saveExtra("mid","2027",{}));
+assert(j.saveExtra("mid","2027",{gratitude:"A synthetic moment",onTrack:"no",lessons:"Keep learning"}));
+assert(!j.duePages().some(p=>p.page==="mid"&&p.year===2027));
+assert.equal(j.recordOf("mid","2027").onTrack,"no");
+assert.throws(()=>j.saveExtra("mid","2027",{onTrack:"maybe"}));
+testNow="2027-12-30T12:00:00";assert(!j.canWrite("annual","2027"));
+testNow="2027-12-31T12:00:00";assert(j.canWrite("annual","2027"));assert(j.duePages().some(p=>p.page==="annual"&&p.year===2027));
+assert.throws(()=>j.saveExtra("annual","2027",{ratings:{love:0}}));
+assert.throws(()=>j.saveExtra("annual","2027",{shares:[80,30,10]}));
+const annual={highlight1:"Highlight",focus:"Next year",ratings:{love:7,health:10},shares:[40,30,30],challenge1:"A challenge",worth1:"yes"};
+assert(j.saveExtra("annual","2027",annual));
+assert(!j.saveExtra("annual","2027",annual));assert(!j.duePages().some(p=>p.page==="annual"&&p.year===2027));
+assert.equal(j.balanceComparison().find(x=>x.id==="love").years.join(","),"7,,");
+testNow="2028-12-31T12:00:00";assert(j.saveExtra("annual","2028",{ratings:{love:9}}));
+assert.equal(j.balanceComparison().find(x=>x.id==="love").years.join(","),"7,9,");
+assert.equal(j.recordOf("annual","2027").highlight1,"Highlight");
+const ty3Before=JSON.stringify(root);fail=true;assert.throws(()=>j.saveExtra("annual","2027",null));assert.equal(JSON.stringify(root),ty3Before);fail=false;
+assert.throws(()=>j.saveExtra("annual","2027",{focus:"Stale"},"old"));
+root=JSON.parse(JSON.stringify(root));w=boot();j=w.LifeRPGThreeYearJournal;
+assert.equal(j.recordOf("annual","2027").focus,"Next year");assert.equal(j.recordOf("mid","2027").onTrack,"no");
+assert.equal(j.recordOf("vision","start"),"Synthetic future letter");assert.equal(j.recordOf("favourite","2027").note,"The best day");
+assert.equal(root.rewardLedger.events.length,1);assert.equal(JSON.stringify(root.journal.entries),oldEntries);
 const index=fs.readFileSync("index.html","utf8"),sw=fs.readFileSync("service-worker.js","utf8");
-for(const asset of ["journal-three-year.js?v=3","journal-three-year.css?v=3","journal.js?v=0.31.4-j3","journal-personal-writing.js?v=0.31.4-ny4b","bullet-journal-book.js?v=0.31.4-ny4d"]){assert(index.includes(asset));assert(sw.includes(asset));}
+for(const asset of ["journal-three-year.js?v=4","journal-three-year.css?v=4","journal.js?v=0.31.4-j3","journal-personal-writing.js?v=0.31.4-ny4b","bullet-journal-book.js?v=0.31.4-ny4d"]){assert(index.includes(asset));assert(sw.includes(asset));}
 console.log("J3: same calendar-date questions, leap-day isolation, original answers/IDs/rewards, exact import, conflict and rollback, reload and cache wiring.");

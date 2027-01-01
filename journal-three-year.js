@@ -166,31 +166,94 @@
   const favourites=()=>obj(extras().favourites);
   const vision=()=>obj(extras().vision);
   const allowedFavourite=year=>JOURNEY_YEARS.includes(Number(year))&&today()>=year+"-12-25";
+  // TY3 · Optional, date-gated reflections independent of daily answers.
+  const reflectionTypes={mid:"Mid-Year Reflection",annual:"Annual Reflection"};
+  const midFields=[
+    ["gratitude","Wofür bist du dankbar?"],["proud","Worauf bist du richtig stolz?"],
+    ["word","Welches Wort beschreibt die letzten sechs Monate?"],["goals","Was hast du dir für dieses Jahr vorgenommen?"],
+    ["lessons","Welche Lektionen nimmst du aus den letzten sechs Monaten mit?"],["attention","Worauf möchtest du deine Aufmerksamkeit in der nächsten Zeit richten?"]
+  ];
+  const annualFields=[
+    ["highlight1","Highlight 1"],["highlight2","Highlight 2"],["highlight3","Highlight 3"],["highlight4","Highlight 4"],
+    ["goals","Welche Ziele hast du erreicht?"],["motivation","Was hat dich motiviert?"],["focus","Worauf möchtest du im nächsten Jahr deinen Fokus richten?"],
+    ["priority1","Priorität 1"],["priority2","Priorität 2"],["priority3","Priorität 3"],
+    ["challenge1","Welche Gedanken oder Herausforderungen haben dich Energie gekostet? (1)"],["challenge2","Herausforderung 2"],["challenge3","Herausforderung 3"],
+    ["lessons","Was hast du in den letzten 365 Tagen über dich gelernt?"]
+  ];
+  const balanceAreas=[
+    ["love","Liebe & Beziehungen"],["health","Fitness & Gesundheit"],["career","Beruf & Finanzen"],["travel","Reisen & Abenteuer"],
+    ["creativity","Kreativität & Freizeit"],["growth","Weiterentwicklung"],["environment","Räumliche Umgebung"],["family","Familie & Freundschaften"],["mindfulness","Achtsamkeit & Selbstliebe"]
+  ];
+  const reflectionGroup=kind=>kind==="mid"?"midYear":kind==="annual"?"annual":null;
+  const reflectionDate=(kind,year)=>JOURNEY_YEARS.includes(Number(year))&&String(Number(year))===String(year)?String(year)+(kind==="mid"?"-06-30":"-12-31"):"";
+  const allowedReflection=(kind,year)=>!!reflectionGroup(kind)&&!!reflectionDate(kind,year)&&today()>=reflectionDate(kind,year);
+  function cleanReflection(kind,value){
+    if(!value||typeof value!=="object"||Array.isArray(value))throw Error("Invalid reflection.");
+    const fields=kind==="mid"?midFields:annualFields,out={};
+    for(const [id] of fields){
+      const v=value[id]??"";
+      if(typeof v!=="string"||v.length>12000)throw Error("Each reflection answer may contain up to 12,000 characters.");
+      if(v.trim())out[id]=v;
+    }
+    const choices=kind==="mid"?["onTrack"]:["worth1","worth2","worth3"];
+    for(const id of choices){const v=value[id];if(v!==undefined&&v!==""&&v!=="yes"&&v!=="no")throw Error("Choose yes, no or leave blank.");if(v==="yes"||v==="no")out[id]=v;}
+    if(kind==="annual"){
+      const ratings={};
+      for(const [id] of balanceAreas){
+        const v=value.ratings?.[id];
+        if(v===undefined||v===null||v==="")continue;
+        if(!Number.isInteger(v)||v<1||v>10)throw Error("Ratings must be whole numbers from 1 to 10.");
+        ratings[id]=v;
+      }
+      if(Object.keys(ratings).length)out.ratings=ratings;
+      const shares=value.shares;
+      if(shares!==undefined&&shares!==null){
+        if(!Array.isArray(shares)||shares.length!==3||!shares.every(v=>Number.isInteger(v)&&v>=0&&v<=100)||shares.reduce((a,b)=>a+b,0)!==100)throw Error("Time percentages must add up to 100.");
+        out.shares=[...shares];
+      }
+    }
+    if(!Object.keys(out).length)throw Error("Write or choose at least one answer. Empty reflections are not saved.");
+    return out;
+  }
+  function balanceComparison(){
+    return balanceAreas.map(([id,label])=>({id,label,years:JOURNEY_YEARS.map(year=>{
+      const v=recordOf("annual",String(year))?.ratings?.[id];return Number.isInteger(v)&&v>=1&&v<=10?v:null;
+    })}));
+  }
   function duePages(date=today()){
     const out=[];
     if(date>="2027-01-01"&&!text(vision().start))out.push({page:"journey",label:"Where do I see myself in three years?"});
     if(date>="2029-12-31"&&!text(vision().end))out.push({page:"journey",label:"Where am I now?"});
-    for(const year of JOURNEY_YEARS)if(date>=year+"-12-25"&&!favourites()[year])out.push({page:"favourites",label:"My favourite memory of "+year});
+    for(const year of JOURNEY_YEARS){
+      if(date>=year+"-12-25"&&!favourites()[year])out.push({page:"favourites",label:"My favourite memory of "+year});
+      for(const kind of ["mid","annual"])if(date>=reflectionDate(kind,year)&&!recordOf(kind,String(year)))out.push({page:kind,year,label:reflectionTypes[kind]+" · "+year});
+    }
     return out;
   }
   function recordOf(kind,id){
     if(kind==="day")return memories()[id];
     if(kind==="favourite")return favourites()[id];
     if(kind==="vision")return vision()[id];
+    if(reflectionGroup(kind))return obj(extras()[reflectionGroup(kind)])[id];
   }
   function canWrite(kind,id){
     if(kind==="day")return validDate(id)&&id<=today();
     if(kind==="favourite")return allowedFavourite(id);
+    if(reflectionGroup(kind))return allowedReflection(kind,id);
     return kind==="vision"&&(id==="historical"||id==="start"&&today()>="2027-01-01"||id==="end"&&today()>="2029-12-31");
   }
   function saveExtra(kind,id,value,expected=JSON.stringify(recordOf(kind,id))){
     if(!unlocked()||!canWrite(kind,id))throw Error("This page is not available for writing yet.");
     const journal=app.getState().journal,old=journal.threeYearV1,settings=obj(old),data=extras();
-    const group=kind==="day"?"days":kind==="favourite"?"favourites":"vision",records={...obj(data[group])};
+    const group=reflectionGroup(kind)||(kind==="day"?"days":kind==="favourite"?"favourites":"vision"),records={...obj(data[group])};
     const prior=records[id];
     if(JSON.stringify(prior)!==expected)throw Error("This entry changed. Reopen the form before saving.");
     if(value===null){if(prior===undefined)return false;delete records[id];}
-    else if(kind==="vision"){
+    else if(reflectionGroup(kind)){
+      const clean=cleanReflection(kind,value);
+      if(prior&&JSON.stringify({...prior,updatedAt:undefined})===JSON.stringify(clean))return false;
+      records[id]={...clean,updatedAt:Date.now()};
+    }else if(kind==="vision"){
       if(typeof value!=="string"||!value.trim()||value.length>12000)throw Error("Write 1–12,000 characters.");
       if(prior===value)return false;records[id]=value;
     }else{
@@ -228,15 +291,39 @@
       throw Error("Photo is too large for the journal.");
     }finally{bitmap?.close?.();}
   }
-  const pages={daily:"Daily questions",journey:"My Three-Year Journey",days:"Days to Remember",favourites:"Favourite memories"};
-  let activePage="daily";
+  const pages={daily:"Daily questions",journey:"My Three-Year Journey",days:"Days to Remember",favourites:"Favourite memories",mid:"Mid-Year Reflections",annual:"Annual Reflections"};
+  let activePage="daily",reflectionYear=2027;
   const nav=()=>'<nav class="bj-j3-subnav" aria-label="Three-Year Journal pages">'+Object.entries(pages).map(([id,label])=>'<button type="button" data-j3="page" data-page="'+id+'" '+(activePage===id?'aria-current="page"':'')+'>'+label+'</button>').join("")+'</nav>';
   const photoHtml=(src,label)=>safePhoto(src)?'<img class="bj-j3-memory-photo" src="'+src+'" alt="'+esc(label)+'">':"";
   const noteHtml=note=>text(note)?(window.LifeRPGJournalMarkdown?.render?.(note)||'<p>'+esc(note)+'</p>'):"";
   const editButton=(kind,id,label)=>unlocked()&&canWrite(kind,id)?'<button type="button" data-j3="extra-edit" data-kind="'+kind+'" data-id="'+esc(id)+'">'+label+'</button>':"";
   const dateLabel=date=>new Date(date+"T12:00:00").toLocaleDateString(undefined,{year:"numeric",month:"long",day:"numeric"});
+  const reflectionPrompt=(kind,id)=>[...(kind==="mid"?midFields:annualFields)].find(x=>x[0]===id)?.[1]||id;
+  function reflectionMarkup(kind,year,header){
+    const value=recordOf(kind,String(year))||{},ready=allowedReflection(kind,year);
+    const title=reflectionTypes[kind],select='<div class="bj-j3-reflection-years" aria-label="Reflection year">'+JOURNEY_YEARS.map(y=>'<button type="button" data-j3="reflection-year" data-year="'+y+'" '+(year===y?'aria-current="page"':'')+'>'+y+'</button>').join("")+'</div>';
+    const prompt=id=>'<section class="bj-j3-reflection-item"><h3>'+esc(reflectionPrompt(kind,id))+'</h3><div class="bj-j3-answer-text">'+(noteHtml(value[id])||'<span class="bj-j3-hint">—</span>')+'</div></section>';
+    const choice=(id,label)=>'<p class="bj-j3-reflection-choice"><strong>'+esc(label)+'</strong> · '+(value[id]==="yes"?"Ja":value[id]==="no"?"Nein":"—")+'</p>';
+    const opening=header+'<h2>'+title+' · '+year+'</h2>'+select+'<p class="bj-j3-hint">'+(kind==="mid"?"January – June":"January – December")+' '+year+'</p>';
+    if(!ready&&!recordOf(kind,String(year)))return [opening+'<p class="bj-j3-hint">Opens '+esc(dateLabel(reflectionDate(kind,year)))+'.</p>',""];
+    const edit=editButton(kind,String(year),recordOf(kind,String(year))?"Edit reflection":"Write reflection");
+    if(kind==="mid"){
+      const prior=recordOf("annual",String(year-1))?.focus;
+      return [opening+edit+["gratitude","proud","word"].map(prompt).join(""),
+        (prior?'<section class="bj-j3-reflection-item"><h3>Dein Fokus aus dem Vorjahr</h3>'+noteHtml(prior)+'</section>':"")+prompt("goals")+choice("onTrack","Bist du auf dem richtigen Weg?")+prompt("lessons")+prompt("attention")];
+    }
+    const ratingRows=balanceComparison().map(({label,years})=>'<tr><th scope="row">'+esc(label)+'</th>'+years.map((score,i)=>'<td '+(JOURNEY_YEARS[i]===year?'class="bj-j3-current-score"':'')+'>'+(score===null?'—':'<span class="bj-j3-rating-track"><span style="width:'+score*10+'%"></span></span><span>'+score+'/10</span>')+'</td>').join("")+'</tr>').join("");
+    const ratings='<section class="bj-j3-reflection-item"><h2>My Life in Balance</h2><table class="bj-j3-balance"><thead><tr><th>Lebensbereich</th>'+JOURNEY_YEARS.map(y=>'<th scope="col">'+y+'</th>').join("")+'</tr></thead><tbody>'+ratingRows+'</tbody></table><p class="bj-j3-hint">Nur ausgefüllte Werte · keine XP.</p></section>';
+    const hasShares=Array.isArray(value.shares)&&value.shares.length===3&&value.shares.every(v=>Number.isInteger(v)&&v>=0&&v<=100)&&value.shares.reduce((a,b)=>a+b,0)===100;
+    const shares=hasShares?value.shares:[60,30,10],priorities=['priority1','priority2','priority3'];
+    const priorityChart='<section class="bj-j3-reflection-item"><h2>Where did my time go?</h2><div class="bj-j3-time-wheel" style="background:radial-gradient(circle closest-side,#e7d8c6 0 '+Math.sqrt(shares[2]/100)*100+'%,#d7b6a8 '+Math.sqrt(shares[2]/100)*100+'% '+Math.sqrt((shares[1]+shares[2])/100)*100+'%,#b98f96 '+Math.sqrt((shares[1]+shares[2])/100)*100+'% 100%)"></div>'+
+      priorities.map((id,i)=>'<div class="bj-j3-priority" data-priority="'+i+'"><strong>'+shares[i]+'%</strong>'+prompt(id)+'</div>').join("")+'<p class="bj-j3-hint">'+(hasShares?"Deine Zeiteinteilung":"Vorschlag · 60 / 30 / 10")+'</p></section>';
+    return [opening+edit+'<h2>Looking Back</h2><div class="bj-j3-highlights">'+["highlight1","highlight2","highlight3","highlight4"].map(prompt).join("")+'</div>'+prompt("goals")+prompt("motivation")+ratings,
+      '<h2>Looking Forward</h2>'+prompt("focus")+priorityChart+'<h2>My Challenges</h2>'+[1,2,3].map(n=>prompt("challenge"+n)+choice("worth"+n,"Lohnt es sich, daran weiterzuarbeiten?")).join("")+prompt("lessons")];
+  }
   function renderExtra(left,right){
     const header=nav();
+    if(reflectionGroup(activePage)){[left.innerHTML,right.innerHTML]=reflectionMarkup(activePage,reflectionYear,header);return;}
     if(activePage==="journey"){
       const section=(id,title,sub,empty)=>'<section class="bj-j3-memory-card"><h2>'+title+'</h2><p class="bj-j3-hint">'+sub+'</p><div class="bj-j3-answer-text">'+(noteHtml(vision()[id])||'<p class="bj-j3-hint">'+empty+'</p>')+'</div>'+editButton("vision",id,vision()[id]?"Edit reflection":"Write reflection")+'</section>';
       left.innerHTML=header+section("start","Where do I see myself in three years?","January 2027 · Hopes, dreams & intentions","A little letter to your future self.")+
@@ -256,8 +343,9 @@
       right.innerHTML=card(2028)+card(2029);
     }
   }
-  function openPage(page){
+  function openPage(page,year){
     if(!Object.prototype.hasOwnProperty.call(pages,page))return;
+    if(reflectionGroup(page)){const n=Number(year||activeDate.slice(0,4)||today().slice(0,4));reflectionYear=JOURNEY_YEARS.includes(n)?n:Math.max(2027,Math.min(2029,Number(today().slice(0,4))));}
     activePage=page;render();
   }
   let activeDate="";
@@ -275,7 +363,8 @@
       '<div class="bj-j3-actions"><button type="button" data-j3="question">Replace question</button><button type="button" data-j3="preset" '+(!text(state().questions?.[day])?"disabled":"")+'>Use preset</button><button type="button" data-j3="import-questions">Import questions</button><button type="button" data-j3="open-day" '+(date>today()?"disabled":"")+'>Open daily page ↗</button></div>'+
       '<p class="bj-j3-hint">2027–2029 · Earlier years appear only when an answer exists. The same calendar date keeps its question. Earlier answers retain their original wording. February 29 has its own page.</p>'+
       '<div class="bj-j3-memory-shortcut">'+editButton("day",date,memories()[date]?"♥ Day to remember · edit":"♡ A day to remember?")+'</div>'+
-      duePages().map(item=>'<button class="bj-j3-due" type="button" data-j3="page" data-page="'+item.page+'">'+esc(item.label)+' ↗</button>').join("")+
+      duePages().map(item=>'<button class="bj-j3-due" type="button" data-j3="page" data-page="'+item.page+'" '+(item.year?'data-year="'+item.year+'"':"")+'>'+esc(item.label)+' ↗</button>').join("")+
+      ["mid","annual"].filter(kind=>reflectionDate(kind,date.slice(0,4))===date&&date<=today()&&recordOf(kind,date.slice(0,4))).map(kind=>'<button class="bj-j3-due" type="button" data-j3="page" data-page="'+kind+'" data-year="'+date.slice(0,4)+'">'+reflectionTypes[kind]+' ↗</button>').join("")+
       '<section class="bj-j3-link"><h3>Optional connection</h3><p>'+esc(label|| (link?"Linked item is no longer available.":"No linked Habit or Quest."))+'</p>'+
       '<button type="button" data-j3="link">Choose connection</button>'+(label?'<button type="button" data-j3="open-link">Open '+esc(link.kind)+' ↗</button>':"")+'</section>'+
       (!unlocked()?'<p class="bj-j3-hint">Writing uses your existing 365 Question Health Talent unlock. Saved answers remain readable.</p><button type="button" data-j3="unlock">See existing unlock ↗</button>':"");
@@ -375,8 +464,57 @@
         apply.disabled=!pending.some(p=>!p.same);status.textContent=pending.length+" answers previewed. Existing answers are not selected automatically.";
       }catch(e){fail(e);}}),preview,apply);
   }
+  function editReflection(kind,id){
+    if(!unlocked()||!canWrite(kind,id))return;
+    const ui=dialog(reflectionTypes[kind]+" · "+id);if(!ui)return;
+    const {d,body,fail}=ui,root=app.getState(),uid=account(),old=recordOf(kind,id),expected=JSON.stringify(old);
+    const draft=obj(old),fields={},choices={},ratings={},shares=[];
+    const grid=el("div",undefined,{class:"bj-j3-reflection-editor"});
+    const col1=el("section"),col2=el("section");grid.append(col1,col2);
+    function field(parent,key,label){
+      const wrap=el("label",label,{class:"bj-j3-field"}),input=el("textarea",undefined,{rows:"3",maxlength:"12000",value:text(draft[key]),"aria-label":label});
+      fields[key]=input;wrap.append(input);parent.append(wrap);
+    }
+    function choose(parent,key,label,options,selected){
+      const wrap=el("label",label,{class:"bj-j3-field"}),input=el("select",undefined,{"aria-label":label});
+      input.append(el("option","—",{value:""}));options.forEach(([val,label])=>input.append(el("option",label,{value:val})));input.value=selected??"";wrap.append(input);parent.append(wrap);return input;
+    }
+    const yesno=[["yes","Ja"],["no","Nein"]];
+    if(kind==="mid"){
+      for(const [key,label] of midFields)field(["gratitude","proud","word"].includes(key)?col1:col2,key,label);
+      choices.onTrack=choose(col2,"onTrack","Bist du auf dem richtigen Weg?",yesno,draft.onTrack);
+    }else{
+      col1.append(el("h3","Looking Back"));
+      for(const [key,label] of annualFields.slice(0,6))field(col1,key,label);
+      col1.append(el("h3","My Life in Balance"));
+      for(const [key,label] of balanceAreas)ratings[key]=choose(col1,key,label,Array.from({length:10},(_,i)=>[String(i+1),String(i+1)+"/10"]),draft.ratings?.[key]);
+      col2.append(el("h3","Looking Forward"));field(col2,"focus",reflectionPrompt(kind,"focus"));
+      col2.append(el("h3","Where did my time go?"));
+      const custom=el("input",undefined,{type:"checkbox","aria-label":"Eigene Zeitanteile verwenden"});custom.checked=Array.isArray(draft.shares);
+      const checkLabel=el("label", "Eigene Zeitanteile verwenden");checkLabel.prepend(custom);col2.append(checkLabel);
+      for(let i=0;i<3;i++){
+        field(col2,"priority"+(i+1),reflectionPrompt(kind,"priority"+(i+1)));
+        const input=el("input",undefined,{type:"number",min:"0",max:"100",step:"1",value:String((draft.shares||[60,30,10])[i]),"aria-label":"Zeitanteil "+(i+1)+" (%)"});input.disabled=!custom.checked;shares.push(input);col2.append(input);
+      }
+      custom.addEventListener("change",()=>shares.forEach(input=>input.disabled=!custom.checked));shares.custom=custom;
+      col2.append(el("p","Die Anteile ergeben zusammen 100 %. Ohne eigene Werte gilt die Vorlage 60 / 30 / 10.",{class:"bj-j3-hint"}),el("h3","My Challenges"));
+      for(let i=1;i<=3;i++){field(col2,"challenge"+i,reflectionPrompt(kind,"challenge"+i));choices["worth"+i]=choose(col2,"worth"+i,"Lohnt es sich, daran weiterzuarbeiten? ("+i+")",yesno,draft["worth"+i]);}
+      field(col2,"lessons",reflectionPrompt(kind,"lessons"));
+    }
+    body.append(grid,button("Save reflection",()=>{try{
+      guarded(root,uid);const value=Object.fromEntries(Object.entries(fields).map(([k,input])=>[k,input.value]));
+      for(const [k,input] of Object.entries(choices))value[k]=input.value;
+      if(kind==="annual"){
+        value.ratings=Object.fromEntries(Object.entries(ratings).filter(([,input])=>input.value!=="").map(([k,input])=>[k,Number(input.value)]));
+        if(shares.custom.checked){if(shares.some(input=>input.value===""))throw Error("Fill all three time shares.");value.shares=shares.map(input=>Number(input.value));}
+      }
+      saveExtra(kind,id,value,expected);d.close();render();
+    }catch(error){fail(error);}}));
+    if(old!==undefined)body.append(button("Remove reflection",()=>{try{if(!window.confirm("Remove this reflection? Other journal entries are unchanged."))return;guarded(root,uid);saveExtra(kind,id,null,expected);d.close();render();}catch(error){fail(error);}}));
+  }
   function editExtra(kind,id){
     if(!unlocked()||!canWrite(kind,id))return;
+    if(reflectionGroup(kind)){editReflection(kind,id);return;}
     const ui=dialog(kind==="vision"?id==="end"?"Where am I now?":id==="historical"?"My earlier vision":"Where do I see myself in three years?":kind==="day"?"A day to remember · "+id:"Favourite memory · "+id);
     if(!ui)return;
     const {d,body,status,fail}=ui,root=app.getState(),uid=account(),old=recordOf(kind,id),expected=JSON.stringify(old);
@@ -434,7 +572,8 @@
     view.addEventListener("click",e=>{
       const b=e.target.closest?.("[data-j3]");if(!b)return;
       const action=b.dataset.j3,day=activeDate.slice(5);
-      if(action==="page")openPage(b.dataset.page);
+      if(action==="page")openPage(b.dataset.page,b.dataset.year);
+      else if(action==="reflection-year"&&reflectionGroup(activePage))openPage(activePage,b.dataset.year);
       else if(action==="extra-edit")editExtra(b.dataset.kind,b.dataset.id);
       else if(action==="memory-date")setDate(b.dataset.date);
       else if(action==="prev"||action==="next"){const d=new Date(activeDate+"T12:00:00");d.setDate(d.getDate()+(action==="prev"?-1:1));setDate(key(d));}
@@ -454,5 +593,5 @@
       }else if(action==="unlock"){app.showView?.("skills");window.LifeRPGSkills?.selectTalentRealm?.("Health");}
     });
   }
-  window.LifeRPGThreeYearJournal={preset,defaultQuestion,promptForDate,compare,duePages,recordOf,saveExtra,canWrite,openPage,parseAnswers,answerPlan,applyAnswers,parseQuestions,applyQuestions,setLink,render,setDate,bind,validDate};
+  window.LifeRPGThreeYearJournal={preset,defaultQuestion,promptForDate,compare,duePages,balanceComparison,reflectionDate,recordOf,saveExtra,canWrite,openPage,parseAnswers,answerPlan,applyAnswers,parseQuestions,applyQuestions,setLink,render,setDate,bind,validDate};
 })();
