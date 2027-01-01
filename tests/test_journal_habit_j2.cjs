@@ -11,7 +11,7 @@ const document={getElementById:()=>null,addEventListener:()=>{},readyState:"load
 function boot(){
  const window={LifeRPGApp:app,LifeRPGBulletJournalBook:{getMonth:()=>"2024-02-01"},setInterval:()=>{},addEventListener:()=>{},dispatchEvent:()=>{}};
  const context={window,document,Date:TestDate,console,localStorage:{removeItem:()=>{}},CustomEvent:class{}};
- vm.runInNewContext(fs.readFileSync("habits.js","utf8"),context);
+ vm.runInNewContext(fs.readFileSync("habits.js","utf8").replace(/\}\)\(\);\s*$/, "window.addJournalHabitsTest=addJournalHabits;})();"),context);
  vm.runInNewContext(fs.readFileSync("bullet-journal-monthly.js","utf8"),context);
  return window;
 }
@@ -132,3 +132,12 @@ fail=true;const rollbackLinked=JSON.stringify(state);assert(!h.setDayStatus("lin
 state=JSON.parse(JSON.stringify(state));w=boot();h=w.LifeRPGHabits;
 assert.equal(cell("linked","2026-04-03"),"done");assert.equal(cell("read","2026-04-02"),"done");
 console.log("QOL1: dated journal/reading sources, linked manual backfill, correction and reload without duplicate rewards.");
+
+// Journal preset: link a matching manual habit without replacing its ID; add the other only once.
+state.habits.items=state.habits.items.filter(x=>!["three","evening"].includes(x.id));
+state.habits.items.push(habit("existing-journal",{type:"daily"},{name:"3-Year Journal"}));
+const beforePreset=JSON.stringify(state);fail=true;w.addJournalHabitsTest();assert.equal(JSON.stringify(state),beforePreset);fail=false;
+w.addJournalHabitsTest();assert.equal(state.habits.items.find(x=>x.id==="existing-journal").linkedActivity,"three-year");
+assert.equal(state.habits.items.filter(x=>x.linkedActivity==="evening").length,1);
+const preset=JSON.stringify(state);w.addJournalHabitsTest();assert.equal(JSON.stringify(state),preset);
+console.log("QOL1: journal presets preserve matching IDs, rollback and idempotence.");

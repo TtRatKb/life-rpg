@@ -287,8 +287,7 @@
 
     window.addEventListener("life-rpg:view-changed", event=>{
       if(!initialized)return;
-      if(event.detail?.view==="basecamp"){render();}
-      if(event.detail?.view==="habits")renderMatrix();
+      if(event.detail?.view==="basecamp"||event.detail?.view==="habits")render();
     });
     window.addEventListener("life-rpg:time-change", () => { if (initialized) render(); });
     window.addEventListener("life-rpg:render", () => {

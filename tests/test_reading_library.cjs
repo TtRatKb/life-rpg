@@ -439,7 +439,7 @@ for (const id of ["bookKind", "libraryKindFilters", "bookCurrentChapter", "bookT
   assert.match(html, new RegExp(`id="${id}"`));
 }
 for (const name of ["library.js", "daily.js", "shop.js"]) {
-  const version = name==="library.js"?"0.31.4-ny3":name==="daily.js"?"0.31.4-daily-life4":"0.31.4-s3";
+  const version = name==="library.js"?"0.31.4-ny3":name==="daily.js"?"0.31.4-qol1":"0.31.4-s3";
   assert.ok(html.includes(`${name}?v=${version}`));
   assert.ok(worker.includes(`${name}?v=${version}`));
 }
@@ -694,3 +694,4 @@ assert.equal(state.bookLibrary.logs.at(-1).minutes,15);assert.equal(rewards.leng
 api.logBook(d4Serial,{volumes:1,minutes:25});assert.equal(d4Serial.currentVolume,3);
 assert.equal(state.bookLibrary.logs.at(-1).volumes,1);assert.equal(rewards.length,beforeD4Rewards+2);
 console.log("D4 reading time logs and canonical single payout.");
+
