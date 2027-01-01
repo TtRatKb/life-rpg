@@ -377,6 +377,7 @@
           (row.question!==question?'<p class="bj-j3-original">Original question: '+esc(row.question)+'</p>':"")+
           '<div class="bj-j3-answer-text">'+content+'</div>'+
           (!row.future&&unlocked()?'<button type="button" data-j3="answer" data-date="'+row.date+'">'+(row.answer?"Edit answer":"Write answer")+'</button>':"")+
+          (row.answer&&window.LifeRPGFeelGood?'<button type="button" data-j3="feel-good" data-date="'+row.date+'">Save to Feel Good</button>':"")+
           '</section>';
       }).join("");
   }
@@ -581,6 +582,7 @@
       else if(action==="question")editQuestion();
       else if(action==="preset"){try{applyQuestions([{day,question:null}]);render();}catch(err){app.showToast?.(err.message);}}
       else if(action==="answer")editAnswer(b.dataset.date);
+      else if(action==="feel-good")window.LifeRPGFeelGood?.fromAnswer?.(b.dataset.date);
       else if(action==="import-questions")importQuestions();
       else if(action==="open-day"&&activeDate<=today())book()?.open?.(activeDate);
       else if(action==="import-history"&&unlocked())importAnswers();

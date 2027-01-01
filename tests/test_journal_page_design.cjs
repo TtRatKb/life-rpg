@@ -37,7 +37,7 @@ assert.equal(style["--bj-ink"],"#ffffff");
 assert(d.update(a,{theme:{paper:"url(bad)",accent:"#fff"}}));
 assert.equal(d.get(a).theme.paper,"#f8f4fc");
 const index=fs.readFileSync("index.html","utf8"),sw=fs.readFileSync("service-worker.js","utf8");
-for(const asset of ["journal-page-design.js?v=0.31.4-s4a","journal-page-design.css?v=0.31.4-s4a","bullet-journal-atelier.js?v=0.31.4-s4a","bullet-journal-book.js?v=0.31.4-ny4d"]){assert(index.includes(asset));assert(sw.includes(asset));}
+for(const asset of ["journal-page-design.js?v=0.31.4-s4a","journal-page-design.css?v=0.31.4-s4a","bullet-journal-atelier.js?v=0.31.4-s4a","bullet-journal-book.js?v=0.31.4-ty4"]){assert(index.includes(asset));assert(sw.includes(asset));}
 for(const asset of ["heart","washi","divider","frame"]){assert(sw.includes("assets/journal/j1-"+asset+".svg"));assert(fs.existsSync("assets/journal/j1-"+asset+".svg"));}
 console.log("J1: no-write defaults; independent days, ordered/hidden blocks, saved themes/layouts, reload, contrast, save rollback, original data and PWA assets.");
 

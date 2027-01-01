@@ -7,7 +7,7 @@ let testNow="2027-05-01T12:00:00";
 class TestDate extends Date { constructor(...args){ super(...(args.length?args:[testNow])); } }
 function boot(){
  const window={LifeRPGApp:app,LifeRPGJournal:{isReflectionUnlocked:()=>true}};const ctx={window,console,Date:TestDate};
- for(const file of ["data/year-journal-questions.js","journal-three-year.js","journal-personal-writing.js"])vm.runInNewContext(fs.readFileSync(file,"utf8"),ctx);
+ for(const file of ["data/year-journal-questions.js","journal-three-year.js","journal-personal-writing.js","journal-feel-good.js"])vm.runInNewContext(fs.readFileSync(file,"utf8"),ctx);
  return window;
 }
 let w=boot(),j=w.LifeRPGThreeYearJournal,i=w.LifeRPGPersonalWriting;
@@ -132,5 +132,27 @@ assert.equal(j.recordOf("annual","2027").focus,"Next year");assert.equal(j.recor
 assert.equal(j.recordOf("vision","start"),"Synthetic future letter");assert.equal(j.recordOf("favourite","2027").note,"The best day");
 assert.equal(root.rewardLedger.events.length,1);assert.equal(JSON.stringify(root.journal.entries),oldEntries);
 const index=fs.readFileSync("index.html","utf8"),sw=fs.readFileSync("service-worker.js","utf8");
-for(const asset of ["journal-three-year.js?v=4","journal-three-year.css?v=4","journal.js?v=0.31.4-j3","journal-personal-writing.js?v=0.31.4-ny4b","bullet-journal-book.js?v=0.31.4-ny4d"]){assert(index.includes(asset));assert(sw.includes(asset));}
+for(const asset of ["journal-three-year.js?v=5","journal-three-year.css?v=4","journal.js?v=0.31.4-j3","journal-personal-writing.js?v=0.31.4-ny4b","bullet-journal-book.js?v=0.31.4-ty4"]){assert(index.includes(asset));assert(sw.includes(asset));}
 console.log("J3: same calendar-date questions, leap-day isolation, original answers/IDs/rewards, exact import, conflict and rollback, reload and cache wiring.");
+
+// TY4: independent optional collection, no mutation of journal answers or rewards.
+const fg=w.LifeRPGFeelGood;
+root.soundGarden={tracks:{song1:{title:"A happy song",artist:"Artist",status:"known"}}};
+const originalEntries=JSON.stringify(root.journal.entries),originalRewards=JSON.stringify(root.rewardLedger),originalMusic=JSON.stringify(root.soundGarden);
+assert(fg.songs().some(s=>s.key==="song1"));
+assert(fg.answers().some(a=>a.date==="2020-04-17"));
+assert(fg.save("a",{category:"affirmation",text:"A good thought",source:{kind:"journal",date:"2020-04-17"}}));
+assert(fg.save("s",{category:"song",text:"A happy song",note:"Artist",source:{kind:"song",key:"song1"}}));
+assert(fg.save("q",{category:"quote",text:"A quote"}));
+assert(fg.save("c",{category:"care",text:"Read with tea"}));
+assert(fg.save("p",{category:"person",text:"Friend",note:"Always listens"}));
+assert.throws(()=>fg.save("bad",{category:"person",text:"Missing reason"}));
+assert.throws(()=>fg.save("bad",{category:"song",text:"Missing source",source:{kind:"song",key:"absent"}}));
+const beforeFg=JSON.stringify(root);fail=true;assert.throws(()=>fg.save("s",null));assert.equal(JSON.stringify(root),beforeFg);fail=false;
+assert.throws(()=>fg.save("s",null,"stale"));assert.equal(JSON.stringify(root),beforeFg);
+assert(fg.save("s",{category:"song",text:"Edited song",note:"Still my favourite",source:{kind:"song",key:"song1"}}));
+assert(fg.save("q",null));assert.equal(fg.records().q,undefined);
+assert.equal(JSON.stringify(root.journal.entries),originalEntries);assert.equal(JSON.stringify(root.rewardLedger),originalRewards);assert.equal(JSON.stringify(root.soundGarden),originalMusic);
+root=JSON.parse(JSON.stringify(root));assert.equal(boot().LifeRPGFeelGood.records().s.text,"Edited song");
+for(const asset of ["journal-feel-good.js?v=1","journal-feel-good.css?v=1"]){assert(index.includes(asset));assert(sw.includes(asset));}
+console.log("TY4 Feel-Good Pages passed");
