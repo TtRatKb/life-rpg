@@ -6,7 +6,7 @@ const since = '2026-12-30T00:00:00Z', until = '2027-01-01T00:00:00Z';
 const activity = (eventId, type='completed', actor=null, time='2026-12-31T12:00:00Z') =>
   ({id:eventId, object_type:'item', object_id:'TaskA', event_type:type, event_date:time,
     initiator_id:actor, parent_project_id:'proj', extra_data:{content:'Example'}});
-const response = body => ({ok:true, json:async()=>body});
+const response = body => ({ok:true, json:async()=>body, text:async()=>JSON.stringify(body)});
 const account = response({user:{id:'42'},user_plan_limits:{current:{activity_log:true,activity_log_limit:-1}}});
 function fixture(pages) {
   const calls = [];
@@ -64,4 +64,14 @@ test('PKCE requests only data:read and validates callback before token exchange'
 test('task id cannot select a mutation endpoint',()=>{
   const {client}=fixture([]);
   assert.throws(()=>client.task('../tasks/x/close'),/Invalid/);
+});
+test('realistic 37-digit raw numeric activity IDs remain exact and distinct',async()=>{
+  const first='1234567890123456789012345678901234561', second='1234567890123456789012345678901234562';
+  const a={...activity('FIRST'),extra_data:{content:'Preserve "quoted" 1234567890123456789012345678901234561'}};
+  const b=activity('SECOND');
+  const raw=JSON.stringify({results:[a,b,a],next_cursor:null}).replaceAll('"FIRST"',first).replaceAll('"SECOND"',second);
+  const {client}=fixture([{ok:true,text:async()=>raw,json:async()=>{throw Error('lossy reader used');}}]);
+  const result=await client.activities({since,until,expectedAccountId:'42'});
+  assert.deepEqual(result.events.map(e=>e.eventId),['todoist:42:activity:'+first,'todoist:42:activity:'+second]);
+  assert.equal(result.events[0].content,a.extra_data.content);
 });
