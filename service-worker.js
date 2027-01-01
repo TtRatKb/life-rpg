@@ -1,7 +1,10 @@
-const CACHE_NAME = "life-rpg-v0.31.4-ny4e";
+const CACHE_NAME = "life-rpg-v0.31.4-todoist3";
 const ASSET_CACHE_NAME = "life-rpg-assets-v6";
 const MAX_RUNTIME_ASSETS = 96;
 const CORE = [
+  "./todoist-read-core.js?v=0.31.4-todoist3",
+  "./todoist-reward-bridge.js?v=0.31.4-todoist3",
+  "./todoist-integration.js?v=0.31.4-todoist3",
   "./refocus-navigation.js?v=0.31.4-ny3",
   "./refocus-navigation.css?v=0.31.4-ny3",
   "./series-library.js?v=0.31.4-daily-life4",
@@ -53,7 +56,7 @@ const CORE = [
   "./talent-content-v2.css?v=0.31.4ar",
   "./logic-expansion.css?v=0.31.4ar",
   "./dreamscape.css?v=0.31.4cx",
-  "./skills.js?v=0.31.4-ux5-grid",
+  "./skills.js?v=0.31.4-todoist3",
   "./skillpoint-exchange.js?v=0.31.4-ux5-grid",
   "./skill-feedback-dz29.css?v=0.31.4dz29",
   "./talent-v2.js?v=0.31.4-s3",
@@ -199,7 +202,7 @@ const CORE = [
   "./bullet-journal-daily-tracker.css?v=0.31.4-atelier-preview1",
   "./weekly-review.js?v=0.31.4ag",
   "./manifest.webmanifest?v=0.30.3a",
-  "./pwa.js?v=0.31.4-ny4e",
+  "./pwa.js?v=0.31.4-todoist3",
   "./focus-dock.css?v=0.31.4dz16",
   "./focus-dock.js?v=0.31.4dz50c",
   "./visual-performance.js?v=0.31.4-ui12",
@@ -296,7 +299,7 @@ const CORE = [
   "./activity-log.js?v=0.31.4-reading-duplicates1",
   "./kotoba-integration.js?v=0.31.4-refocus-economy1",
   "./kotoba-quick-training.js?v=0.31.4dz37",
-  "./cloud-save.js?v=0.31.4-reading-duplicates1",
+  "./cloud-save.js?v=0.31.4-todoist3",
   "./mobile-cloud-gate-dz45.js?v=0.31.4dz45",
   "./assets/app-icon-192.png",
   "./assets/app-icon-512.png",
@@ -376,6 +379,8 @@ self.addEventListener("fetch", event => {
   if (request.method !== "GET") return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+  // Authorization codes must never become Cache Storage keys.
+  if (url.pathname.endsWith("/todoist-oauth-callback.html")) return;
 
   if (request.destination === "image" || url.pathname.includes("/assets/")) {
     event.respondWith(cacheFirstAsset(request));

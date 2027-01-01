@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
+  <script>if(location.hash.startsWith("#todoist-oauth=")){try{window.LifeRPGTodoistOAuthReturn=decodeURIComponent(location.hash.slice(15));}catch{}history.replaceState(null,"",location.pathname+location.search);}</script>
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="theme-color" content="#321d34" />
   <meta name="mobile-web-app-capable" content="yes" />
@@ -1901,6 +1902,19 @@
         </section>
 
           <aside class="settings-side-v6">
+            <section class="panel" id="todoistRewardSettings">
+              <h2>Todoist Rewards</h2>
+              <p class="muted">Read-only · Earn Life RPG rewards for new completed Todoist tasks. Tasks stay in Todoist. Only your connected import device awards rewards; Firebase shares the progress.</p>
+              <p class="muted">Connect for each new app session. Authorization is kept in memory, never in your saved progress.</p>
+              <p id="todoistRewardStatus" role="status" aria-live="polite">Not connected.</p>
+              <div class="save-actions">
+                <button id="todoistRewardConnect" class="primary-button" type="button">Connect Todoist</button>
+                <button id="todoistRewardSync" class="secondary-button" type="button" disabled>Sync rewards</button>
+                <button id="todoistRewardDisconnect" class="text-button" type="button" disabled>Disconnect session</button>
+              </div>
+              <details><summary>Pending skill assignments</summary><div id="todoistRewardPending"></div></details>
+              <details><summary>Project skill mappings</summary><div id="todoistRewardProjects"></div></details>
+            </section>
             <section class="panel ui-scale-settings">
               <h2>Display</h2>
               <label for="lifeRpgUiScale">Interface size</label>
@@ -3873,7 +3887,7 @@ League of Legends — PC" required></textarea></label>
 
   <!-- Progression modules are loaded statically and in dependency order.
        This avoids the dynamic-loader races that caused intermittent dead UI. -->
-  <script src="skills.js?v=0.31.4-ux5"></script>
+  <script src="skills.js?v=0.31.4-todoist3"></script>
   <script src="skillpoint-exchange.js?v=0.31.4-ux5"></script>
   <script src="talent-v2.js?v=0.31.4-s3"></script>
   <script src="world-outings.js?v=1"></script>
@@ -3899,14 +3913,17 @@ League of Legends — PC" required></textarea></label>
   <script src="sound-garden.js?v=0.31.4-sg-mini-flow1"></script>
   <script src="sound-garden-library.js?v=0.31.4-refocus-economy1"></script>
   <script src="mobile-cloud-gate-dz45.js?v=0.31.4dz45"></script>
-  <script type="module" src="cloud-save.js?v=0.31.4-reading-duplicates1"></script>
+  <script type="module" src="cloud-save.js?v=0.31.4-todoist3"></script>
   <script src="health-import-core.js?v=0.31.4-healthbatch1"></script>
   <script type="module" src="health-bridge-dz44.js?v=0.31.4-j5"></script>
-  <script src="pwa.js?v=0.31.4-ny4e"></script>
+  <script src="pwa.js?v=0.31.4-todoist3"></script>
   <script src="life-hub-v314dk.js?v=0.31.4-renewal-chapter1"></script>
   <script src="creative-hub-v314dl.js?v=0.31.4-refocus-data1"></script>
   <script src="knowledge-workshop.js?v=0.31.4-daily-life3"></script>
   <script src="knowledge-practice.js?v=0.31.4dz22"></script>
+  <script src="todoist-read-core.js?v=0.31.4-todoist3"></script>
+  <script src="todoist-reward-bridge.js?v=0.31.4-todoist3"></script>
+  <script src="todoist-integration.js?v=0.31.4-todoist3"></script>
   <script src="work-event-bridge.js?v=0.31.4dz49"></script>
   <script type="module" src="work-event-cloud.js?v=0.31.4dz49"></script>
   <script src="dashboard-v2.js?v=0.31.4-daily-life1"></script>

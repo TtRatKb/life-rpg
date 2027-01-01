@@ -1,0 +1,69 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const api=require('../todoist-integration.js');
+const reward=require('../todoist-reward-bridge.js');
+const core=require('../todoist-read-core.js');
+const date=()=>new Date().toISOString();
+const actor={uid:'uid',deviceId:'mac',ready:true};
+function fixture({bound=true,lock=true,failCommit=false}={}){
+ const state={rewardLedger:{events:[]}}, trace=[];
+ const start=new Date(Date.now()-60000).toISOString();
+ if(bound)reward.initialize(state,{...actor,accountId:'42',at:start});
+ const body={app:{getState:()=>state,saveState:()=>{trace.push('save');return true;},awardActivity:s=>{trace.push('award');state.rewardLedger.events.push({...s,id:'reward-1'});return {eventId:'reward-1'};}},
+  skills:{registry:[{id:'home-tidying',realm:'Home',label:'Tidying'}]},rewards:reward,
+  guard:{prepare:async()=>{trace.push('prepare');return actor;},commit:async()=>{trace.push('commit');if(failCommit)throw Error('Cloud not confirmed');return true;}},
+  locks:{request:async(n,o,fn)=>fn(lock?{}:null)},
+  client:{account:async()=>({accountId:'42',activityLog:true}),activities:async({since,until})=>({accountId:'42',since,until,events:[{eventId:'todoist:42:activity:1',taskId:'a',kind:'completed',at:new Date(Date.now()-2000).toISOString(),projectId:'p'}]}),
+  task:async()=>({id:'a',labels:[],due:null,content:'Wohnung aufräumen'}),completedTasks:async()=>[]}};
+ return {state,trace,body};
+}
+test('first opt-in binds active cloud account before any payout',async()=>{
+ const x=fixture({bound:false});const r=await api.runSync({...x.body,connect:true});
+ assert.equal(r.connected,true);assert.equal(x.state.todoistRewardBridgeV2.deviceId,'mac');assert.ok(!x.trace.includes('award'));assert.deepEqual(x.trace.slice(-2),['save','commit']);
+});
+test('existing import checks cloud and confirms new receipt after award',async()=>{
+ const x=fixture();const r=await api.runSync(x.body);assert.equal(r.paid,1);
+ assert.ok(x.trace.indexOf('commit')<x.trace.indexOf('award'));assert.equal(x.trace.at(-1),'commit');
+ assert.equal((await api.runSync(x.body)).paid,0);
+});
+test('lock unavailable, cloud commit failure and different device cannot award',async()=>{
+ for(const fixtureArgs of [{lock:false},{failCommit:true}]){
+  const x=fixture(fixtureArgs);await assert.rejects(api.runSync(x.body));assert.ok(!x.trace.includes('award'));
+ }
+ const x=fixture();x.state.todoistRewardBridgeV2.deviceId='iphone';
+ await assert.rejects(api.runSync(x.body),/another/);assert.ok(!x.trace.includes('award'));
+});
+test('missing active task falls back to actual completed items; missing recurrence is not guessed',async()=>{
+ const now=date(),at=new Date(Date.now()-10000).toISOString();
+ const events=[{taskId:'a',kind:'completed',at},{taskId:'b',kind:'completed',at}];
+ const details=await api.collectDetails({task:async()=>{const err=Error();err.status=404;throw err;},
+ completedTasks:async()=>[{id:'a',labels:[],due:null,content:'Test'},{id:'b',labels:[]}]},events,now,{a:'home-tidying'});
+ assert.equal(details.a.isRecurring,false);assert.equal(details.a.skillId,'home-tidying');assert.equal(details.b,undefined);
+});
+test('archive pagination uses items and only GET',async()=>{
+ let n=0;
+ const client=core.createClient({authorization:{access_token:'test',scope:'data:read',token_type:'Bearer'},fetchImpl:async(url,opts)=>{
+  assert.equal(new URL(url).pathname,'/api/v1/tasks/completed/by_completion_date');assert.equal(opts.method,'GET');
+  return {ok:true,json:async()=>({items:[{id:String(++n)}],next_cursor:n===1?'next':null})};
+ }});
+ const items=await client.completedTasks({since:new Date(Date.now()-60000).toISOString(),until:date()});assert.equal(items.length,2);
+});
+test('metadata lookup error stops processing, preserving watermark',async()=>{
+ const x=fixture(), before=x.state.todoistRewardBridgeV2.through;
+ x.body.client.task=async()=>{const err=Error('rate limited');err.status=429;throw err;};
+ await assert.rejects(api.runSync(x.body),/rate limited/);assert.equal(x.state.todoistRewardBridgeV2.through,before);assert.ok(!x.trace.includes('award'));
+});
+test('published OAuth callback, versioned PWA assets and settings wiring agree',()=>{
+ const fs=require('node:fs'),path=require('node:path');
+ const read=name=>fs.readFileSync(path.join(__dirname,'..',name),'utf8');
+ const index=read('index.html'),sw=read('service-worker.js'),meta=JSON.parse(read('todoist-oauth-client.json'));
+ assert.equal(meta.token_endpoint_auth_method,'none');
+ assert.equal(meta.redirect_uris[0],'https://ttratkb.github.io/life-rpg/todoist-oauth-callback.html');
+ assert.ok(read('todoist-oauth-callback.html').includes('location.replace'));
+ assert.ok(index.includes('history.replaceState'));
+ for(const file of ['todoist-read-core.js','todoist-reward-bridge.js','todoist-integration.js','skills.js','cloud-save.js','pwa.js']){
+  const asset=file+'?v=0.31.4-todoist3';assert.ok(index.includes(asset));assert.ok(sw.includes('./'+asset));
+ }
+ assert.ok(sw.includes('url.pathname.endsWith("/todoist-oauth-callback.html")'));
+ assert.ok(index.includes('id="todoistRewardSettings"'));
+});

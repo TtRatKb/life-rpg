@@ -105,6 +105,26 @@ window.LifeRPGTodoistSyncGuard = {
     if (!checked.uid || local.uid !== checked.uid || !window.LifeRPGCloudStatus.snapshot().ready)
       throw new Error("Todoist rewards require a reconciled signed-in cloud save.");
     return { uid: checked.uid, deviceId: getDeviceId(), ready: true };
+  },
+  async commit(context) {
+    const assertOwner = () => {
+      const local = app.coinResetContext();
+      if (!context?.uid || local.uid !== context.uid || getDeviceId() !== context.deviceId ||
+          !window.LifeRPGCloudStatus.snapshot().ready || !navigator.onLine)
+        throw new Error("Todoist cloud sync changed; reconcile before continuing.");
+    };
+    assertOwner();
+    if (cloudSaveInFlight) await cloudSaveInFlight;
+    assertOwner();
+    const expected = fingerprint(cleanState(app.getState()));
+    await saveToCloud({ reason: "todoist-reward-sync" });
+    assertOwner();
+    const snap = await getDocFromServer(currentSaveRef());
+    assertOwner();
+    if (!snap.exists() || snap.data().revision !== knownRemoteRevision ||
+        snap.data().stateFingerprint !== expected)
+      throw new Error("Todoist save not yet confirmed in the cloud. Resolve sync before importing more.");
+    return true;
   }
 };
 
