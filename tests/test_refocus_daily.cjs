@@ -322,3 +322,6 @@ q.cooldownDays=2;assert(!qCtx.availability(q).available);assert(!qCtx.availabili
 assert(qCtx.availability(q,{activityDate:"2026-12-24"}).available);
 assert.equal(qRewards.length,1);
 console.log("QOL1: canonical Quest reward/completion date, duplicate/future/invalid date and cooldown guards.");
+
+state.completionLog=[{questId:"throw-away",date:"2026-12-26",at:"2026-12-26T12:00:00",loggedAt:NOW,units:1}];
+assert(api.getPickCompletion({...datedQuest,pickedAt:Date.parse("2026-12-26T16:00:00")}).done,"A backfilled past plan uses the actual activity date and real entry timestamp");

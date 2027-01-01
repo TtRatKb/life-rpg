@@ -4145,7 +4145,7 @@
     const goal = Number(pick.suggestedUnits || questTargetValue(findQuest(pick.sourceId) || {}));
     const boundId=["curiosity","explain","look","proven-look"].includes(pick.questContext?.kind)?pick.questContext.id:null;
     const progress = (app.getState().completionLog || [])
-      .filter(log => log.questId === pick.sourceId && (log.date || dateKeyFromValue(log.at)) === dateKeyFromValue(start) && timeFromValue(log.at) >= start && (!boundId || log.recommendationId===boundId))
+      .filter(log => log.questId === pick.sourceId && (log.date || dateKeyFromValue(log.at)) === dateKeyFromValue(start) && timeFromValue(log.loggedAt || log.at) >= start && (!boundId || log.recommendationId===boundId))
       .reduce((sum, log) => sum + Math.max(0, Number(log.units || 0)), 0);
     const answerRequired=pick.questContext?.kind==="curiosity";
     const answered=!answerRequired || (app.getState().smartQuests?.curiosity?.items||[]).some(item=>item.id===boundId&&item.status==="done"&&item.answer);
