@@ -1,0 +1,20 @@
+#bjBookGrowthChallengeSpread .bj-growth-toolbar,#bjBookGrowthChallengeSpread .bj-growth-controls,.bj-growth-dialog .bj-growth-controls{display:flex;align-items:center;gap:.65rem;flex-wrap:wrap}
+#bjBookGrowthChallengeSpread .bj-growth-toolbar label{display:grid;gap:.25rem;flex:1;min-width:0;font-size:.85rem}
+#bjBookGrowthChallengeSpread select{width:100%;min-width:0;border:1px solid #d5bfc2;border-radius:6px;padding:.45rem;background:#fffaf6;color:#59464c;font:inherit}
+#bjBookGrowthChallengeSpread button:not([data-bj-chapter]),.bj-growth-dialog button{border:1px solid #d5bfc2;border-radius:6px;background:#efe2e1;color:#65464d;padding:.55rem .75rem;font:500 .9rem Quicksand,system-ui,sans-serif;cursor:pointer}
+#bjBookGrowthChallengeSpread button:disabled{opacity:.5;cursor:default}
+#bjBookGrowthChallengeSpread progress{width:100%;height:.65rem;accent-color:#956f75;margin-bottom:1rem}
+#bjBookGrowthChallengeSpread .bj-growth-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.5rem}
+#bjBookGrowthChallengeSpread .bj-growth-grid button{display:flex;flex-direction:column;align-items:stretch;justify-content:space-between;min-height:3.9rem;font-size:1rem;background:#fffcf8;padding:.4rem;min-width:0;text-align:left}
+#bjBookGrowthChallengeSpread .bj-growth-grid button.is-complete{background:#dce7d7;border-color:#a6bba0;color:#35503c}
+#bjBookGrowthChallengeSpread .bj-growth-grid button[aria-pressed=true]{outline:2px solid #956f75;outline-offset:2px}
+#bjBookGrowthChallengeSpread .bj-growth-detail{padding-top:1rem}
+#bjBookGrowthChallengeSpread .bj-growth-detail h2{font:400 1.65rem/1.35 "DM Serif Display",Georgia,serif;color:#805d65;margin:.65rem 0 1.4rem}
+#bjBookGrowthChallengeSpread .bj-growth-hint{font-size:.88rem;color:#806c70;margin:.85rem 0}
+#bjBookGrowthChallengeSpread .bj-growth-note{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7;background:#fffaf6;border:1px solid #e6d9d2;border-radius:7px;padding:1rem}
+#bjBookGrowthChallengeSpread .bj-growth-finished{background:#e2ebdb;color:#35503c;border-radius:7px;padding:1rem}
+#bjBookGrowthChallengeSpread #bjGrowthStatus,.bj-growth-dialog [role=status]{color:#a03943}
+
+#bjBookGrowthChallengeSpread .bj-growth-number{display:flex;justify-content:space-between;font-weight:600}
+#bjBookGrowthChallengeSpread .bj-growth-label{font-size:.72rem;line-height:1.15;overflow-wrap:anywhere}
+@media(max-width:500px){#bjBookGrowthChallengeSpread .bj-growth-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
