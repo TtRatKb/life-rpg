@@ -217,6 +217,8 @@
     root.journal.entries[day]=next;
     try{if(app().saveState({source,recoverOnFailure:false,suppressUiRefresh:true})===false)throw Error("Save failed. Nothing was imported.");}
     catch(error){if(prior===undefined)delete root.journal.entries[day];else root.journal.entries[day]=prior;throw error;}
+    // Refresh the derived tracker only after the journal transaction succeeded.
+    try{window.LifeRPGHabits?.render?.();}catch(error){console.warn("Habit tracker refresh failed",error);}
   }
   const nextEntry=(entry,day)=>({...entry,date:day,createdAt:entry?.createdAt??Date.now(),updatedAt:Date.now()});
   function readingRows(entry){
@@ -363,6 +365,8 @@
           next.yearQuestion=plan.yearAnswer.answer;next.yearQuestionPrompt=plan.yearAnswer.question;
         }
         next.personalJournalV1={...plan.next,importReceipts:[...list(plan.next.importReceipts),hash]};
+        if(selectedPayload.date<=localToday()&&(nonempty(selectedPayload.reflection)||Object.keys(selectedPayload.evening||{}).length||
+          Object.keys(selectedPayload.sections||{}).some(key=>EVENING_FIELDS.includes(key))))next.personalJournalV1.eveningCompletedV1=true;
         transaction(root,uid,selectedPayload.date,expected,next,"journal-personal-import");
         d.close();onSaved?.(selectedPayload.date);
       }catch(e){error(e);}
@@ -442,6 +446,9 @@
           }
         }
         if(!drafts.size&&JSON.stringify(data)===JSON.stringify(old)){d.close();return;}
+        if(Object.values(ratings).some(v=>Number.isInteger(v)&&v>=1&&v<=5)||
+          EVENING_FIELDS.some(key=>own(NATIVE_SECTIONS,key)?nonempty(nativeText(next,key)):list(data.sections?.[key]).some(nonempty)))data.eveningCompletedV1=true;
+        else delete data.eveningCompletedV1;
         next.personalJournalV1=data;
         if(JSON.stringify(next).length>300000)throw Error("This day exceeds the journal storage limit.");
         transaction(root,uid,day,expected,next,"journal-evening-checkout");d.close();onSaved?.(day);
@@ -521,3 +528,4 @@
   }
   window.LifeRPGPersonalWriting={validate,makePlan,fingerprint,readingRows,openImport,openGuided,openEvening,copyPrompt,BUILTINS,EVENING};
 })();
+

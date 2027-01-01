@@ -1235,6 +1235,7 @@
     completeDialog: byId("completeDialog"),
     completeForm: byId("completeForm"),
     completeQuestId: byId("completeQuestId"),
+    completeActivityDate: byId("completeActivityDate"),
     completeQuestTitle: byId("completeQuestTitle"),
     actualUnits: byId("actualUnits"),
     completePreview: byId("completePreview"),
@@ -2111,15 +2112,16 @@
       event.preventDefault();
       if (!els.completeForm.reportValidity()) return;
 
-      completeQuest(
+      const result=completeQuest(
         els.completeQuestId.value,
-        Number(els.actualUnits.value)
+        Number(els.actualUnits.value),
+        {activityDate:els.completeActivityDate?.disabled?undefined:els.completeActivityDate?.value}
       );
-
-      els.completeDialog.close();
+      if(result)els.completeDialog.close();
     });
 
     els.actualUnits.addEventListener("input", updateCompletePreview);
+    els.completeActivityDate?.addEventListener("change",updateCompletePreview);
 
     els.questSearch.addEventListener("input", () => {
       activeQuestSearch = els.questSearch.value.trim().toLowerCase();
@@ -2344,7 +2346,7 @@
         </div>
 
         <div class="quest-actions ${isMinuteQuestForTimer(quest) ? "universal-timer-actions-v311" : ""}">
-          ${availability.available && nativeQuestActionMarkup(quest) ? nativeQuestActionMarkup(quest) : (isMinuteQuestForTimer(quest) && availability.available ? questTimerActionsMarkup(quest, availability, todayUnits, { compact: true }) : `<button class="primary-button complete-quest-button" data-quest-id="${quest.id}" ${availability.available ? "" : "disabled"}>${availability.available ? "Log" : "Waiting"}</button>`)}
+          ${availability.available && nativeQuestActionMarkup(quest) ? nativeQuestActionMarkup(quest) : (isMinuteQuestForTimer(quest) && availability.available ? questTimerActionsMarkup(quest, availability, todayUnits, { compact: true }) : `<button class="primary-button complete-quest-button" data-quest-id="${quest.id}" ${availability.available || (canDateQuest(quest)&&(!quest.manualStatus||quest.manualStatus==="Available")&&quest.frequency!=="One-Time") ? "" : "disabled"}>${availability.available ? "Log" : canDateQuest(quest)&&(!quest.manualStatus||quest.manualStatus==="Available")&&quest.frequency!=="One-Time"?"Log past date":"Waiting"}</button>`)}
           ${availability.available && nativeQuestActionMarkup(quest) ? `<button class="text-button complete-quest-button" data-quest-id="${quest.id}">Log manually</button>` : (isMinuteQuestForTimer(quest) && availability.available ? `<button class="text-button complete-quest-button" data-quest-id="${quest.id}">Log manually</button>` : "")}
           <button class="secondary-button habit-promote-quest-v32" type="button" data-habit-promote-quest="${escapeHtml(quest.id)}">↻ Als Habit</button>
           ${window.LifeRPGDaily?.questPreferenceMarkup?.(quest.id)||""}
@@ -2659,7 +2661,7 @@
                 data-quest-id="${quest.id}">
                 ${selected ? "✓ Today" : "+ Today"}
               </button>
-              ${availability.available && nativeQuestActionMarkup(quest) ? nativeQuestActionMarkup(quest) : (isMinuteQuestForTimer(quest) && availability.available ? questTimerActionsMarkup(quest, availability, todayUnits, { compact: true }) : `<button class="primary-button complete-quest-button" data-quest-id="${quest.id}" ${availability.available ? "" : "disabled"}>${availability.available ? "Log" : "Waiting"}</button>`)}
+              ${availability.available && nativeQuestActionMarkup(quest) ? nativeQuestActionMarkup(quest) : (isMinuteQuestForTimer(quest) && availability.available ? questTimerActionsMarkup(quest, availability, todayUnits, { compact: true }) : `<button class="primary-button complete-quest-button" data-quest-id="${quest.id}" ${availability.available || (canDateQuest(quest)&&(!quest.manualStatus||quest.manualStatus==="Available")&&quest.frequency!=="One-Time") ? "" : "disabled"}>${availability.available ? "Log" : canDateQuest(quest)&&(!quest.manualStatus||quest.manualStatus==="Available")&&quest.frequency!=="One-Time"?"Log past date":"Waiting"}</button>`)}
               ${availability.available && nativeQuestActionMarkup(quest) ? `<button class="text-button complete-quest-button" data-quest-id="${quest.id}">Log manually</button>` : (isMinuteQuestForTimer(quest) && availability.available ? `<button class="text-button complete-quest-button" data-quest-id="${quest.id}">Log manually</button>` : "")}
             </div>
           </footer>
@@ -2784,12 +2786,25 @@
     }
   }
 
+  function canDateQuest(quest) {
+    // Guided/native and batch actions retain their own completion contracts.
+    return Boolean(quest&&!quest.systemRole&&!isBatchQuest(quest));
+  }
+
+  function questActivityDate(value) {
+    if(value===undefined||value===null||value==="")return new Date();
+    if(typeof value!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(value))return null;
+    const date=new Date(value+"T12:00:00"),today=localDateKey(new Date());
+    if(!Number.isFinite(date.getTime())||localDateKey(date)!==value||value>today)return null;
+    return value===today?new Date():date;
+  }
+
   function openCompleteDialog(questId) {
     const quest = getQuestById(questId);
     if (!quest) return;
 
     const availability = getQuestAvailability(quest);
-    if (!availability.available) {
+    if (!availability.available && !(canDateQuest(quest)&&(!quest.manualStatus||quest.manualStatus==="Available")&&quest.frequency!=="One-Time")) {
       showToast(availability.reason);
       return;
     }
@@ -2799,6 +2814,12 @@
 
     els.completeQuestId.value = quest.id;
     els.completeQuestTitle.textContent = quest.name;
+    if(els.completeActivityDate){
+      els.completeActivityDate.value=localDateKey(new Date());
+      els.completeActivityDate.max=els.completeActivityDate.value;
+      els.completeActivityDate.disabled=!canDateQuest(quest);
+      els.completeActivityDate.closest("label")?.classList.toggle("hidden",!canDateQuest(quest));
+    }
     els.actualUnits.value = target;
     els.actualUnits.min = target < 1 ? "0.1" : "1";
     els.actualUnits.step = target < 1 ? "0.1" : "1";
@@ -2814,7 +2835,11 @@
 
     const target = questTarget(quest);
     const units = Math.max(.1, Number(els.actualUnits.value) || target);
-    const reward = calculateQuestReward(quest, units);
+    const activityDate=els.completeActivityDate?.disabled?undefined:els.completeActivityDate?.value;
+    const at=questActivityDate(activityDate);
+    const availability=getQuestAvailability(quest,{activityDate});
+    if(!at||!availability.available){els.completePreview.textContent=availability.reason||"Choose a valid date.";return;}
+    const reward = calculateQuestReward(quest, units, at);
     const progress = isBatchQuest(quest) ? reward.batchProgress : null;
     const batchNote = progress
       ? `<div class="library-minimal-note-v16"><span>↻</span><div><strong>${progress.earnedBatches ? `${progress.earnedBatches} reward batch${progress.earnedBatches === 1 ? "" : "es"} reached` : "Progress saved toward the next reward"}</strong><p>${trimNumber(progress.remainder)} / ${trimNumber(progress.batchSize)} ${escapeHtml(questUnitLabel(quest))} will remain after this log.</p></div></div>`
@@ -2844,7 +2869,7 @@
     return floor2(base * (window.LifeRPGEconomy?.weighted(ratio, 1) ?? ratio));
   }
 
-  function calculateQuestReward(quest, units) {
+  function calculateQuestReward(quest, units, at = new Date()) {
     const target = questTarget(quest);
     const batchProgress = isBatchQuest(quest) ? batchQuestProgress(quest, units) : null;
     const multiplier = batchProgress
@@ -2869,7 +2894,8 @@
       statXP,
       coins,
       storyEnergyBase: questStoryEnergyBase(quest, units),
-      dedupeFamily: dedupeFamilyForQuest(quest)
+      dedupeFamily: dedupeFamilyForQuest(quest),
+      at: at.toISOString()
     });
 
     return { ...preview, requestedXP: xp, requestedStatXP: statXP, requestedCoins: coins, batchProgress };
@@ -2879,6 +2905,10 @@
     const quest = getQuestById(questId);
     if (!quest) return null;
 
+    const activityAt=questActivityDate(options.activityDate);
+    if(!activityAt){showToast("Choose a valid activity date.");return null;}
+    const backfilled=!isSameLocalDay(activityAt,new Date());
+    if(backfilled&&!canDateQuest(quest)){showToast("This activity uses its own logging workflow.");return null;}
     const availability = getQuestAvailability(quest,options);
     if (!availability.available) {
       showToast(availability.reason);
@@ -2891,10 +2921,10 @@
     if (window.LifeRPGSmartQuests?.interceptQuestCompletion?.(quest, normalizedUnits, options)) {
       return { pending: true, quest: { ...quest }, units: normalizedUnits };
     }
-    const baseReward = calculateQuestReward(quest, normalizedUnits);
+    const baseReward = calculateQuestReward(quest, normalizedUnits, activityAt);
     // A just-logged household quick action may describe this exact existing
     // cleaning Quest. Keep the Quest completion but never pay twice for one job.
-    const recentHomeQuick = quest.realm === "Home" && /10-minute clean/i.test(String(quest.name || ""))
+    const recentHomeQuick = !backfilled && quest.realm === "Home" && /10-minute clean/i.test(String(quest.name || ""))
       ? (state.homeQuickActionsV1?.entries || []).slice().reverse().find(entry =>
           entry && !entry.undone && entry.rewardEventId &&
           ["clear-kitchen", "vacuum"].includes(entry.actionId) &&
@@ -2914,6 +2944,7 @@
       coins: baseReward.requestedCoins,
       storyEnergyBase: questStoryEnergyBase(quest, normalizedUnits),
       dedupeFamily: dedupeFamilyForQuest(quest),
+      at:activityAt.toISOString(),
       metadata: { units: normalizedUnits, unitLabel: questUnitLabel(quest), batchCount: baseReward.batchProgress?.earnedBatches || 0 }
     }) : { xp: 0, realmXP: 0, statXP: 0, storyEnergy: 0, rawStoryEnergy: 0, coins: 0, eventId: null, deduped: false, suppressed: Boolean(options.suppressReward) };
     if (baseReward.batchProgress) reward.batchProgress = baseReward.batchProgress;
@@ -2940,7 +2971,9 @@
       nativeRewardEventId: options.nativeRewardEventId || recentHomeQuick?.rewardEventId || null,
       nativeSource: options.nativeSource || (recentHomeQuick ? "home-quick-action" : null),
       rewardSuppressed: Boolean(options.suppressReward || recentHomeQuick),
-      at: new Date().toISOString()
+      at: activityAt.toISOString(),
+      date: localDateKey(activityAt),
+      loggedAt: new Date().toISOString()
     });
 
     window.LifeRPGSmartQuests?.afterQuestComplete?.({
@@ -3492,6 +3525,10 @@
 
   function getQuestAvailability(quest, options={}) {
     if (!quest) return { available: false, reason: "Quest unavailable" };
+    const activityAt=questActivityDate(options.activityDate);
+    if(!activityAt)return {available:false,reason:"Choose today or a valid past date"};
+    const backfilled=!isSameLocalDay(activityAt,new Date());
+    if(backfilled&&!canDateQuest(quest))return {available:false,reason:"Use the activity's own logging workflow"};
     if (quest.manualStatus && quest.manualStatus !== "Available") {
       return { available: false, reason: quest.manualStatus };
     }
@@ -3509,22 +3546,28 @@
     }
 
     if (quest.frequency === "Daily") {
-      const todayLogs = logs.filter(log => isSameLocalDay(new Date(log.at), new Date()));
+      const todayLogs = logs.filter(log => isSameLocalDay(new Date(log.at), activityAt));
       if (todayLogs.length > 0) {
         if (isUnitQuest(quest)) {
           const totalUnits = todayLogs.reduce((sum, log) => sum + Math.max(0, Number(log.units || 0)), 0);
-          if (totalUnits >= questTarget(quest) - 1e-9) return { available: false, reason: "Done today" };
+          if (totalUnits >= questTarget(quest) - 1e-9) return { available: false, reason: backfilled?"Done on this date":"Done today" };
         } else {
-          return { available: false, reason: "Done today" };
+          return { available: false, reason: backfilled?"Done on this date":"Done today" };
         }
       }
     }
 
-    if (quest.frequency === "Weekly" && logs.some(log => localWeekKey(new Date(log.at)) === localWeekKey(new Date()))) {
-      return { available: false, reason: "Done this week" };
+    if (quest.frequency === "Weekly" && logs.some(log => localWeekKey(new Date(log.at)) === localWeekKey(activityAt))) {
+      return { available: false, reason: backfilled?"Done during this week":"Done this week" };
     }
 
     if (Number(quest.cooldownDays) > 0 && logs.length > 0) {
+      if(backfilled){
+        // Check both sides of the chosen day so a backfill cannot bypass cooldown.
+        const dayNumber=d=>Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/86400000;
+        if(logs.some(log=>Math.abs(dayNumber(new Date(log.at))-dayNumber(activityAt))<Number(quest.cooldownDays)))return {available:false,reason:"Another completion is within this quest's cooldown"};
+        return {available:true,reason:"Ready"};
+      }
       const ready = startOfLocalDay(new Date(logs[0].at));
       ready.setDate(ready.getDate() + Number(quest.cooldownDays));
 
@@ -3750,3 +3793,4 @@
     escapeHtml
   };
 })();
+

@@ -820,8 +820,8 @@ class JournalBookBrowserTests(unittest.TestCase):
         self.assertTrue(home.is_visible())
         self.assertEqual(toggle.get_attribute("aria-pressed"),"false")
         self.assertEqual(toggle.get_attribute("data-habit-date"),self.day)
-        self.assertEqual(home.locator(f'[data-dashboard-cell="uxlinked"][data-habit-date="{self.day}"]').count(),0)
-        self.assertTrue(home.locator("[data-habit-run-quest=uxlinked]").is_visible())
+        self.assertEqual(home.locator(f'[data-dashboard-cell="uxlinked"][data-habit-date="{self.day}"]').count(),1)
+        self.assertTrue(home.locator(f'[data-dashboard-cell="uxlinked"][data-habit-date="{self.day}"]').is_enabled())
         self.assertTrue(p.locator("#dailyRewardsPanel").is_visible())
         toggle.click()
         self.assertEqual(toggle.get_attribute("aria-pressed"),"true")
@@ -847,11 +847,11 @@ class JournalBookBrowserTests(unittest.TestCase):
         def cell(habit,date):
             return matrix.locator(f'[data-habit-matrix-cell="{habit}"][data-habit-date="{date}"]')
         self.assertEqual(cell("uxdaily",self.day).get_attribute("data-habit-status"),"done")
-        self.assertTrue(cell("uxlinked",self.day).is_disabled())
+        self.assertTrue(cell("uxlinked",self.day).is_enabled())
         p.evaluate("""()=>{const s=LifeRPGApp.getState(),h=s.habits.items.find(h=>h.id==='uxlinked'),q=LifeRPGApp.getQuestById(h.linkedQuestId);
           s.completionLog.push({questId:q.id,at:new Date().toISOString(),units:Number(q.units)/2});
           LifeRPGApp.saveState();LifeRPGApp.renderAll();}""")
-        self.assertTrue(cell("uxlinked",self.day).is_disabled())
+        self.assertTrue(cell("uxlinked",self.day).is_enabled())
         self.assertEqual(cell("uxlinked",self.day).get_attribute("data-habit-status"),"done")
         self.assertEqual(p.evaluate("LifeRPGApp.getState().rewardLedger.events.filter(e=>e.source==='habit' && e.sourceId.startsWith('uxlinked:')).length"),0)
         matrix.locator("[data-habit-matrix-date]").fill("2020-04-20")
@@ -1257,3 +1257,4 @@ class JournalBookBrowserTests(unittest.TestCase):
         nav.locator("[data-j5=reflections]").click()
         self.assertEqual(content.locator('[data-ny4e-filter=category] option[value=glimmers]').count(),0)
         self.assertEqual(p.evaluate("LifeRPGApp.getState().journal.reflectionCollectionsV1.hidden"),["glimmers"])
+

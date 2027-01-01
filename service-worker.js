@@ -1,4 +1,4 @@
-const CACHE_NAME = "life-rpg-v0.31.4-ty5";
+const CACHE_NAME = "life-rpg-v0.31.4-qol1";
 const ASSET_CACHE_NAME = "life-rpg-assets-v6";
 const MAX_RUNTIME_ASSETS = 96;
 const CORE = [
@@ -210,11 +210,11 @@ const CORE = [
   "./training-focus.js?v=0.31.4o",
   "./pako.min.js?v=0.31.4dz30",
   "./economy.js?v=3",
-  "./app.js?v=0.31.4-todoist-effort-cloud1",
+  "./app.js?v=0.31.4-qol1",
   "./meal-planner.js?v=0.31.4dz12",
   "./daily-streaks.js?v=0.31.4z",
   "./stewardship.js?v=0.31.3a",
-  "./habits.js?v=0.31.4-ny4c",
+  "./habits.js?v=0.31.4-qol1",
   "./adventures.js?v=0.31.4-refocus-library1",
   "./adventure-workspace.js?v=0.31.4-refocus-library1",
   "./creative-assets.js?v=3",
@@ -263,10 +263,10 @@ const CORE = [
   "./smart-action-router.js?v=0.31.4dz4",
   "./smart-quests.js?v=0.31.4-daily-life2",
   "./japanese-practice-library.js?v=0.31.4-refocus-economy1",
-  "./daily.js?v=0.31.4-daily-life4",
+  "./daily.js?v=0.31.4-qol1",
   "./data/year-journal-questions.js?v=0.31.4ar",
   "./journal.js?v=0.31.4-j3",
-  "./journal-personal-writing.js?v=0.31.4-ny4b",
+  "./journal-personal-writing.js?v=0.31.4-qol1",
   "./bullet-journal-book.js?v=0.31.4-ty5",
   "./bullet-journal-monthly.js?v=0.31.4-ny4d",
   "./bullet-journal-collections.js?v=0.31.4-j5",
@@ -405,4 +405,5 @@ self.addEventListener("notificationclick", event => {
     return clients.openWindow("./");
   })());
 });
+
 

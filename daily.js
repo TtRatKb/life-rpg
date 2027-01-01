@@ -4111,7 +4111,7 @@
 
     if (type === "book") {
       const goal = pick.bookGoal || bookGoal(findBook(pick.sourceId) || {}, pick.slot, todayRecord()?.checkIn || {});
-      const logs = bookLogs(pick.sourceId).filter(log => timeFromValue(log.at) >= start && (!pick.originalBookId || (log.originalBookId||log.bookId)===pick.originalBookId || timeFromValue(log.at)>=pick.bookMergedAt));
+      const logs = bookLogs(pick.sourceId).filter(log => (log.date || dateKeyFromValue(log.at)) === dateKeyFromValue(start) && timeFromValue(log.at) >= start && (!pick.originalBookId || (log.originalBookId||log.bookId)===pick.originalBookId || timeFromValue(log.at)>=pick.bookMergedAt));
       if (goal.type === "chapter") {
         const count = logs.filter(log => log.chapter).length;
         const unit = goal.unit === "volume" ? "volume" : "chapter";
@@ -4145,7 +4145,7 @@
     const goal = Number(pick.suggestedUnits || questTargetValue(findQuest(pick.sourceId) || {}));
     const boundId=["curiosity","explain","look","proven-look"].includes(pick.questContext?.kind)?pick.questContext.id:null;
     const progress = (app.getState().completionLog || [])
-      .filter(log => log.questId === pick.sourceId && timeFromValue(log.at) >= start && (!boundId || log.recommendationId===boundId))
+      .filter(log => log.questId === pick.sourceId && (log.date || dateKeyFromValue(log.at)) === dateKeyFromValue(start) && timeFromValue(log.at) >= start && (!boundId || log.recommendationId===boundId))
       .reduce((sum, log) => sum + Math.max(0, Number(log.units || 0)), 0);
     const answerRequired=pick.questContext?.kind==="curiosity";
     const answered=!answerRequired || (app.getState().smartQuests?.curiosity?.items||[]).some(item=>item.id===boundId&&item.status==="done"&&item.answer);
@@ -4711,7 +4711,7 @@
   function todayQuestUnits(questId) {
     const today = todayKey();
     return questLogs(questId)
-      .filter(log => dateKeyFromValue(log.at) === today)
+      .filter(log => (log.date || dateKeyFromValue(log.at)) === today)
       .reduce((sum, log) => sum + Number(log.units || 0), 0);
   }
 
@@ -4843,3 +4843,4 @@
     return JSON.parse(JSON.stringify(value));
   }
 })();
+
